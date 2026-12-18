@@ -1,5 +1,8 @@
 import { addressCode } from '../core/address-code';
 import { decodeRegistrationToken, describeToken } from '../core/token';
+import { pageMode, readOnlineConfig } from './config';
+import { startOnline } from './online';
+import type { CashOutPort } from './ports';
 import { createAidKey, createRegistration, readConfig, type RecipientConfig } from './registration';
 import { initialState, transition, type RecipientAction, type RecipientRecord } from './state';
 import { createRecipientStorage } from './storage';
@@ -140,12 +143,15 @@ function start(root: HTMLElement, config: RecipientConfig): void {
   advanceRegistration();
 }
 
-const root = document.getElementById('recipient');
-if (root) {
+export function startRecipientPage(root: HTMLElement, embedded: string, cashOutPort?: CashOutPort): void {
   document.title = copy.pageTitle;
   try {
-    start(root, readConfig(document.getElementById('seedpod-config')?.textContent ?? 'null'));
+    if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded));
+    else startOnline(root, readOnlineConfig(JSON.parse(embedded)), cashOutPort);
   } catch {
     root.textContent = copy.configError;
   }
 }
+
+const root = document.getElementById('recipient');
+if (root) startRecipientPage(root, document.getElementById('seedpod-config')?.textContent ?? 'null');

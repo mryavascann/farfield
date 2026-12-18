@@ -1,0 +1,323 @@
+import { addressCode } from '../core/address-code';
+import { keypairFromMnemonic } from '../core/mnemonic';
+import { fromStroops, toStroops } from '../core/network';
+import { cashOutCommand, initialCashOut, nextCashOut, type CashOutAction, type CashOutState } from './cash-out';
+import { pageMode, type OnlineConfig } from './config';
+import { createHorizon, PaymentSubmissionError } from './horizon';
+import { buildMovePayment, validateMove, type MoveError, type PaymentMemo } from './move';
+import { drawOnline, type AccountView, type MoveFields, type OnlineAction, type Screen } from './online-view';
+import type { CashOutPort } from './ports';
+import { createAidKey } from './registration';
+import { nextRestore } from './restore';
+import { scanCamera, scanImage } from './scan-media';
+import type { RecipientRecord } from './state';
+import { createRecipientStorage } from './storage';
+import { copy } from './strings';
+
+const moveErrors: Record<MoveError, string> = {
+  address: copy.moveBadAddress, self: copy.moveOwnAddress, missing: copy.moveTargetMissing,
+  noTrust: copy.paymentNoTrust, capacity: copy.moveCapacity, amount: copy.moveBadAmount,
+  balance: copy.moveBalance, fee: copy.moveNoFee, memo: copy.moveMemo,
+};
+
+export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort): void {
+  const storage = createRecipientStorage(() => window.localStorage);
+  const usdc = config.usdcIssuer ? { code: config.usdcAssetCode, issuer: config.usdcIssuer } : undefined;
+  const horizon = usdc && config.horizonUrl ? createHorizon(config.horizonUrl, usdc) : undefined;
+  const cashEnabled = Boolean(port && horizon && config.anchorHomeDomain);
+  let record = storage.load();
+  let code = record ? addressCode(record.recipient) : undefined;
+  let screen: Screen = pageMode(true, record) === 'account' ? { step: 'account' } : { step: 'welcome' };
+  let account: AccountView = { step: 'unavailable' };
+  let accountRequest = 0;
+  let scanRequest = 0;
+  let stopCamera: (() => void) | undefined;
+  let updateScan: ((text: string) => void) | undefined;
+  let secretTimer: number | undefined;
+  let cashTimer: number | undefined;
+
+  function render(focus = false): void {
+    updateScan = drawOnline(root, { screen, account, record, code, config, cashEnabled, persistent: storage.persistent }, dispatch, focus);
+  }
+
+  function show(next: Screen, focus = true): void {
+    screen = next;
+    render(focus);
+  }
+
+  function renderAccount(): void {
+    if (screen.step === 'account' && !screen.secret) render();
+  }
+
+  function save(next: RecipientRecord): void {
+    storage.save(next);
+    if (record?.recipient !== next.recipient) {
+      accountRequest++;
+      account = { step: 'unavailable' };
+    }
+    record = next;
+    code = addressCode(next.recipient);
+  }
+
+  function askForPersistence(): void {
+    void Promise.resolve().then(() => navigator.storage?.persist?.()).catch(() => {});
+  }
+
+  async function refresh(): Promise<void> {
+    if (!horizon || !record) return;
+    const request = ++accountRequest;
+    const recipient = record.recipient;
+    account = { step: 'loading' };
+    renderAccount();
+    let result: AccountView;
+    try {
+      const balance = await horizon.account(recipient);
+      result = balance ? { step: 'ready', balance, payments: await horizon.payments(recipient) } : { step: 'unopened' };
+    } catch {
+      result = { step: 'error' };
+    }
+    if (request !== accountRequest) return;
+    account = result;
+    renderAccount();
+  }
+
+  function stopScanning(): number {
+    stopCamera?.();
+    stopCamera = undefined;
+    return ++scanRequest;
+  }
+
+  function closeCamera(): void {
+    if (screen.step !== 'restore' || !screen.video) return;
+    stopScanning();
+    show({ ...screen, video: undefined, notice: undefined }, false);
+  }
+
+  function restoreText(value: string, method: 'image' | 'camera' | 'words'): void {
+    if (screen.step !== 'restore' || screen.restore.step !== 'entry') return;
+    stopScanning();
+    showRestore(nextRestore(screen.restore, { type: 'input', text: value, method }, record));
+  }
+
+  function showRestore(restore: Extract<Screen, { step: 'restore' }>['restore']): void {
+    if (restore.step === 'restored') {
+      save(restore.record);
+      askForPersistence();
+    }
+    show({ step: 'restore', restore }, restore.step !== 'entry');
+  }
+
+  async function chooseImage(file: File): Promise<void> {
+    if (screen.step !== 'restore' || screen.restore.step !== 'entry') return;
+    const request = stopScanning();
+    show({ step: 'restore', restore: { step: 'entry' }, notice: copy.imageReading }, false);
+    const text = await scanImage(file).catch(() => null);
+    if (request !== scanRequest || screen.step !== 'restore') return;
+    if (text === null) show({ ...screen, notice: copy.imageError }, false);
+    else restoreText(text, 'image');
+  }
+
+  function openCamera(): void {
+    if (screen.step !== 'restore' || screen.restore.step !== 'entry' || screen.video) return;
+    const request = stopScanning();
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.setAttribute('aria-label', copy.cameraPreview);
+    show({ step: 'restore', restore: { step: 'entry' }, video, notice: copy.cameraStarting }, false);
+    stopCamera = scanCamera(video, () => {
+      if (request === scanRequest) updateScan?.(copy.cameraScanning);
+    }, (text) => {
+      if (request === scanRequest) restoreText(text, 'camera');
+    }, () => {
+      if (request !== scanRequest || screen.step !== 'restore') return;
+      stopScanning();
+      show({ ...screen, video: undefined, notice: copy.cameraError }, false);
+    });
+  }
+
+  function hideSecret(focus = true): void {
+    window.clearTimeout(secretTimer);
+    secretTimer = undefined;
+    if (screen.step === 'account' && screen.secret) show({ step: 'account' }, focus);
+  }
+
+  function recipientKey(current: RecipientRecord) {
+    const key = keypairFromMnemonic(current.mnemonic);
+    if (key.publicKey() !== current.recipient) throw new Error(copy.secretError);
+    return key;
+  }
+
+  function revealSecret(): void {
+    if (!record || screen.step !== 'account' || screen.secret !== 'confirm') return;
+    try {
+      show({ step: 'account', secret: { key: recipientKey(record).secret(), mnemonic: record.mnemonic } });
+      secretTimer = window.setTimeout(() => hideSecret(), 60_000);
+    } catch {
+      show({ step: 'account', error: copy.secretError });
+    }
+  }
+
+  async function reviewMove(fields: MoveFields): Promise<void> {
+    if (!record || !horizon || account.step !== 'ready' || screen.step !== 'move' || screen.move.step !== 'entry') return;
+    const draft = { ...fields, source: record.recipient, ...account.balance };
+    const invalid = validateMove(draft);
+    if (invalid) {
+      show({ step: 'move', move: { step: 'entry', fields, error: moveErrors[invalid] } }, false);
+      return;
+    }
+    const pending: Screen = { step: 'move', move: { step: 'checking', fields } };
+    show(pending, false);
+    let error: string | undefined;
+    try {
+      const target = await horizon.account(fields.destination);
+      const failure = validateMove({ ...draft, target });
+      if (failure) error = moveErrors[failure];
+    } catch {
+      error = copy.networkError;
+    }
+    if (screen !== pending) return;
+    show({ step: 'move', move: error ? { step: 'entry', fields, error } : { step: 'confirm', fields: { ...fields, amount: fromStroops(toStroops(fields.amount)) } } });
+  }
+
+  async function sendPayment(current: RecipientRecord, payment: { destination: string; amount: string; memo?: PaymentMemo }, expiresAt?: number): Promise<{ hash: string } | { error: string }> {
+    if (!horizon || !usdc) return { error: copy.networkError };
+    let signer: ReturnType<typeof recipientKey>;
+    try { signer = recipientKey(current); } catch { return { error: copy.secretError }; }
+    let envelope: string;
+    try {
+      const source = current.recipient;
+      const [sourceAccount, target] = await Promise.all([horizon.account(source), horizon.account(payment.destination)]);
+      if (!sourceAccount) return { error: copy.accountNotOpen };
+      const draft = { ...sourceAccount, ...payment, source };
+      const invalid = validateMove({ ...draft, target });
+      if (invalid) return { error: moveErrors[invalid] };
+      const tx = buildMovePayment({ ...draft, usdc, networkPassphrase: config.networkPassphrase });
+      tx.sign(signer);
+      envelope = tx.toXDR();
+    } catch {
+      return { error: copy.networkError };
+    }
+    if (expiresAt !== undefined && Date.now() >= expiresAt) return { error: copy.cashTimeout };
+    try {
+      return { hash: await horizon.submit(envelope) };
+    } catch (error) {
+      return { error: error instanceof PaymentSubmissionError ? error.message : copy.paymentUncertain };
+    }
+  }
+
+  async function sendMove(): Promise<void> {
+    if (screen.step !== 'move' || screen.move.step !== 'confirm' || !record) return;
+    const { fields } = screen.move;
+    show({ step: 'move', move: { step: 'sending', fields } }, false);
+    const result = await sendPayment(record, fields);
+    show({ step: 'move', move: 'hash' in result ? { step: 'sent', hash: result.hash } : { step: 'failed', error: result.error } });
+    void refresh();
+  }
+
+  function scheduleCash(state: CashOutState): void {
+    window.clearTimeout(cashTimer);
+    if (!('deadline' in state) || state.step === 'sending') return;
+    const due = state.step === 'waiting' ? Math.min(state.nextPoll, state.deadline) : state.deadline;
+    cashTimer = window.setTimeout(() => cashAction({ type: 'tick', now: Date.now() }), Math.max(0, due - Date.now()));
+  }
+
+  async function cashEffect(cash: CashOutState, current: RecipientRecord): Promise<void> {
+    if (cash.step === 'sending') {
+      const { destination, amount, memo, memoType } = cash.payment;
+      const result = await sendPayment(current, {
+        destination, amount, memo: memo === undefined ? undefined : { type: memoType ?? 'text', value: memo },
+      }, cash.deadline);
+      if (screen.step !== 'cash' || screen.cash !== cash) return;
+      cashAction('hash' in result ? { type: 'submitted', hash: result.hash, now: Date.now() } : { type: 'payment-failed', message: result.error });
+      void refresh();
+      return;
+    }
+    if (!port || (cash.step !== 'starting' && cash.step !== 'polling')) return;
+    const result = await cashOutCommand(port, cash, () => recipientKey(current).secret(), Date.now);
+    if (result && screen.step === 'cash' && screen.cash === cash) cashAction(result);
+  }
+
+  function cashAction(action: CashOutAction): void {
+    if (screen.step !== 'cash' || !record) return;
+    const previous = screen.cash;
+    const cash = nextCashOut(previous, action);
+    if (cash === previous) { scheduleCash(cash); return; }
+    // Keep the anchor link and keyboard focus intact while a status request is in flight.
+    if (cash.step === 'polling' || (cash.step === 'waiting' && previous.step === 'polling' && cash.retrying === previous.retrying)) screen = { step: 'cash', cash };
+    else show({ step: 'cash', cash }, cash.step !== 'entry' && cash.step !== 'sending');
+    scheduleCash(cash);
+    void cashEffect(cash, record);
+  }
+
+  function back(): void {
+    if (screen.step === 'move' && screen.move.step === 'sending') return;
+    if (screen.step === 'cash' && 'deadline' in screen.cash) return;
+    stopScanning();
+    const checkAccount = screen.step === 'restore' && screen.restore.step === 'restored';
+    show(record ? { step: 'account' } : { step: 'welcome' });
+    if (checkAccount || (record && account.step === 'unavailable')) void refresh();
+  }
+
+  function dispatch(action: OnlineAction): void {
+    switch (action.type) {
+      case 'create':
+        if (screen.step !== 'welcome') return;
+        try {
+          const next = { ...createAidKey(), backedUp: false };
+          save(next);
+          show({ step: 'backup', record: next, code: addressCode(next.recipient) });
+        } catch {
+          show({ step: 'welcome', error: copy.keyError });
+        }
+        return;
+      case 'backup-saved':
+        if (screen.step !== 'backup') return;
+        save({ ...screen.record, backedUp: true });
+        askForPersistence();
+        back();
+        return;
+      case 'restore':
+        if (screen.step === 'account' && screen.secret) return;
+        if (screen.step === 'account' || screen.step === 'welcome') show({ step: 'restore', restore: { step: 'entry' } });
+        return;
+      case 'image': void chooseImage(action.file); return;
+      case 'words': restoreText(action.value, 'words'); return;
+      case 'camera': openCamera(); return;
+      case 'stop-camera': closeCamera(); return;
+      case 'replace-review': case 'replace-confirm':
+        if (screen.step === 'restore') showRestore(nextRestore(screen.restore, { type: action.type === 'replace-review' ? 'review' : 'confirm' }, record));
+        return;
+      case 'back': back(); return;
+      case 'refresh': if (account.step !== 'loading') void refresh(); return;
+      case 'show-secret': if (screen.step === 'account' && !screen.secret) show({ step: 'account', secret: 'warning' }); return;
+      case 'review-secret': if (screen.step === 'account' && screen.secret === 'warning') show({ step: 'account', secret: 'confirm' }); return;
+      case 'confirm-secret': revealSecret(); return;
+      case 'hide-secret': hideSecret(); return;
+      case 'move':
+        if (screen.step === 'account' && !screen.secret && account.step === 'ready') {
+          show({ step: 'move', move: { step: 'entry', fields: { destination: '', amount: '', memo: '' } } });
+        }
+        return;
+      case 'move-review': void reviewMove(action.fields); return;
+      case 'move-send': void sendMove(); return;
+      case 'cash':
+        if (cashEnabled && screen.step === 'account' && !screen.secret && account.step === 'ready') show({ step: 'cash', cash: initialCashOut });
+        return;
+      case 'cash-start': cashAction({ type: 'start', amount: action.value, now: Date.now(), ...config.cashOutLimits }); return;
+      case 'cash-send': cashAction({ type: 'send', now: Date.now() }); return;
+      case 'cash-cancel': cashAction({ type: 'cancel' }); return;
+    }
+  }
+
+  function concealPrivateViews(): void {
+    closeCamera();
+    hideSecret(false);
+  }
+
+  window.addEventListener('pagehide', concealPrivateViews);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) concealPrivateViews(); });
+  document.title = config.programName;
+  render();
+  if (record) void refresh();
+}

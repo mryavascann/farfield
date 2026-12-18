@@ -49,6 +49,26 @@ footer { border-top: 1px solid #d0d0d0; margin-top: 1.5rem; color: #454545; }
 p { overflow-wrap: anywhere; }
 footer p { margin: 0.5rem 0; }
 
+.online-field {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+  width: 100%;
+}
+
+.online-field input, .online-field textarea {
+  box-sizing: border-box;
+  font: inherit;
+  max-width: 100%;
+  padding: 0.5rem;
+}
+
+.online-field input:not([type="file"]), .online-field textarea { width: 100%; }
+video { display: block; max-width: 100%; }
+.account-balance, .restore-code { font-size: 2rem; font-weight: 700; margin: 0.75rem 0; }
+.spendable { font-size: 0.9rem; }
+
 .visually-hidden {
   position: absolute;
   width: 1px;
