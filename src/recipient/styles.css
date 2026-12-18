@@ -249,6 +249,44 @@ summary::after {
 details[open] > summary::after { content: "\2212"; }
 details > p { margin: 0 0 var(--s3); }
 
+/* What I signed: the scope reads first, the token sits below as its encoded form. */
+.signed[open] { padding-bottom: var(--s2); }
+.signed-scope {
+  margin: 0 0 var(--s4);
+  border: 2px solid var(--c2);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.signed-scope p {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin: 0;
+  padding: var(--s3) var(--s4);
+}
+.signed-scope p + p { border-top: 1px solid var(--line); }
+.signed-scope p::before {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
+  font: 800 1rem/1 var(--font-body);
+}
+.signed-yes { font-size: 1.25rem; font-weight: 700; }
+.signed-yes::before { content: "\2713"; background: var(--ok); color: #fff; }
+.signed-no { color: var(--muted); font-size: 1rem; }
+.signed-no::before { content: "\2013"; border: 2px solid var(--line-strong); color: var(--muted); }
+.token-label {
+  margin: 0 0 var(--s1);
+  color: var(--muted);
+  font: 700 0.75rem/1.2 var(--font-code);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.signed .token { margin-top: 0; }
+
 /* ---------------------------------------------------------------- QR and codes */
 
 img { display: block; max-width: 100%; height: auto; }

@@ -1,8 +1,8 @@
 # dependencies and build output
 node_modules/
 target/
-dist/
-site/
+/dist/
+/site/
 *.tsbuildinfo
 
 # local demo state: freshly generated TESTNET keys live here, never commit

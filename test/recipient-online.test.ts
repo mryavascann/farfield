@@ -346,7 +346,7 @@ async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: C
 }
 
 describe('online Move fee share', () => {
-  const feeShareLine = 'Includes 0.01 XLM so the other wallet can pay its own fees. This is not aid money.';
+  const feeShareLine = 'Includes 0.01 XLM so the other wallet can pay its own fees. It does not come out of your USDC.';
 
   afterEach(() => {
     vi.useRealTimers();

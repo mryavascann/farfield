@@ -229,6 +229,7 @@ The demo checks the bundled file against that checksum before deploying a new co
 | Offline signing | The headless script blocks network calls during signing. The phone uses the officer's local Wi-Fi. |
 | Organisation keys | The panel stores demo keys in the browser. The command-line demo keeps its own keys in local state excluded from Git. |
 | People and setting | Names, beneficiary numbers and the field scenario are fictional. No aid organisation operates this demo. Any field scene in a demo video is a re-enactment. |
+| Site images | The photographs on the demo site's landing page are AI-generated illustrations, labelled on the page. They show no real person, place or organisation. |
 
 ## Built during the hackathon
 

@@ -186,11 +186,15 @@ function appendOpeningEffects(container: HTMLElement, effects: OpeningEffects, c
   if ('warning' in effects) {
     container.append(para(effects.warning));
   } else {
-    const list = el('ul', undefined, 'plain');
+    const list = el('ul', undefined, 'effects');
     for (const effect of [copy.effectAccount, copy.effectTrustline, fill(copy.effectCredit, { amount: effects.amount })]) {
-      list.append(el('li', effect));
+      const item = el('li');
+      const mark = el('span', '\u2713', 'effect-mark');
+      mark.setAttribute('aria-hidden', 'true');
+      item.append(mark, el('span', effect));
+      list.append(item);
     }
-    container.append(list, para(copy.effectSummary));
+    container.append(list, para(copy.effectSummary, undefined, 'effect-summary'));
   }
   container.append(txLink(config, hash, copy.viewTransaction));
 }
@@ -383,15 +387,15 @@ function drawGuide(vm: ViewModel, h: Handlers): HTMLElement {
     pay: { label: copy.goManager, go: () => h.showView('manager') },
   };
   const icons = { done: '✓', current: '●', upcoming: '○' };
-  const list = el('ol', undefined, 'plain');
+  const list = el('ol', undefined, 'guide-steps');
   for (const { id, status } of steps) {
     const step = copy.guide[id];
-    const item = el('li');
-    const icon = el('span', icons[status]);
+    const item = el('li', undefined, `guide-step guide-${status}`);
+    const icon = el('span', icons[status], 'guide-icon');
     icon.setAttribute('aria-hidden', 'true');
-    const label = el('span', undefined, 'meta');
+    const label = el('span', undefined, 'guide-status');
     label.append(icon, ` ${copy.guideStatus[status]}`);
-    item.append(el('strong', step.title), ' · ', label, para(step.description));
+    item.append(label, el('strong', step.title, 'guide-title'), para(step.description));
     if (status === 'current') {
       item.setAttribute('aria-current', 'step');
       item.append(btn(actions[id].label, actions[id].go, { id: 'guide-go' }));
@@ -426,6 +430,7 @@ function phoneQr(url: string): HTMLElement {
   const image = el('img');
   image.src = qr.createDataURL(cell, 4 * cell);
   image.alt = fill(copy.phoneQr, { url });
+  image.className = 'phone-qr';
   const figure = el('figure');
   figure.append(image, el('figcaption', url));
   return figure;

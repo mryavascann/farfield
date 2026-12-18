@@ -137,15 +137,34 @@ function renderRegistration(section: HTMLElement, registration: RegistrationView
   code.append(codeText.slice(0, start), element('strong', registration.code), codeText.slice(start + registration.code.length));
   code.className = 'address-code';
 
-  const details = element('details');
   const { signs, amount, sender } = registration.description;
-  details.append(
-    element('summary', copy.whatISigned), element('p', signs === 'trust' ? copy.acceptUsdc : signs),
-    element('p', fill(copy.amount, { value: String(amount ?? copy.none) })),
-    element('p', fill(copy.sender, { value: String(sender ?? copy.none) })),
-    registrationToken(registration.token),
+  const details = whatISigned(
+    signs === 'trust' ? copy.acceptUsdc : signs,
+    fill(copy.amount, { value: String(amount ?? copy.none) }),
+    fill(copy.sender, { value: String(sender ?? copy.none) }),
+    registration.token,
   );
   section.append(qrImage, code, details);
+}
+
+/** The "What I signed" disclosure: the signed scope first, then the token it is encoded in. */
+export function whatISigned(scope: string, amount: string, sender: string, token: string): HTMLDetailsElement {
+  const details = element('details');
+  details.className = 'signed';
+  const lines = element('div');
+  lines.className = 'signed-scope';
+  const yes = element('p', scope);
+  yes.className = 'signed-yes';
+  const noAmount = element('p', amount);
+  noAmount.className = 'signed-no';
+  const noSender = element('p', sender);
+  noSender.className = 'signed-no';
+  lines.append(yes, noAmount, noSender);
+  const label = element('p', copy.tokenLabel);
+  label.className = 'token-label';
+  label.setAttribute('aria-hidden', 'true');
+  details.append(element('summary', copy.whatISigned), lines, label, registrationToken(token));
+  return details;
 }
 
 export function registrationToken(text: string): HTMLParagraphElement {

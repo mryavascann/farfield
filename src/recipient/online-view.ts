@@ -7,7 +7,7 @@ import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy, fill } from './strings';
 import { createRegistrationQr, QR_MARGIN_MODULES } from './backup';
-import { backupCard, button, element, registrationToken, successMark } from './view';
+import { backupCard, button, element, successMark, whatISigned } from './view';
 
 export type AccountView =
   | { step: 'unavailable' | 'loading' | 'unopened' | 'error' }
@@ -74,11 +74,8 @@ function drawRegistration(section: HTMLElement, registration: RegistrationPanel,
   const at = text.lastIndexOf(registration.code);
   code.append(text.slice(0, at), element('strong', registration.code), text.slice(at + registration.code.length));
   code.className = 'address-code';
-  const details = element('details');
-  details.append(
-    element('summary', copy.whatISigned), paragraph(copy.acceptUsdc),
-    paragraph(fill(copy.amount, { value: copy.none })), paragraph(fill(copy.sender, { value: copy.none })),
-    registrationToken(registration.token),
+  const details = whatISigned(
+    copy.acceptUsdc, fill(copy.amount, { value: copy.none }), fill(copy.sender, { value: copy.none }), registration.token,
   );
   const send = actionButton(copy.sendToPanel, dispatch, 'send-panel', true);
   send.disabled = registration.handoff === 'sending';
