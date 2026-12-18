@@ -1,0 +1,173 @@
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { request, type Server } from 'node:http';
+import { join } from 'node:path';
+import { Keypair, StrKey } from '@stellar/stellar-sdk/base';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createKioskServer, type KioskOptions } from '../server/kiosk-server';
+import { addressCode } from '../src/core/address-code';
+import { TESTNET, USDC } from '../src/core/network';
+import { encodeRegistrationToken } from '../src/core/token';
+import { signTrustAuthorization } from '../src/core/trust-auth';
+
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+const HTML = '<!doctype html><title>Recipient</title><script type="application/json" id="am-config">null</script>';
+const REFERENCE = { ledger: 1_000_000, unixSeconds: 1_700_000_000 };
+const EXPIRY = 2_555_200;
+const offline = async () => { throw new Error('Offline'); };
+
+async function tokenFor(recipient: Keypair, nonce = 1n, usdcSac: string = USDC.sac) {
+  const entry = await signTrustAuthorization({
+    recipient, nonce, usdcSac, validUntilLedger: EXPIRY, networkPassphrase: TESTNET.networkPassphrase,
+  });
+  return encodeRegistrationToken(entry, TESTNET.networkPassphrase);
+}
+
+describe('kiosk server', () => {
+  let stateDir: string;
+  const servers: Server[] = [];
+
+  beforeEach(async () => {
+    stateDir = await mkdtemp(join(process.cwd(), 'test', '.airplane-kiosk-'));
+  });
+
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve, reject) => {
+      server.close((error) => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    })));
+    await rm(stateDir, { recursive: true, force: true });
+  });
+
+  function setup(overrides: Partial<KioskOptions> = {}) {
+    return createKioskServer({
+      html: HTML, stateDir, fetchLatestLedger: async () => REFERENCE,
+      networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac, programName: 'Aid Program',
+      ...overrides,
+    });
+  }
+
+  async function start(overrides: Partial<KioskOptions> = {}) {
+    const server = setup(overrides);
+    await server.ready;
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    servers.push(server);
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a TCP address');
+    return `http://127.0.0.1:${address.port}`;
+  }
+
+  function post(base: string, token: string) {
+    return fetch(`${base}/api/registrations`, { method: 'POST', body: JSON.stringify({ token }) });
+  }
+
+  it('serves HTML with safe embedded configuration and all required response headers', async () => {
+    const programName = 'Aid </script> "&" $&';
+    const onlineUrl = 'https://example.invalid/aid';
+    const latest = vi.fn(async () => REFERENCE);
+    const base = await start({ programName, onlineUrl, fetchLatestLedger: latest });
+    const response = await fetch(`${base}/`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('content-security-policy')).toBe(CSP);
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    const html = await response.text();
+    const config = html.match(/<script type="application\/json" id="am-config">(.*?)<\/script>/)?.[1];
+    expect(JSON.parse(config!)).toEqual({
+      networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac,
+      referenceLedger: REFERENCE.ledger, referenceUnixSeconds: REFERENCE.unixSeconds,
+      programName, onlineUrl, served: 'kiosk',
+    });
+    expect(html).not.toContain('Aid </script>');
+    expect(latest).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(await readFile(join(stateDir, 'ledger-ref.json'), 'utf8'))).toEqual(REFERENCE);
+  });
+
+  it('accepts valid tokens and replaces the same recipient on disk and over loopback', async () => {
+    const base = await start();
+    const key = Keypair.random();
+    const recipient = key.publicKey();
+    const code = addressCode(recipient);
+    const token = await tokenFor(key, 2n);
+    const first = await post(base, await tokenFor(key));
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ ok: true, addressCode: code });
+    expect((await post(base, token)).status).toBe(200);
+
+    const response = await fetch(`${base}/api/registrations`);
+    expect(response.status).toBe(200);
+    const records = await response.json();
+    expect(records).toEqual([{
+      token, recipient, addressCode: code, validUntilLedger: EXPIRY, receivedAt: expect.any(String),
+    }]);
+    expect(JSON.parse(await readFile(join(stateDir, 'inbox.json'), 'utf8'))).toEqual(records);
+
+    const restarted = await start({ fetchLatestLedger: offline });
+    expect(await (await fetch(`${restarted}/api/registrations`)).json()).toEqual(records);
+  });
+
+  it('preserves different recipients submitted concurrently', async () => {
+    const base = await start();
+    const tokens = await Promise.all([tokenFor(Keypair.random()), tokenFor(Keypair.random())]);
+    const responses = await Promise.all(tokens.map((token) => post(base, token)));
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    const records = JSON.parse(await readFile(join(stateDir, 'inbox.json'), 'utf8')) as { token: string }[];
+    expect(records.map(({ token }) => token).sort()).toEqual(tokens.sort());
+  });
+
+  it('returns token errors, rejects a different SAC and handles malformed JSON', async () => {
+    const base = await start();
+    const bad = await post(base, 'AM1.!');
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'BAD_ENCODING' });
+    const wrongAsset = await post(base, await tokenFor(Keypair.random(), 1n, StrKey.encodeContract(new Uint8Array(32))));
+    expect(wrongAsset.status).toBe(400);
+    expect(await wrongAsset.json()).toEqual({ error: 'WRONG_CONTRACT' });
+    const malformed = await fetch(`${base}/api/registrations`, { method: 'POST', body: '{' });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: 'INVALID_JSON' });
+  });
+
+  it('limits the body to 2 KiB even without a Content-Length header', async () => {
+    const base = await start();
+    const token = await tokenFor(Keypair.random());
+    const body = JSON.stringify({ token }).padEnd(2048);
+    const atLimit = await fetch(`${base}/api/registrations`, { method: 'POST', body });
+    expect(atLimit.status).toBe(200);
+    const tooLarge = await fetch(`${base}/api/registrations`, { method: 'POST', body: body + ' ' });
+    expect(tooLarge.status).toBe(413);
+    const chunkedStatus = await new Promise<number | undefined>((resolve, reject) => {
+      const req = request(`${base}/api/registrations`, { method: 'POST' }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      req.on('error', reject);
+      req.write(body);
+      req.end(' ');
+    });
+    expect(chunkedStatus).toBe(413);
+  });
+
+  it('refuses remote readers even with a forged forwarded address and serves health and 404', async () => {
+    const base = await start({ getRemoteAddress: () => '192.168.1.40' });
+    const response = await fetch(`${base}/api/registrations`, { headers: { 'x-forwarded-for': '127.0.0.1' } });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('content-security-policy')).toBe(CSP);
+    expect(await (await fetch(`${base}/healthz`)).json()).toEqual({ ok: true });
+    expect((await fetch(`${base}/../inbox.json`)).status).toBe(404);
+  });
+
+  it('reuses the ledger reference when offline and stops if none exists', async () => {
+    await expect(setup({ fetchLatestLedger: offline }).ready).rejects.toThrow(
+      'run once with internet to sync the ledger reference',
+    );
+    await start();
+    const base = await start({ fetchLatestLedger: offline });
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain(`"referenceLedger":${REFERENCE.ledger}`);
+    expect(html).toContain(`"referenceUnixSeconds":${REFERENCE.unixSeconds}`);
+  });
+});

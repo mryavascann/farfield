@@ -12,7 +12,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "m0": "tsx scripts/m0-smoke.ts",
-    "m0:insecure": "tsx scripts/insecure-context/serve.ts"
+    "m0:insecure": "tsx scripts/insecure-context/serve.ts",
+    "build:recipient": "tsx scripts/build-recipient.ts",
+    "kiosk": "npm run build:recipient && tsx server/kiosk.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.5.1",
