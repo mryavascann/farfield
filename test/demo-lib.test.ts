@@ -61,6 +61,12 @@ describe('evidence', () => {
     pass: true,
   };
 
+  it.each([true, false])('uses an ASCII separator in the result line (pass=%s)', (pass) => {
+    const flows = [new FlowRecorder('1', 'Offline registration').result()];
+    const line = renderEvidence({ ...base, pass, flows }, null).split('\n').find((s) => s.startsWith('- Result:'));
+    expect(line).toBe(`- Result: **${pass ? 'PASS' : 'FAIL'}** - 1 flow verified locally, 0 flows passed ledger checks`);
+  });
+
   it('renders the flow table with links', () => {
     const f = new FlowRecorder('2', 'Single-transaction opening');
     f.tx('open_and_pay', 'a'.repeat(64));

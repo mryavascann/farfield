@@ -18,23 +18,19 @@ When you have internet, you can move the balance to another wallet or try cash-o
 
 ## Who pays
 
-The organisation pays the network fees for aid payments. In the [29-account batch][tx-batch29] it paid ≈0.17 XLM per new recipient. The [next payment][tx-nextTranche] cost ≈0.002 XLM.
-The contract transfers 1.6 XLM with the first payment, so the organisation only funds a reserve when aid arrives.
+The organisation paid network fees of **≈0.17 XLM per new recipient** in the [29-account batch][tx-batch29] and **≈0.002 XLM** for the [next tranche][tx-nextTranche], while the contract separately transferred **1.6 XLM** to each new account (1.5 XLM locked for the account and trustline, 0.1 XLM available for the recipient's own fees).
 
 ## How it works
 
 A trustline is the account owner's permission to hold a particular asset. A claim is the programme's record of who should receive a series of payments, called tranches.
 
-```text
-Offline   Recipient signs permission to accept USDC  → registration QR or local Wi-Fi
-          Officer signs the claim and address        → attested registration
-Online    Manager authorises the amount              → open_and_pay
-                                                       ├─ fund the account with XLM
-                                                       ├─ create the USDC trustline
-                                                       └─ credit USDC
-```
+| Who signs | Device in the field demo | Internet | Decision |
+|---|---|---|---|
+| Recipient | Their own phone | Offline | Signs only `USDC_SAC.trust(recipient)` to accept USDC |
+| Field officer | Their own device, in the officer panel | Offline | Confirms the link between the programme claim and the recipient's address |
+| Programme manager | The organisation's laptop, in the manager panel | Online | Approves the amount and initiates the payment with **Send selected** |
 
-Those three signatures cover different decisions. The demo uses a separate sender to sign the transaction envelope and pay the network fee.
+The demo uses a separate sender account to sign the transaction envelope and pay the network fee. In one transaction, `open_and_pay` funds the account with XLM, creates the USDC trustline and credits the aid.
 If any item fails, the whole transaction rolls back. For a later payment the manager calls `pay_tranche` with the next number. The recipient can stay offline.
 
 ## Try it yourself
@@ -207,11 +203,12 @@ Select the card image, scan its private QR or enter the 12 words. Check the full
 
 ### Time between opening and payment
 
-On 18 December 2026 we reviewed three mainnet distributions identified through `sdp-` memos and shared submission accounts.
-In samples of 100, 90 and 60 recipient accounts, the path took **2–3 transactions** per recipient. One opened the account and set up the trustline, another paid the aid, and some included a small test payment in between.
-In the first sample, **27% waited more than a day** between opening and the first identified distribution payment. The longest waits in the three samples were 18, 14 and 21 days respectively.
+On 18 December 2026 we [measured three mainnet distributions](docs/measurements/mainnet-disbursements.md) identified through `sdp-` memos and shared submission accounts.
+We sampled 100, 90 and 60 accounts. For the 96, 90 and 59 accounts with both events visible, one transaction opened the account and created the USDC trustline, and a second delivered the first payment from that source. When a small payment preceded a larger one, the sequence took three transactions.
+In the first sample, **26 of 96 accounts (27%) waited more than a day** for the first payment from that source. The longest waits were about 18, 14 and 21 days respectively.
 
-One funding address opened 1,039 accounts from December 2025 through June 2026. We found payments from the identified distribution accounts to 538 of them. **501 accounts (48%) received none from those sources.** The observed setup reserved 1.5–2 XLM per account. Farfield opens each new account with its first payment.
+One funding address opened 1,039 accounts from December 2025 through June 2026. We checked five distribution accounts and a treasury that funded two of them. We found USDC payments to 538 accounts (536 from distribution B and 2 more from the treasury). For **501 accounts (48%)** we found no payment from those sources. Other senders could still have paid them.
+The observed setups committed 1.5–2 XLM per account, including a 1.5 XLM sponsored reserve and, in one group, a 0.5 XLM starting balance. Farfield opens each new account with its first payment.
 
 ## Integrate
 
@@ -257,6 +254,7 @@ The demo checks the bundled file against that checksum before deploying a new co
 | Asset | Circle's TEST USDC from the testnet exchange. [Issuer and asset contract](src/core/network.ts). |
 | Cash out | SDF's `testanchor.stellar.org`. No MoneyGram connection, bank transfer or cash delivery. |
 | Interactive form | The browser opens the test form. The headless demo submits invented identity and bank details through the reference service. |
+| Hosted two-tab demo | The two tabs pass the registration locally within one browser, so use [`npm run kiosk` with a phone and laptop](#3-your-phone-and-a-laptop) to test field registration over local Wi-Fi without internet. |
 | Offline signing | The headless script blocks network calls during signing. The phone uses the officer's local Wi-Fi. |
 | Organisation keys | The panel stores demo keys in the browser. The command-line demo keeps its own keys in local state excluded from Git. |
 | People and setting | Names, programme numbers and the field scenario are fictional. This demo runs outside any live aid programme. No aid organisation operates it. Any field scene in a demo video is a re-enactment. |
@@ -264,8 +262,9 @@ The demo checks the bundled file against that checksum before deploying a new co
 
 ## Built during the hackathon
 
-The repository opened on 18 December 2026. The submission deadline is 29 December 2026. No code predates the hackathon.
-The following parts were moved from prototype code written during the hackathon period. The prototype filenames identify the original experiments outside this repository.
+The submission window opened on 14 December 2026 at 19:00 and closes on 29 December 2026 at 23:00 (both UTC+3).
+We opened this repository and wrote the prototypes listed below on 18 December 2026, within that window. No code predates the hackathon.
+The table shows which prototype logic we moved into the repository. The original experiments are in the team's private notes.
 
 | Prototype source | Repository file | Logic carried over |
 |---|---|---|

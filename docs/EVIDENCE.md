@@ -7,7 +7,7 @@ Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm
 - Contract: [`CDJMIMK7L3YYP4DYTWGNKNBTFXZM7I4QOVAPC2S4TRCEMPMD4XKRX2FM`](https://stellar.expert/explorer/testnet/contract/CDJMIMK7L3YYP4DYTWGNKNBTFXZM7I4QOVAPC2S4TRCEMPMD4XKRX2FM)
 - Contract wasm sha256: `6ebece87626dc8eaa7b09942dcbc60fce36f639ada6fde85065c1b45fe748618` (`contracts/disburser/artifacts/disburser.wasm`)
 - Admin `GCCOXVFCOL45LUL6BGT3GUMPUE3PV35OMNY7YVXJ6ANNO7ZNHD64LVUK`, sender (fee payer) `GAWH6UZYJG6PTTU2YNUD7RKL2NE7PKQATYCATNH2EWZH2LZNPK4AKOPF`, officer `GCPJID5N3DJSK7IIH7KWCECGAPNEUWFOV4OME744CBATTYAZFNBCVL43`
-- Result: **PASS** ? 1 flow verified locally, 7 flows passed ledger checks
+- Result: **PASS** - 1 flow verified locally, 7 flows passed ledger checks
 
 ## Flows
 

@@ -173,7 +173,7 @@ export function renderEvidence(run: SavedRun, batch: Batch | null): string {
   out.push(`- Contract: [\`${run.contractId}\`](https://stellar.expert/explorer/testnet/contract/${run.contractId})`);
   out.push(`- Contract wasm sha256: \`${run.wasmSha256}\` (\`contracts/disburser/artifacts/disburser.wasm\`)`);
   out.push(`- Admin \`${run.admin}\`, sender (fee payer) \`${run.sender}\`, officer \`${run.officer}\``);
-  out.push(`- Result: **${pass ? 'PASS' : 'FAIL'}** ? ${summarizeFlowChecks(flows)}`);
+  out.push(`- Result: **${pass ? 'PASS' : 'FAIL'}** - ${summarizeFlowChecks(flows)}`);
   out.push('');
   out.push('## Flows');
   out.push('');
