@@ -1,0 +1,26 @@
+# dependencies and build output
+node_modules/
+target/
+dist/
+site/
+*.tsbuildinfo
+
+# local demo state: freshly generated TESTNET keys live here, never commit
+.airplane/
+*.secret
+.env
+.env.*
+!.env.example
+
+# agent / editor files that must not be in the repository
+CLAUDE.md
+AGENTS.md
+.claude/
+.codex/
+.agents/
+mergen/
+kanit.md
+
+# OS
+.DS_Store
+Thumbs.db
