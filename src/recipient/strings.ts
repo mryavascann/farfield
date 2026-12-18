@@ -75,7 +75,7 @@ export const strings = {
     networkError: 'Could not reach the network. Try again.',
     refresh: 'Refresh',
     balance: '{value} {asset}',
-    spendableXlm: 'Spendable XLM (approx.): {value}',
+    spendableXlm: 'Network fees are covered: {value} XLM is set aside for your own transfers.',
     payments: 'Recent payments',
     noPayments: 'No recent payments.',
     paymentReceived: 'Received {value} {asset}',
