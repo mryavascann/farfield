@@ -41,7 +41,7 @@ If any item fails, the whole transaction rolls back. For a later payment the man
 
 ## Try it yourself
 
-For local runs, use Node.js 24 and npm from the repository root. Run `npm install` once. The demo includes the compiled contract and creates its own test keys.
+For local runs, use Node.js 24 (22.12 or newer) and npm from the repository root. In Windows PowerShell, if `npm` is blocked by the script execution policy, type `npm.cmd` instead (`npm.cmd install`, `npm.cmd run demo`). Run `npm install` once. The demo includes the compiled contract and creates its own test keys.
 Setup and submission need internet access. The phone can register on a local network with no internet route.
 
 ### 1. Headless demo
