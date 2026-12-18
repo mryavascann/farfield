@@ -1,4 +1,4 @@
-# Airplane Mode
+# Seedpod
 
 Offline aid registration. The first payment opens the account, in one transaction.
 

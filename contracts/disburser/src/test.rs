@@ -652,7 +652,7 @@ fn attestation_matches_the_shared_classic_account_vector() {
     let bytes = DisburserClient::new(&env, &id)
         .attestation_payload(&claim_id, &Address::from_str(&env, recipient));
     let expected = concat!(
-        "416972706c616e654d6f64652f6174746573742f7631",
+        "53656564706f642f6174746573742f7631",
         "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
         "0000001200000001",
         "1111111111111111111111111111111111111111111111111111111111111111",

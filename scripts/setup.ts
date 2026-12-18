@@ -1,6 +1,6 @@
 /**
  * Create (or check and top up) the demo organization on TESTNET.
- *   npm run setup            reuse .airplane/org.json when it still works
+ *   npm run setup            reuse .seedpod/org.json when it still works
  *   npm run setup -- --fresh new keys and a new contract
  */
 import { explorerTxUrl } from '../src/core/network';

@@ -1,5 +1,5 @@
 #![no_std]
-//! Airplane Mode opens a classic account, creates its USDC trustline, and pays
+//! Seedpod opens a classic account, creates its USDC trustline, and pays
 //! aid in one transaction. The recipient signs trust offline, the officer signs
 //! an attestation offline, and the admin authorizes the payout.
 
@@ -146,7 +146,7 @@ impl Disburser {
 
     /// Anyone can obtain the network- and contract-specific bytes an officer signs.
     pub fn attestation_payload(env: Env, claim_id: BytesN<32>, recipient: Address) -> Bytes {
-        let mut bytes = Bytes::from_slice(&env, b"AirplaneMode/attest/v1");
+        let mut bytes = Bytes::from_slice(&env, b"Seedpod/attest/v1");
         bytes.append(&env.ledger().network_id().into());
         bytes.append(&env.current_contract_address().to_xdr(&env));
         bytes.append(&claim_id.into());

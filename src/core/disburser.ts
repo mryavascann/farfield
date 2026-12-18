@@ -1,5 +1,5 @@
 /**
- * Typed client for the Airplane Mode disburser contract.
+ * Typed client for the Seedpod disburser contract.
  *
  * Browser-safe: uses only the SDK's RPC client (fetch-based); no Node modules.
  *

@@ -22,7 +22,7 @@ async function signed(nonce = -42n, recipient = Keypair.random(), validUntilLedg
 async function expectRoundTrip(sample: Awaited<ReturnType<typeof signed>>) {
   const text = encodeRegistrationToken(sample.entry, PASSPHRASE);
   expect(text).toHaveLength(236);
-  expect(text).toMatch(/^AM1\.[0-9A-Z.]+$/);
+  expect(text).toMatch(/^SP1\.[0-9A-Z.]+$/);
 
   const decoded = decodeRegistrationToken(text, PASSPHRASE);
   expect(decoded).toMatchObject({
@@ -37,10 +37,10 @@ async function expectRoundTrip(sample: Awaited<ReturnType<typeof signed>>) {
 function changeByte(text: string, offset: number): string {
   const bytes = base32Decode(text.slice(4));
   bytes[offset] = bytes[offset]! ^ 1;
-  return 'AM1.' + base32Encode(bytes);
+  return 'SP1.' + base32Encode(bytes);
 }
 
-describe('AM1 registration tokens', () => {
+describe('SP1 registration tokens', () => {
   it('round-trips twenty random keys and nonces with byte-for-byte XDR equality', async () => {
     for (let i = 0; i < 20; i++) {
       await expectRoundTrip(await signed(randomNonce()));
@@ -106,17 +106,17 @@ describe('AM1 registration tokens', () => {
     const invalidVersion = base32Encode(bytes);
     expect(() => decodeRegistrationToken('AM2.' + invalidVersion + '!', PASSPHRASE))
       .toThrow(expect.objectContaining({ code: 'BAD_PREFIX' }));
-    expect(() => decodeRegistrationToken('AM1.!', PASSPHRASE))
+    expect(() => decodeRegistrationToken('SP1.!', PASSPHRASE))
       .toThrow(expect.objectContaining({ code: 'BAD_ENCODING' }));
-    expect(() => decodeRegistrationToken('AM1.' + base32Encode(bytes.slice(1)), PASSPHRASE))
+    expect(() => decodeRegistrationToken('SP1.' + base32Encode(bytes.slice(1)), PASSPHRASE))
       .toThrow(expect.objectContaining({ code: 'BAD_LENGTH' }));
-    expect(() => decodeRegistrationToken('AM1.' + invalidVersion, PASSPHRASE))
+    expect(() => decodeRegistrationToken('SP1.' + invalidVersion, PASSPHRASE))
       .toThrow(expect.objectContaining({ code: 'BAD_VERSION' }));
     bytes[0] = 1;
-    expect(() => decodeRegistrationToken('AM1.' + base32Encode(bytes), PASSPHRASE))
+    expect(() => decodeRegistrationToken('SP1.' + base32Encode(bytes), PASSPHRASE))
       .toThrow(expect.objectContaining({ code: 'WRONG_NETWORK' }));
     bytes.set(hash(PASSPHRASE).slice(0, 4), 1);
-    expect(() => decodeRegistrationToken('AM1.' + base32Encode(bytes), PASSPHRASE))
+    expect(() => decodeRegistrationToken('SP1.' + base32Encode(bytes), PASSPHRASE))
       .toThrow(expect.objectContaining({ code: 'BAD_SIGNATURE' }));
   });
 
@@ -136,7 +136,7 @@ describe('AM1 registration tokens', () => {
     qr.make();
     const modules = qr.getModuleCount();
     const version = (modules - 17) / 4;
-    console.info(`AM1 QR version ${version} (${modules}x${modules} modules)`);
+    console.info(`SP1 QR version ${version} (${modules}x${modules} modules)`);
     expect(version).toBeLessThanOrEqual(10);
     const { data, width, height } = qrToRgba(qr);
     const scanned = jsQR(data, width, height);
@@ -146,7 +146,7 @@ describe('AM1 registration tokens', () => {
   });
 });
 
-describe('AM1 registration token input validation', () => {
+describe('SP1 registration token input validation', () => {
   it('rejects legacy credentials and a contract address used as the recipient', async () => {
     const { entry } = await signed();
     const { credentials, rootInvocation } = entry;

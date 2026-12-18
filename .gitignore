@@ -6,7 +6,7 @@ site/
 *.tsbuildinfo
 
 # local demo state: freshly generated TESTNET keys live here, never commit
-.airplane/
+.seedpod/
 *.secret
 .env
 .env.*

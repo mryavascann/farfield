@@ -1,7 +1,7 @@
 import { concatBytes, utf8ToBytes } from '@noble/hashes/utils.js';
 import { Address, hash, Keypair, StrKey } from '@stellar/stellar-sdk/base';
 
-const DOMAIN = utf8ToBytes('AirplaneMode/attest/v1');
+const DOMAIN = utf8ToBytes('Seedpod/attest/v1');
 
 interface AttestationFields {
   networkId: Uint8Array;

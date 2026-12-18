@@ -1,16 +1,16 @@
 /**
- * Airplane Mode demo on Stellar TESTNET. One command, no prior setup:
+ * Seedpod demo on Stellar TESTNET. One command, no prior setup:
  *
- *   npm run demo            reuse the organization in .airplane/ if it still works
+ *   npm run demo            reuse the organization in .seedpod/ if it still works
  *   npm run demo -- --fresh new keys, new contract
  *
  * Flows in this version:
  *   2  Single-transaction opening
  *   3  Next tranche
  *   4  Batch opening
- *   +  Today's path vs Airplane Mode
+ *   +  Today's path vs Seedpod
  * Every flow is verified on Horizon. Exit code is non-zero if any check fails.
- * Results: .airplane/runs/<time>.json and .airplane/runs/latest.json (no secret keys).
+ * Results: .seedpod/runs/<time>.json and .seedpod/runs/latest.json (no secret keys).
  */
 import { checkPayoutEffects } from '../src/core/effects';
 import { ACCOUNT_OPENING_STROOPS, USDC, fromStroops, toStroops } from '../src/core/network';
@@ -195,7 +195,7 @@ async function batchOpening(ctx: Ctx): Promise<FlowResult> {
 }
 
 async function todaysPath(ctx: Ctx): Promise<FlowResult> {
-  const f = new FlowRecorder('+', "Today's path vs Airplane Mode");
+  const f = new FlowRecorder('+', "Today's path vs Seedpod");
   const { org } = ctx;
   try {
     const r = await signOffline(`${ctx.runId}/today`, await latestLedger());
@@ -216,7 +216,7 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
     );
     f.check(!(await accountExists(r.publicKey)), 'the address is still not an account');
 
-    // Airplane Mode: same address, one transaction.
+    // Seedpod: same address, one transaction.
     const stroops = toStroops(amount);
     const opening = await attest(org.disburser, org.officer, r, stroops);
     const res = await org.disburser.openAndPay([opening], [r.trustAuth], { admin: org.admin, sender: org.sender });
@@ -225,7 +225,7 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
     await verifyOpening(f, res.hash, r.publicKey, stroops);
     f.details.comparison = {
       todaysPath: { hash: classic.hash, ledgerStatus: 'FAILED', resultCode: codes[0], recipientOnline: 'needed to open account and add trustline first' },
-      airplaneMode: { hash: res.hash, ledgerStatus: 'SUCCESS', effects: ['account_created', 'trustline_created', 'account_credited'], recipientOnline: 'never' },
+      seedpod: { hash: res.hash, ledgerStatus: 'SUCCESS', effects: ['account_created', 'trustline_created', 'account_credited'], recipientOnline: 'never' },
     };
   } catch (e) {
     f.fail(e);
@@ -236,7 +236,7 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
 async function main(): Promise<number> {
   const fresh = process.argv.includes('--fresh');
   const startedAt = new Date().toISOString();
-  console.log('Airplane Mode demo on Stellar TESTNET\n');
+  console.log('Seedpod demo on Stellar TESTNET\n');
   const org = await ensureOrganization({ fresh });
   const ctx: Ctx = { org, runId: `demo/${startedAt}` };
 
