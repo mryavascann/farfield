@@ -1,37 +1,73 @@
 /**
  * Seedpod demo on Stellar TESTNET. One command, no prior setup:
  *
- *   npm run demo            reuse the organization in .seedpod/ if it still works
- *   npm run demo -- --fresh new keys, new contract
+ *   npm run demo                      reuse the organization in .seedpod/ if it still works
+ *   npm run demo -- --fresh           new keys, new contract
+ *   npm run demo -- --write-evidence  also write docs/EVIDENCE.md from this run
  *
- * Flows in this version:
- *   2  Single-transaction opening
+ * Flows:
+ *   1  Offline signature and QR token
+ *   2  Single-transaction opening (from the token text only)
  *   3  Next tranche
  *   4  Batch opening
  *   +  Today's path vs Seedpod
- * Every flow is verified on Horizon. Exit code is non-zero if any check fails.
- * Results: .seedpod/runs/<time>.json and .seedpod/runs/latest.json (no secret keys).
+ *   5  Cash out (SEP-10 + SEP-24 test anchor) and move to another wallet
+ *   6  Rejections, recorded on the ledger as FAILED transactions
+ * Every flow is verified on Horizon. Exit code is non-zero if any check fails; a flow
+ * SKIPPED because the anchor is unreachable does not fail the run.
+ * Environment: SEEDPOD_ANCHOR_DOMAIN (default testanchor.stellar.org).
+ * Results: .seedpod/runs/<time>.json and .seedpod/runs/latest.json (no secret keys,
+ * no JWT, no recovery words).
  */
+import { Account, Asset, Keypair, Operation } from '@stellar/stellar-sdk';
+import {
+  AnchorUnreachableError,
+  FINAL_STATUSES,
+  buildAnchorPayment,
+  fetchAnchorConfig,
+  getWithdraw,
+  sep10Login,
+  startWithdraw,
+  type WithdrawStatus,
+} from '../src/core/anchor';
+import { base32Decode, base32Encode } from '../src/core/base32';
+import { claimId } from '../src/core/claim';
 import { checkPayoutEffects } from '../src/core/effects';
-import { ACCOUNT_OPENING_STROOPS, USDC, fromStroops, toStroops } from '../src/core/network';
+import { openingToScVal, trancheToScVal, type CallResult, type Opening } from '../src/core/disburser';
+import { failureMentions } from '../src/core/host-errors';
+import { ACCOUNT_OPENING_STROOPS, TESTNET, USDC, fromStroops, toStroops } from '../src/core/network';
 import {
   accountExists,
   accountTransactionHashes,
   classicUsdcPayment,
+  fundWithFriendbot,
+  horizonServer,
   horizonTransaction,
   latestLedger,
   operationResultCodes,
+  submitClassic,
   transactionEffects,
+  usdcAsset,
   usdcBalance,
   waitFor,
 } from '../src/core/testnet';
-import type { CallResult } from '../src/core/disburser';
+import { TokenError, decodeRegistrationToken } from '../src/core/token';
+import { xdr } from '@stellar/stellar-sdk';
+import { completeInteractiveWithFakeData, FAKE_KYC } from './lib/anchor-interactive';
+import { writeEvidence } from './lib/evidence';
+import { claimKey, donorData, forceSubmit, officerKey, type ForcedCall } from './lib/force';
 import { FlowRecorder, printFlow, printSummary, saveRun, type FlowResult } from './lib/report';
-import { attest, signOffline, type OfflineRecipient } from './lib/recipients';
+import { DEMO_PROGRAM_SALT, attest, attestationMatchesContract, scanToken, signOffline, type OfflineRecipient, type ScannedToken } from './lib/recipients';
 import { STATE_DIR, ensureOrganization, type Organization } from './lib/setup';
 
 const BATCH_SIZE = 8;
 const OPENING_XLM = fromStroops(ACCOUNT_OPENING_STROOPS);
+const ANCHOR_DOMAIN = process.env.SEEDPOD_ANCHOR_DOMAIN ?? 'testanchor.stellar.org';
+const FLOW2_AMOUNT = toStroops('4.5');
+const FLOW3_AMOUNT = toStroops('1.75');
+const WITHDRAW_AMOUNT = '5';
+const MOVE_AMOUNT = '0.5';
+const ANCHOR_WAIT_MS = 3 * 60_000;
 
 interface Ctx {
   org: Organization;
@@ -40,11 +76,16 @@ interface Ctx {
 
 interface OpenedClaim {
   recipient: OfflineRecipient;
+  scanned: ScannedToken;
   paid: bigint;
 }
 
 const sameSet = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function metricsOf(res: CallResult) {
   const m = res.prepared.metrics;
@@ -73,27 +114,87 @@ async function verifyOpening(f: FlowRecorder, hash: string, recipient: string, a
   f.check(!!c.accountCredited && c.accountCredited.amount === want, `account_credited ${want} USDC`);
 }
 
-async function singleOpening(ctx: Ctx): Promise<{ result: FlowResult; claim?: OpenedClaim }> {
+// ---------------------------------------------------------------- flow 1
+
+interface Flow1 {
+  f: FlowRecorder;
+  recipient?: OfflineRecipient;
+  scanned?: ScannedToken;
+}
+
+async function offlineToken(ctx: Ctx): Promise<Flow1> {
+  const f = new FlowRecorder('1', 'Offline signature and QR token');
+  try {
+    // What the field kiosk put on the page at its last sync.
+    const lastKnownLedger = await latestLedger();
+    const r = await signOffline(`${ctx.runId}/flow1`, lastKnownLedger);
+    f.check(r.mnemonicWords === 12, "12-word recovery phrase, SEP-5 key m/44'/148'/0'");
+    f.check(
+      r.blockedNetworkCalls === 0,
+      'key made, trust signed and token encoded with the network locked (0 network calls)',
+      `${r.blockedNetworkCalls} network calls attempted while signing`,
+    );
+    f.check(r.token.startsWith('SP1.') && r.token.length === 236, `SP1 token, ${r.token.length} characters`, `token length ${r.token.length}`);
+    f.details.recipient = r.publicKey;
+    f.details.token = r.token;
+    f.details.validUntilLedger = r.validUntilLedger;
+
+    // Organization side: it starts from the token text and nothing else.
+    const scanned = scanToken(r.token);
+    const d = scanned.description;
+    f.note(
+      `describeToken: signs: ${d.signs}; contract: ${d.contract}; recipient: ${d.recipient}; amount: ${d.amount ?? 'none'}; sender: ${d.sender ?? 'none'}; address code ${scanned.addressCode}`,
+    );
+    f.check(
+      d.signs === 'trust' && d.amount === null && d.sender === null && d.organisationContract === null && d.contract === USDC.sac,
+      'decoded scope: signs: trust (USDC SAC); amount: none; sender: none; organization contract: none',
+    );
+    f.check(scanned.decoded.recipient === r.publicKey, `recipient recovered from the token; address code ${scanned.addressCode}`);
+    f.details.addressCode = scanned.addressCode;
+    f.details.describe = { ...d, nonce: d.nonce.toString() };
+    f.check(
+      sameBytes(scanned.decoded.entry.toXdr(), r.trustAuth.toXdr()),
+      'authorization rebuilt from the token is byte-identical to the signed one',
+    );
+    return { f, recipient: r, scanned };
+  } catch (e) {
+    f.fail(e);
+    return { f };
+  }
+}
+
+// ---------------------------------------------------------------- flow 2
+
+async function singleOpening(ctx: Ctx, f1: Flow1): Promise<{ result: FlowResult; claim?: OpenedClaim }> {
   const f = new FlowRecorder('2', 'Single-transaction opening');
   const { org } = ctx;
+  if (!f1.recipient || !f1.scanned) {
+    f.fail('skipped: needs the token of flow 1');
+    return { result: f.result() };
+  }
   try {
-    const lastKnownLedger = await latestLedger();
-    const r = await signOffline(`${ctx.runId}/flow2`, lastKnownLedger);
-    f.check(r.blockedNetworkCalls === 0, 'recipient key made and trust signed with the network locked (0 network calls)');
-    f.details.recipient = r.publicKey;
+    const r = f1.recipient;
+    const scanned = f1.scanned;
+    // From here on only the token's content is used for the recipient.
+    const who = { claimId: r.claimId, publicKey: scanned.decoded.recipient };
+    f.details.recipient = who.publicKey;
     f.details.signedScope = r.signedScope;
     f.details.authEntryBytes = r.authEntryBytes;
 
-    const amount = toStroops('2.5'); // chosen after the signature; the signature carries no amount
+    f.check(
+      await attestationMatchesContract(org.disburser, who),
+      "officer attestation bytes built locally equal the contract's attestation_payload",
+    );
+    const amount = FLOW2_AMOUNT; // chosen after the signature; the signature carries no amount
     f.details.amountChosenAfterSignature = { signedAt: r.signedAt, amountChosenAt: new Date().toISOString(), amount: fromStroops(amount) };
-    const opening = await attest(org.disburser, org.officer, r, amount);
-    const res = await org.disburser.openAndPay([opening], [r.trustAuth], { admin: org.admin, sender: org.sender });
+    const opening = await attest(org.disburser, org.officer, who, amount);
+    const res = await org.disburser.openAndPay([opening], [scanned.decoded.entry], { admin: org.admin, sender: org.sender });
     f.tx('open_and_pay', res.hash);
     f.details.metrics = metricsOf(res);
 
     f.check(
-      sameSet(res.prepared.authorizers, [org.admin.publicKey(), r.publicKey]),
-      'authorized by the admin and the recipient\'s offline trust signature only',
+      sameSet(res.prepared.authorizers, [org.admin.publicKey(), who.publicKey]),
+      "authorized by the admin and the recipient's offline trust signature only",
       `unexpected authorizers: ${res.prepared.authorizers.join(', ')}`,
     );
     const htx = await waitFor(() => horizonTransaction(res.hash), (t) => !!t.hash);
@@ -101,20 +202,25 @@ async function singleOpening(ctx: Ctx): Promise<{ result: FlowResult; claim?: Op
       htx.successful && htx.source_account === org.sender.publicKey() && org.sender.publicKey() !== org.admin.publicKey(),
       `submitted and paid for by a separate sender account (${org.sender.publicKey().slice(0, 6)}…)`,
     );
-    await verifyOpening(f, res.hash, r.publicKey, amount);
-    const txs = await waitFor(() => accountTransactionHashes(r.publicKey), (h) => h.length > 0);
+    await verifyOpening(f, res.hash, who.publicKey, amount);
+    const txs = await waitFor(() => accountTransactionHashes(who.publicKey), (h) => h.length > 0);
     f.check(txs.length === 1 && txs[0] === res.hash, 'it is the only transaction of the new account', `account transactions: ${txs.join(', ')}`);
     const claim = await org.disburser.claim(r.claimId);
     f.check(
-      !!claim && claim.bound && claim.recipient === r.publicKey && claim.tranchesPaid === 1 && claim.totalPaid === amount,
+      !!claim && claim.bound && claim.recipient === who.publicKey && claim.tranchesPaid === 1 && claim.totalPaid === amount,
       'claim is bound to the recipient, tranche 1 recorded',
     );
-    return { result: f.result(), claim: { recipient: r, paid: amount } };
+    // Flow 1's last check: the reconstructed input worked on the ledger.
+    f1.f.tx('open_and_pay with the token', res.hash);
+    f1.f.check(htx.successful, 'an opening built from the token text alone succeeded on the ledger (flow 2)');
+    return { result: f.result(), claim: { recipient: r, scanned, paid: amount } };
   } catch (e) {
     f.fail(e);
     return { result: f.result() };
   }
 }
+
+// ---------------------------------------------------------------- flow 3
 
 async function nextTranche(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowResult> {
   const f = new FlowRecorder('3', 'Next tranche');
@@ -124,7 +230,7 @@ async function nextTranche(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Fl
     return f.result();
   }
   try {
-    const amount = toStroops('1.75');
+    const amount = FLOW3_AMOUNT;
     const res = await org.disburser.payTranche([{ claimId: claim.recipient.claimId, tranche: 2, amount }], {
       admin: org.admin,
       sender: org.sender,
@@ -150,11 +256,14 @@ async function nextTranche(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Fl
     f.check(balance === total, `recipient balance is ${total} USDC`, `recipient balance ${balance} != ${total}`);
     const c = await org.disburser.claim(claim.recipient.claimId);
     f.check(!!c && c.tranchesPaid === 2 && c.totalPaid === claim.paid + amount, 'claim shows 2 tranches paid');
+    claim.paid += amount;
   } catch (e) {
     f.fail(e);
   }
   return f.result();
 }
+
+// ---------------------------------------------------------------- flow 4
 
 async function batchOpening(ctx: Ctx): Promise<FlowResult> {
   const f = new FlowRecorder('4', `Batch opening (${BATCH_SIZE} accounts)`);
@@ -193,6 +302,8 @@ async function batchOpening(ctx: Ctx): Promise<FlowResult> {
   }
   return f.result();
 }
+
+// ---------------------------------------------------------------- flow +
 
 async function todaysPath(ctx: Ctx): Promise<FlowResult> {
   const f = new FlowRecorder('+', "Today's path vs Seedpod");
@@ -233,43 +344,501 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
   return f.result();
 }
 
+// ---------------------------------------------------------------- flow 5
+
+async function pollWithdraw(
+  get: () => Promise<WithdrawStatus>,
+  done: (s: WithdrawStatus) => boolean,
+  timeoutMs: number,
+  everyMs: number,
+  seen: Array<{ second: number; status: string }>,
+  t0: number,
+): Promise<WithdrawStatus> {
+  const deadline = Date.now() + timeoutMs;
+  let s = await get();
+  for (;;) {
+    if (seen.at(-1)?.status !== s.status) seen.push({ second: Math.round((Date.now() - t0) / 1000), status: s.status });
+    if (done(s) || Date.now() > deadline) return s;
+    await sleep(everyMs);
+    s = await get();
+  }
+}
+
+async function cashOut(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowResult> {
+  const f = new FlowRecorder('5a', `Cash out through a test anchor (${ANCHOR_DOMAIN}, SEP-10 + SEP-24)`);
+  if (!claim) {
+    f.fail('skipped: needs the account opened in flow 2');
+    return f.result();
+  }
+  const kp = claim.recipient.keypair;
+  const me = kp.publicKey();
+  const t0 = Date.now();
+  try {
+    f.check(claim.paid >= toStroops('6'), `the recipient holds at least 6 USDC from flows 2 and 3 (${fromStroops(claim.paid)})`);
+    const cfg = await fetchAnchorConfig(ANCHOR_DOMAIN);
+    f.details.anchor = { homeDomain: cfg.homeDomain, webAuthEndpoint: cfg.webAuthEndpoint, sep24: cfg.transferServerSep24, signingKey: cfg.signingKey };
+    const session = await sep10Login(cfg, kp, TESTNET.networkPassphrase);
+    f.check(session.sub === me, "SEP-10 login with the recipient's own key: the JWT's sub is the recipient's address", `JWT sub ${session.sub}`);
+
+    const start = await startWithdraw(cfg, session.jwt, { assetCode: USDC.code, assetIssuer: USDC.issuer, account: me, amount: WITHDRAW_AMOUNT });
+    f.details.anchorTransactionId = start.id;
+    const sim = await completeInteractiveWithFakeData(ANCHOR_DOMAIN, start.interactiveUrl, WITHDRAW_AMOUNT);
+    f.note(
+      `simulated interactive step: fake test data (${FAKE_KYC.name} ${FAKE_KYC.surname}, ${FAKE_KYC.email}, ${FAKE_KYC.bank}, ${FAKE_KYC.account}); anchor status ${sim.statusBefore} -> ${sim.statusAfter}`,
+    );
+
+    const seen: Array<{ second: number; status: string }> = [];
+    const get = () => getWithdraw(cfg, session.jwt, start.id);
+    const ready = await pollWithdraw(get, (s) => s.status === 'pending_user_transfer_start' || FINAL_STATUSES.has(s.status), 60_000, 3000, seen, t0);
+    f.details.paymentInstructions = {
+      status: ready.status,
+      amountIn: ready.amountIn,
+      amountOut: ready.amountOut,
+      amountFee: ready.amountFee,
+      withdrawAnchorAccount: ready.withdrawAnchorAccount,
+      withdrawMemoType: ready.withdrawMemoType,
+      withdrawMemo: ready.withdrawMemo,
+    };
+    const loaded = await horizonServer.loadAccount(me);
+    const tx = buildAnchorPayment({
+      source: new Account(me, loaded.sequenceNumber()),
+      status: ready,
+      asset: USDC,
+      networkPassphrase: TESTNET.networkPassphrase,
+      fee: '100',
+    });
+    tx.sign(kp);
+    const paidAt = Date.now();
+    const sent = await horizonServer.submitTransaction(tx);
+    f.tx('payment to the anchor', sent.hash);
+    const htx = await waitFor(() => horizonTransaction(sent.hash), (t) => !!t.hash);
+    f.details.paymentFeeStroops = htx.fee_charged;
+    f.check(
+      htx.successful && htx.source_account === me && htx.fee_account === me,
+      `payment of ${ready.amountIn} USDC to the anchor (memo ${ready.withdrawMemoType}) sent by the recipient, fee ${htx.fee_charged} stroops paid from the recipient's own XLM`,
+      `payment source ${htx.source_account}, fee account ${htx.fee_account}, successful ${htx.successful}`,
+    );
+
+    const final = await pollWithdraw(get, (s) => FINAL_STATUSES.has(s.status), ANCHOR_WAIT_MS, 5000, seen, t0);
+    f.details.statusTimeline = seen;
+    f.details.secondsFromPaymentToFinal = Math.round((Date.now() - paidAt) / 1000);
+    f.check(final.status === 'completed', `anchor status completed ${f.details.secondsFromPaymentToFinal} s after the payment`, `anchor status ${final.status}`);
+    f.check(!!final.amountOut, `amount_out ${final.amountOut} for amount_in ${final.amountIn}${final.amountFee ? `, anchor fee ${final.amountFee}` : ''}`, 'no amount_out');
+    if (final.stellarTransactionId) f.check(final.stellarTransactionId === sent.hash, "the anchor's record points at the recipient's payment");
+  } catch (e) {
+    if (e instanceof AnchorUnreachableError) {
+      f.skip('anchor unreachable');
+      f.note(`anchor unreachable: ${e.message}`);
+    } else f.fail(e);
+  }
+  f.details.durationSeconds = Math.round((Date.now() - t0) / 1000);
+  return f.result();
+}
+
+async function move(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowResult> {
+  const f = new FlowRecorder('5b', 'Move USDC to another wallet');
+  if (!claim) {
+    f.fail('skipped: needs the account opened in flow 2');
+    return f.result();
+  }
+  const kp = claim.recipient.keypair;
+  const me = kp.publicKey();
+  try {
+    // A plain Stellar wallet somewhere else: funded, with a USDC trustline.
+    const wallet = Keypair.random();
+    await fundWithFriendbot(wallet.publicKey());
+    await submitClassic(wallet, [Operation.changeTrust({ asset: usdcAsset() })]);
+    f.details.wallet = wallet.publicKey();
+    const before = await usdcBalance(me);
+
+    const sent = await submitClassic(kp, [Operation.payment({ destination: wallet.publicKey(), asset: usdcAsset(), amount: MOVE_AMOUNT })], {
+      fee: '100',
+    });
+    f.tx('payment to wallet', sent.hash);
+    const htx = await waitFor(() => horizonTransaction(sent.hash), (t) => !!t.hash);
+    f.details.paymentFeeStroops = htx.fee_charged;
+    f.check(
+      htx.successful && htx.source_account === me && htx.fee_account === me,
+      `sent by the recipient, fee ${htx.fee_charged} stroops paid by the recipient`,
+      `source ${htx.source_account}, fee account ${htx.fee_account}`,
+    );
+    const want = fromStroops(toStroops(MOVE_AMOUNT));
+    const got = await waitFor(() => usdcBalance(wallet.publicKey()), (b) => b === want);
+    f.check(got === want, `wallet ${wallet.publicKey().slice(0, 6)}… holds ${want} USDC`, `wallet balance ${got}`);
+    const after = await usdcBalance(me);
+    f.details.recipientUsdc = { before, after };
+  } catch (e) {
+    f.fail(e);
+  }
+  return f.result();
+}
+
+// ---------------------------------------------------------------- flow 6
+
+interface RejectionRow {
+  id: string;
+  what: string;
+  /** on-chain = recorded as FAILED on the ledger; simulation = refused before the ledger. */
+  where: 'on-chain FAILED' | 'simulation only' | 'UNEXPECTED SUCCESS' | 'not run';
+  expected: string;
+  error: string;
+  hash?: string;
+  feeCharged?: string;
+}
+
+const vec = (items: Opening[]) => [xdr.ScVal.scvVec(items.map(openingToScVal))];
+
+async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowResult> {
+  const f = new FlowRecorder('6', 'Rejections');
+  const { org } = ctx;
+  const d = org.disburser;
+  const rows: RejectionRow[] = [];
+  f.details.rejections = rows;
+  const admin = { admin: org.admin, sender: org.sender };
+  const ONE = toStroops('1');
+
+  const fresh = async (tag: string, opts: { validUntilLedger?: number } = {}) =>
+    signOffline(`${ctx.runId}/flow6/${tag}`, await latestLedger(), { useMnemonic: false, ...opts });
+  const donorFor = (o: Opening) => donorData(d, 'open_and_pay', vec([o]), org.sender.publicKey());
+
+  async function run(
+    id: string,
+    what: string,
+    expected: { contractError?: string; message?: string },
+    call: ForcedCall,
+  ): Promise<RejectionRow> {
+    const label = expected.contractError ?? `"${expected.message}"`;
+    const row: RejectionRow = { id, what, where: 'not run', expected: label, error: '' };
+    rows.push(row);
+    try {
+      const { simulation, chain } = await forceSubmit(d, call);
+      const matches = (fl: typeof chain.failure) =>
+        expected.contractError ? fl.contractError === expected.contractError : failureMentions(fl, expected.message!);
+      f.check(simulation.rejected && matches(simulation.failure), `6${id} simulation refuses it: ${label}`, `6${id} simulation: ${simulation.error ?? 'accepted'}`);
+      if (chain.status === 'FAILED') {
+        row.where = 'on-chain FAILED';
+        row.hash = chain.hash;
+        row.feeCharged = chain.feeCharged;
+        f.tx(`6${id} ${what}`, chain.hash, 'FAILED');
+        const htx = await waitFor(() => horizonTransaction(chain.hash), (t) => !!t.hash);
+        const ok = htx.successful === false && matches(chain.failure);
+        row.error = chain.failure.contractError ?? chain.failure.messages.find((m) => expected.message && m.toLowerCase().includes(expected.message.toLowerCase())) ?? chain.failure.errors.join(' ');
+        f.check(
+          ok,
+          `6${id} ${what}: FAILED on the ledger with ${label} (${chain.failure.errors.join(', ')}; fee ${chain.feeCharged} stroops)`,
+          `6${id} on-chain: successful=${htx.successful}, errors ${chain.failure.errors.join(', ')}, messages ${chain.failure.messages.slice(0, 2).join(' | ')}`,
+        );
+      } else if (chain.status === 'NOT_SUBMITTED') {
+        row.where = 'simulation only';
+        row.error = simulation.failure.contractError ?? simulation.error ?? '';
+        f.note(`6${id} could not be put on the ledger (${chain.sendError?.slice(0, 80)}); simulation rejection only`);
+      } else {
+        row.where = 'UNEXPECTED SUCCESS';
+        row.hash = chain.hash;
+        f.tx(`6${id} ${what}`, chain.hash, 'SUCCESS');
+        f.check(false, '', `6${id} ${what}: the network ACCEPTED it`);
+      }
+    } catch (e) {
+      f.check(false, '', `6${id} ${what}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return row;
+  }
+
+  try {
+    // ---- preparation: officers with a daily cap of 2 and a closed officer
+    const capOfficer = Keypair.random();
+    const closedOfficer = Keypair.random();
+    const prep: string[] = [];
+    prep.push((await d.setOfficer(capOfficer.rawPublicKey(), 2, true, admin)).hash);
+    prep.push((await d.setOfficer(closedOfficer.rawPublicKey(), 10, true, admin)).hash);
+    prep.push((await d.setOfficer(closedOfficer.rawPublicKey(), 10, false, admin)).hash);
+    f.details.preparation = { capOfficer: capOfficer.publicKey(), closedOfficer: closedOfficer.publicKey(), txs: prep };
+    f.check((await d.officer(closedOfficer.rawPublicKey()))?.active === false, 'preparation: an officer registered, then closed');
+
+    // a. the same tranche paid twice
+    if (claim) {
+      const c0 = await d.claim(claim.recipient.claimId);
+      const bal0 = await usdcBalance(claim.recipient.publicKey);
+      const paidTranche = c0!.tranchesPaid;
+      const args = (t: number) => [xdr.ScVal.scvVec([trancheToScVal({ claimId: claim.recipient.claimId, tranche: t, amount: ONE })])];
+      await run('a', `tranche ${paidTranche} paid again`, { contractError: 'WrongTranche' }, {
+        fn: 'pay_tranche',
+        args: args(paidTranche),
+        caller: org.admin,
+        sender: org.sender,
+        donor: await donorData(d, 'pay_tranche', args(paidTranche + 1), org.sender.publicKey()),
+      });
+      const c1 = await d.claim(claim.recipient.claimId);
+      const bal1 = await usdcBalance(claim.recipient.publicKey);
+      f.check(
+        c1!.tranchesPaid === c0!.tranchesPaid && c1!.totalPaid === c0!.totalPaid && bal1 === bal0,
+        `6a state unchanged: claim still at tranche ${c1!.tranchesPaid}, total ${fromStroops(c1!.totalPaid)} USDC, recipient balance ${bal1}`,
+      );
+
+      // b. a second open_and_pay on a bound claim
+      const other = await fresh('b');
+      const o = await attest(d, org.officer, { claimId: claim.recipient.claimId, publicKey: other.publicKey }, ONE);
+      const donor = await attest(d, org.officer, { claimId: other.claimId, publicKey: other.publicKey }, ONE);
+      await run('b', 'open_and_pay on a claim that is already bound', { contractError: 'ClaimAlreadyBound' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [other.trustAuth],
+        donor: await donorFor(donor),
+        addKeys: [claimKey(d.contractId, claim.recipient.claimId)],
+      });
+      const c2 = await d.claim(claim.recipient.claimId);
+      f.check(
+        c2!.recipient === claim.recipient.publicKey && !(await accountExists(other.publicKey)),
+        '6b state unchanged: the claim still points at the first recipient; the second address was not opened',
+      );
+    } else f.note('6a and 6b need the claim of flow 2');
+
+    // d. A's signature, B in the opening
+    {
+      const a = await fresh('d-signer');
+      const b = Keypair.random();
+      const o = await attest(d, org.officer, { claimId: a.claimId, publicKey: b.publicKey() }, ONE);
+      await run('d', "A's token used to open B's address", { message: 'Unauthorized function call for address' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [a.trustAuth],
+        donor: await donorFor(o),
+      });
+      f.check(!(await accountExists(b.publicKey())), "6d state unchanged: B's address was not opened");
+    }
+
+    // e. one byte of the signature changed
+    {
+      const r = await fresh('e');
+      const body = base32Decode(r.token.slice(4));
+      body[100] = body[100]! ^ 0x01; // inside the 64-byte signature (offset 81..144)
+      const tampered = 'SP1.' + base32Encode(body);
+      try {
+        decodeRegistrationToken(tampered, TESTNET.networkPassphrase);
+        f.check(false, '', '6e decodeRegistrationToken accepted a tampered token');
+      } catch (err) {
+        f.check(err instanceof TokenError && err.code === 'BAD_SIGNATURE', '6e the organization side refuses the tampered token: BAD_SIGNATURE');
+      }
+      // For the ledger test the entry is built by hand with the same changed byte.
+      const raw = r.trustAuth.toXdr();
+      const sig = base32Decode(r.token.slice(4)).subarray(81);
+      const at = indexOf(raw, sig);
+      if (at < 0) throw new Error('signature bytes not found in the entry');
+      raw[at + 19] = raw[at + 19]! ^ 0x01;
+      const entry = xdr.SorobanAuthorizationEntry.fromXdr(raw);
+      const o = await attest(d, org.officer, r, ONE);
+      await run('e', 'tampered recipient signature', { message: 'failed ED25519 verification' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [entry],
+        donor: await donorFor(o),
+      });
+    }
+
+    // f. expired signature
+    {
+      const now = await latestLedger();
+      const r = await fresh('f', { validUntilLedger: now - 5 });
+      const o = await attest(d, org.officer, r, ONE);
+      await run('f', `signature expired at ledger ${now - 5}`, { message: 'signature has expired' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [r.trustAuth],
+        donor: await donorFor(o),
+      });
+    }
+
+    // g. unregistered officer, h. closed officer, i. attestation signed by another key
+    for (const [id, what, officer, signer, error] of [
+      ['g', 'attestation by an unregistered officer', Keypair.random(), undefined, 'UnknownOfficer'],
+      ['h', 'attestation by a closed officer', closedOfficer, undefined, 'OfficerInactive'],
+      ['i', "attestation signed by a key that is not the officer's", org.officer, Keypair.random(), undefined],
+    ] as const) {
+      const r = await fresh(id);
+      const o = await attest(d, officer, r, ONE, signer ?? officer);
+      const valid = await attest(d, org.officer, r, ONE);
+      await run(id, what, error ? { contractError: error } : { message: 'failed ED25519 verification' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [r.trustAuth],
+        donor: await donorFor(valid),
+        addKeys: officer === org.officer ? [] : [officerKey(d.contractId, officer.rawPublicKey())],
+      });
+    }
+
+    // j. officer daily cap (2): third opening of the day
+    {
+      const [r1, r2, r3] = [await fresh('j1'), await fresh('j2'), await fresh('j3')];
+      const amount = toStroops('0.1');
+      const third = await attest(d, capOfficer, r3, amount);
+      const donor = await donorFor(third); // recorded while the officer still has openings left today
+      const two = await d.openAndPay(
+        [await attest(d, capOfficer, r1, amount), await attest(d, capOfficer, r2, amount)],
+        [r1.trustAuth, r2.trustAuth],
+        admin,
+      );
+      (f.details.preparation as { txs: string[] }).txs.push(two.hash);
+      f.check(true, `preparation: the cap-2 officer opened 2 accounts today (${two.hash.slice(0, 10)}…)`);
+      await run('j', 'third opening by an officer whose daily cap is 2', { contractError: 'OfficerDailyCapExceeded' }, {
+        fn: 'open_and_pay',
+        args: vec([third]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [r3.trustAuth],
+        donor,
+      });
+    }
+
+    // k. above the first-tranche cap
+    {
+      const r = await fresh('k');
+      const cfg = await d.config();
+      const over = cfg.firstTrancheCap + ONE;
+      const o = await attest(d, org.officer, r, over);
+      await run('k', `first tranche of ${fromStroops(over)} USDC (cap ${fromStroops(cfg.firstTrancheCap)})`, { contractError: 'FirstTrancheCapExceeded' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [r.trustAuth],
+        donor: await donorFor(await attest(d, org.officer, r, ONE)),
+      });
+      f.check(!(await accountExists(r.publicKey)), '6k state unchanged: the address was not opened');
+    }
+
+    // l. someone who is not the admin calls open_and_pay
+    {
+      const r = await fresh('l');
+      const o = await attest(d, org.officer, r, ONE);
+      await run('l', 'open_and_pay called by a key that is not the admin', { message: 'Unauthorized function call for address' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: Keypair.random(),
+        sender: org.sender,
+        extraAuth: [r.trustAuth],
+        donor: await donorFor(o),
+      });
+    }
+
+    // c. reuse of the recipient's signature: the flow-2 recipient sends its USDC back and
+    //    removes the trustline, then the SAME token is used for a new claim.
+    if (claim && (await accountExists(claim.recipient.publicKey))) {
+      const kp = claim.recipient.keypair;
+      const bal = (await usdcBalance(kp.publicKey())) ?? '0';
+      const ops: xdr.Operation[] = [];
+      if (toStroops(bal) > 0n) ops.push(Operation.payment({ destination: org.admin.publicKey(), asset: usdcAsset(), amount: bal }));
+      ops.push(Operation.changeTrust({ asset: new Asset(USDC.code, USDC.issuer), limit: '0' }));
+      const removed = await submitClassic(kp, ops, { fee: '100' });
+      (f.details.preparation as { txs: string[] }).txs.push(removed.hash);
+      f.check(
+        (await waitFor(() => usdcBalance(kp.publicKey()), (b) => b === null)) === null,
+        `preparation: the flow-2 recipient sent ${bal} USDC back and removed its USDC trustline (${removed.hash.slice(0, 10)}…)`,
+      );
+      const again = scanToken(claim.recipient.token);
+      const newClaim = { claimId: claimId(DEMO_PROGRAM_SALT, `${ctx.runId}/flow6/c`), publicKey: again.decoded.recipient };
+      const o = await attest(d, org.officer, newClaim, ONE);
+      await run('c', 'the same token reused for a new claim', { message: 'nonce already exists' }, {
+        fn: 'open_and_pay',
+        args: vec([o]),
+        caller: org.admin,
+        sender: org.sender,
+        extraAuth: [again.decoded.entry],
+        donor: await donorFor(o),
+      });
+      f.check((await usdcBalance(kp.publicKey())) === null, '6c state unchanged: still no USDC trustline on that account');
+    } else f.note('6c needs the account opened in flow 2');
+  } catch (e) {
+    f.fail(e);
+  }
+  rows.sort((a, b) => a.id.localeCompare(b.id));
+  console.log('');
+  for (const r of rows) console.log(`   6${r.id}  ${r.where.padEnd(16)} ${r.error.padEnd(39)} ${r.hash ?? '-'}`);
+  return f.result();
+}
+
+function indexOf(hay: Uint8Array, needle: Uint8Array): number {
+  outer: for (let i = 0; i + needle.length <= hay.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+// ---------------------------------------------------------------- main
+
 async function main(): Promise<number> {
   const fresh = process.argv.includes('--fresh');
   const startedAt = new Date().toISOString();
+  const t0 = Date.now();
   console.log('Seedpod demo on Stellar TESTNET\n');
   const org = await ensureOrganization({ fresh });
+  const setupSeconds = Math.round((Date.now() - t0) / 1000);
   const ctx: Ctx = { org, runId: `demo/${startedAt}` };
 
   const results: FlowResult[] = [];
-  const run = async (p: Promise<FlowResult>) => {
-    const r = await p;
+  const timings: Record<string, number> = { setup: setupSeconds };
+  const timed = async <T>(key: string, p: () => Promise<T>): Promise<T> => {
+    const s = Date.now();
+    const v = await p();
+    timings[key] = Math.round((Date.now() - s) / 1000);
+    return v;
+  };
+  const show = (r: FlowResult) => {
     printFlow(r);
     results.push(r);
   };
-  const flow2 = await singleOpening(ctx);
-  printFlow(flow2.result);
-  results.push(flow2.result);
-  await run(nextTranche(ctx, flow2.claim));
-  await run(batchOpening(ctx));
-  await run(todaysPath(ctx));
+
+  const flow1 = await timed('1', () => offlineToken(ctx));
+  const flow2 = await timed('2', () => singleOpening(ctx, flow1));
+  show(flow1.f.result());
+  show(flow2.result);
+  show(await timed('3', () => nextTranche(ctx, flow2.claim)));
+  show(await timed('4', () => batchOpening(ctx)));
+  show(await timed('+', () => todaysPath(ctx)));
+  show(await timed('5a', () => cashOut(ctx, flow2.claim)));
+  show(await timed('5b', () => move(ctx, flow2.claim)));
+  show(await timed('6', () => rejections(ctx, flow2.claim)));
 
   printSummary(results);
-  const pass = results.every((r) => r.status === 'PASS');
-  const file = saveRun(STATE_DIR, {
+  const pass = results.every((r) => r.status !== 'FAIL');
+  const totalSeconds = Math.round((Date.now() - t0) / 1000);
+  const run = {
     network: 'testnet',
     startedAt,
     finishedAt: new Date().toISOString(),
+    totalSeconds,
+    timings,
     contractId: org.contractId,
     wasmSha256: org.wasmSha256,
     admin: org.admin.publicKey(),
     sender: org.sender.publicKey(),
     officer: org.officer.publicKey(),
     reusedOrganization: org.reused,
+    setupTxs: org.setupTxs,
+    anchorDomain: ANCHOR_DOMAIN,
     pass,
     flows: results,
-  });
-  console.log(`\n${pass ? 'PASS' : 'FAIL'}: ${results.filter((r) => r.status === 'PASS').length}/${results.length} flows verified on Horizon`);
+  };
+  const file = saveRun(STATE_DIR, run);
+  const passed = results.filter((r) => r.status === 'PASS').length;
+  const skipped = results.filter((r) => r.status === 'SKIPPED').length;
+  console.log(
+    `\n${pass ? 'PASS' : 'FAIL'}: ${passed}/${results.length} flows verified on Horizon${skipped ? `, ${skipped} skipped` : ''} in ${totalSeconds} s (${Object.entries(timings)
+      .map(([k, v]) => `${k} ${v}s`)
+      .join(', ')})`,
+  );
   console.log(`Run saved to ${file}`);
+  if (process.argv.includes('--write-evidence')) console.log(`Evidence written to ${writeEvidence(file)}`);
   return pass ? 0 : 1;
 }
 

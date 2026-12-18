@@ -1,0 +1,183 @@
+/**
+ * docs/EVIDENCE.md from a saved demo run (.seedpod/runs/*.json).
+ * Only public data goes in: addresses, transaction hashes, verified facts. The run file
+ * itself holds no secret keys, JWTs or recovery words; this writer also refuses to emit
+ * anything that looks like a Stellar secret key or a JWT.
+ */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { explorerTxUrl } from '../../src/core/network';
+import type { FlowResult } from './report';
+import { ROOT, STATE_DIR } from './setup';
+
+export const EVIDENCE_FILE = resolve(ROOT, 'docs', 'EVIDENCE.md');
+const BATCH_FILE = resolve(ROOT, 'docs', 'measurements', 'batch.json');
+
+interface SavedRun {
+  network: string;
+  startedAt: string;
+  finishedAt: string;
+  totalSeconds?: number;
+  contractId: string;
+  wasmSha256: string;
+  admin: string;
+  sender: string;
+  officer: string;
+  anchorDomain?: string;
+  pass: boolean;
+  flows: FlowResult[];
+}
+
+interface Row {
+  id: string;
+  what: string;
+  where: string;
+  expected: string;
+  error: string;
+  hash?: string;
+  feeCharged?: string;
+}
+
+const PROVES: Record<string, string> = {
+  '1': 'The phone needs no network: it makes a key from 12 words and signs only `USDC_SAC.trust(recipient)`. The organization rebuilds the exact authorization from the 236-character token alone.',
+  '2': 'One transaction opens the account, creates its USDC trustline and pays. The amount is chosen after the signature; a separate account submits and pays the fee.',
+  '3': 'Later payments need no new signature from the recipient.',
+  '4': 'Several accounts are opened in one transaction.',
+  '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`); Seedpod opens and pays it.',
+  '5a': "The recipient logs in to a test anchor with its own key (SEP-10), withdraws (SEP-24) and pays the anchor from its own account, fee included.",
+  '5b': 'The recipient moves USDC to any other Stellar wallet, paying its own fee.',
+  '6': 'What must be refused is refused by the network itself.',
+};
+
+const link = (hash: string) => `[\`${hash.slice(0, 10)}…\`](${explorerTxUrl(hash)})`;
+const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const num = (s: string | number | bigint | undefined) => (s === undefined ? '?' : BigInt(s).toLocaleString('en-US'));
+const xlm = (stroops: string | number | bigint | undefined) => (stroops === undefined ? '?' : (Number(stroops) / 1e7).toFixed(4));
+
+function metric(flow: FlowResult | undefined, key: string): string | undefined {
+  const m = flow?.details.metrics as Record<string, unknown> | undefined;
+  const v = m?.[key];
+  return v === undefined ? undefined : String(v);
+}
+
+export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; largestPassingN?: number; firstLimit?: { name: string; detail: string }; real?: { n: number; hash: string; feeCharged: string } } | null): string {
+  const flow = (id: string) => run.flows.find((f) => f.id === id);
+  const passed = run.flows.filter((f) => f.status === 'PASS').length;
+  const skipped = run.flows.filter((f) => f.status === 'SKIPPED').length;
+  const out: string[] = [];
+  out.push('# Evidence');
+  out.push('');
+  out.push(
+    'Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.seedpod/runs/latest.json`).',
+  );
+  out.push('');
+  out.push(`- Run: ${run.startedAt} to ${run.finishedAt} (UTC)${run.totalSeconds ? `, ${run.totalSeconds} s` : ''}`);
+  out.push(`- Network: Stellar ${run.network}`);
+  out.push(`- Contract: [\`${run.contractId}\`](https://stellar.expert/explorer/testnet/contract/${run.contractId})`);
+  out.push(`- Contract wasm sha256: \`${run.wasmSha256}\` (\`contracts/disburser/artifacts/disburser.wasm\`)`);
+  out.push(`- Admin \`${run.admin}\`, sender (fee payer) \`${run.sender}\`, officer \`${run.officer}\``);
+  out.push(`- Result: **${run.pass ? 'PASS' : 'FAIL'}**, ${passed} of ${run.flows.length} flows verified on Horizon${skipped ? `, ${skipped} skipped` : ''}`);
+  out.push('');
+  out.push('## Flows');
+  out.push('');
+  out.push('| # | Flow | What it proves | Result | Transactions | Verified facts |');
+  out.push('|---|---|---|---|---|---|');
+  for (const f of run.flows) {
+    const txs = f.txs.map((t) => `${cell(t.label)}: ${link(t.hash)}${t.ledgerStatus === 'FAILED' ? ' (FAILED)' : ''}`).join('<br>') || '-';
+    const facts = f.id === '6' ? 'see the table below' : f.facts.map(cell).join('<br>');
+    const notes = f.notes.length ? `<br>_${f.notes.map(cell).join('; ')}_` : '';
+    const status = f.status === 'SKIPPED' ? `SKIPPED: ${f.skipped}` : f.status;
+    out.push(`| ${f.id} | ${cell(f.name)} | ${cell(PROVES[f.id] ?? '')} | ${status} | ${txs} | ${facts}${notes} |`);
+  }
+
+  const f1 = flow('1');
+  if (f1?.details.token) {
+    const t = String(f1.details.token);
+    out.push('');
+    out.push('### The token of flow 1');
+    out.push('');
+    out.push(`\`${t.slice(0, 24)}…${t.slice(-8)}\` (${t.length} characters, address code ${String(f1.details.addressCode)}). Decoded: signs \`trust\` on the USDC contract; amount: none; sender: none; organization contract: none. Its nonce was spent by flow 2, which is why 6c fails.`);
+  }
+
+  const rows = (flow('6')?.details.rejections as Row[] | undefined) ?? [];
+  if (rows.length) {
+    out.push('');
+    out.push('## Rejections (flow 6)');
+    out.push('');
+    out.push('"On-chain FAILED" means the transaction was submitted without simulation and the network recorded it as failed; the simulation refused it as well.');
+    out.push('');
+    out.push('| | Attempt | Where refused | Expected | Observed | Transaction | Fee (stroops) |');
+    out.push('|---|---|---|---|---|---|---:|');
+    for (const r of rows) {
+      out.push(`| 6${r.id} | ${cell(r.what)} | ${r.where} | ${cell(r.expected)} | ${cell(r.error)} | ${r.hash ? link(r.hash) : '-'} | ${num(r.feeCharged)} |`);
+    }
+    const state = (flow('6')?.facts ?? []).filter((x) => /state unchanged|refuses the tampered/.test(x));
+    if (state.length) {
+      out.push('');
+      for (const s of state) out.push(`- ${s}`);
+    }
+  }
+
+  out.push('');
+  out.push('## Batch size');
+  out.push('');
+  if (batch?.largestPassingN) {
+    out.push(
+      `Measured separately with \`npm run measure:batch\`: **${batch.largestPassingN} accounts** fit in one transaction; the first limit reached is ${batch.firstLimit?.name === 'contractEventsBytes' ? 'the contract events size (16,384 bytes)' : batch.firstLimit?.name} (${batch.firstLimit?.detail}).` +
+        (batch.real ? ` Real transaction with n = ${batch.real.n}: ${link(batch.real.hash)}.` : '') +
+        (batch.wasmSha256 && batch.wasmSha256 !== run.wasmSha256
+          ? ` The measurement used an earlier contract build (wasm \`${batch.wasmSha256.slice(0, 12)}…\`); rerun \`npm run measure:batch\` to refresh it for this build.`
+          : '') +
+        ' Details: [measurements/batch.md](measurements/batch.md).',
+    );
+  } else out.push('See [measurements/batch.md](measurements/batch.md).');
+
+  out.push('');
+  out.push('## Fees in this run');
+  out.push('');
+  out.push('| Transaction | Fee charged (stroops) | XLM |');
+  out.push('|---|---:|---:|');
+  const single = metric(flow('2'), 'feeCharged');
+  const tranche = metric(flow('3'), 'feeCharged');
+  const batchFee = metric(flow('4'), 'feeCharged');
+  const n = ((flow('4')?.details.recipients as unknown[]) ?? []).length || 8;
+  if (single) out.push(`| Single opening (account + trustline + payment), flow 2 | ${num(single)} | ${xlm(single)} |`);
+  if (tranche) out.push(`| Next tranche, flow 3 | ${num(tranche)} | ${xlm(tranche)} |`);
+  if (batchFee) out.push(`| Batch opening of ${n}, per account, flow 4 | ${num(BigInt(batchFee) / BigInt(n))} | ${xlm(BigInt(batchFee) / BigInt(n))} |`);
+  if (batch?.real) {
+    const per = BigInt(batch.real.feeCharged) / BigInt(batch.real.n);
+    const other = batch.wasmSha256 && batch.wasmSha256 !== run.wasmSha256 ? `, contract build \`${batch.wasmSha256.slice(0, 12)}…\`, not this run's` : '';
+    out.push(`| Batch opening of ${batch.real.n}, per account (measurement${other}) | ${num(per)} | ${xlm(per)} |`);
+  }
+  for (const id of ['5a', '5b']) {
+    const fee = flow(id)?.details.paymentFeeStroops as string | undefined;
+    if (fee) out.push(`| ${id === '5a' ? 'Recipient pays the anchor' : 'Recipient moves USDC'}, paid by the recipient, flow ${id} | ${num(fee)} | ${xlm(fee)} |`);
+  }
+  out.push('');
+  out.push('Opening an account also moves 1.6 XLM from the contract to the recipient: 1.5 XLM stays locked as reserves (account and trustline), 0.1 XLM pays the recipient\'s own fees.');
+
+  out.push('');
+  out.push('## What is simulated');
+  out.push('');
+  out.push('- Testnet only: Circle test USDC (`GBBD47…FLA5`), SDF test anchor.');
+  out.push('- Offline signing is shown with an in-process network lock (`fetch`, `http`, `https` throw while the phone code runs).');
+  out.push(
+    '- The anchor\'s interactive step is done headlessly with the calls its reference UI makes, and obviously fake data: "Test User", `test-user@example.com`, "FAKE TEST BANK", `0000000000`.',
+  );
+  out.push('- Beneficiary references are invented per run.');
+  out.push('');
+
+  const text = out.join('\n');
+  if (/\bS[A-Z2-7]{55}\b/.test(text) || /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(text)) {
+    throw new Error('refusing to write evidence: it contains something that looks like a secret key or a JWT');
+  }
+  return text;
+}
+
+export function writeEvidence(runFile = resolve(STATE_DIR, 'runs', 'latest.json')): string {
+  if (!existsSync(runFile)) throw new Error(`no saved run at ${runFile}; run \`npm run demo\` first`);
+  const run = JSON.parse(readFileSync(runFile, 'utf8')) as SavedRun;
+  const batch = existsSync(BATCH_FILE) ? JSON.parse(readFileSync(BATCH_FILE, 'utf8')) : null;
+  writeFileSync(EVIDENCE_FILE, renderEvidence(run, batch));
+  return EVIDENCE_FILE;
+}

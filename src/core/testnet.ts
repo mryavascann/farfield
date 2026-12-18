@@ -96,6 +96,30 @@ export async function buyUsdc(owner: Keypair, amount: string): Promise<{ hash: s
   }
 }
 
+/**
+ * Sign and submit a classic transaction from `owner` (who pays the fee) through Horizon.
+ * `fee` is the per-operation inclusion fee in stroops.
+ */
+export async function submitClassic(
+  owner: Keypair,
+  ops: xdr.Operation[],
+  opts: { fee?: string } = {},
+): Promise<{ hash: string }> {
+  const account = await horizonServer.loadAccount(owner.publicKey());
+  const b = new TransactionBuilder(account, { fee: opts.fee ?? BASE_FEE, networkPassphrase: TESTNET.networkPassphrase }).setTimeout(
+    TX_TIMEOUT_SECONDS,
+  );
+  for (const op of ops) b.addOperation(op);
+  const tx = b.build();
+  tx.sign(owner);
+  try {
+    const res = await horizonServer.submitTransaction(tx);
+    return { hash: res.hash };
+  } catch (e) {
+    throw new Error(`classic transaction failed: ${horizonErrorText(e)}`);
+  }
+}
+
 export function horizonErrorText(e: unknown): string {
   const extras = (e as { response?: { data?: { extras?: unknown } } }).response?.data?.extras;
   return extras ? JSON.stringify(extras) : String(e);
@@ -202,7 +226,11 @@ export interface HorizonTransaction {
   result_xdr: string;
   operation_count: number;
   source_account: string;
+  /** Account that paid the fee (differs from the source only for fee-bumps). */
+  fee_account: string;
   fee_charged: string;
+  memo_type?: string;
+  memo?: string;
 }
 
 export function horizonTransaction(txHash: string): Promise<HorizonTransaction> {

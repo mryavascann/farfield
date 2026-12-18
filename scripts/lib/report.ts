@@ -14,22 +14,28 @@ export interface TxRef {
 export interface FlowResult {
   id: string;
   name: string;
-  status: 'PASS' | 'FAIL';
+  /** SKIPPED: an outside service (the anchor) could not be reached; not a failure. */
+  status: 'PASS' | 'FAIL' | 'SKIPPED';
   txs: TxRef[];
   /** Verified facts. */
   facts: string[];
   /** Checks that did not hold. */
   problems: string[];
+  /** Plain statements that are not checks (what was simulated, what was skipped). */
+  notes: string[];
   details: Record<string, unknown>;
   error?: string;
+  skipped?: string;
 }
 
 export class FlowRecorder {
   readonly txs: TxRef[] = [];
   readonly facts: string[] = [];
   readonly problems: string[] = [];
+  readonly notes: string[] = [];
   readonly details: Record<string, unknown> = {};
   error: string | undefined;
+  skipped: string | undefined;
 
   constructor(
     readonly id: string,
@@ -46,6 +52,15 @@ export class FlowRecorder {
     return ok;
   }
 
+  note(text: string): void {
+    this.notes.push(text);
+  }
+
+  /** Mark the flow SKIPPED (outside service unavailable). Checks already made stay recorded. */
+  skip(reason: string): void {
+    this.skipped = reason;
+  }
+
   fail(e: unknown): void {
     this.error = e instanceof Error ? e.message : String(e);
     this.problems.push(`error: ${this.error}`);
@@ -55,20 +70,23 @@ export class FlowRecorder {
     return {
       id: this.id,
       name: this.name,
-      status: this.problems.length === 0 && !this.error ? 'PASS' : 'FAIL',
+      status: this.problems.length > 0 || this.error ? 'FAIL' : this.skipped ? 'SKIPPED' : 'PASS',
       txs: this.txs,
       facts: this.facts,
       problems: this.problems,
+      notes: this.notes,
       details: this.details,
       ...(this.error ? { error: this.error } : {}),
+      ...(this.skipped ? { skipped: this.skipped } : {}),
     };
   }
 }
 
 export function printFlow(r: FlowResult): void {
-  console.log(`\n${r.id}. ${r.name}: ${r.status}`);
+  console.log(`\n${r.id}. ${r.name}: ${r.status === 'SKIPPED' ? `SKIPPED: ${r.skipped}` : r.status}`);
   for (const t of r.txs) console.log(`   tx  ${t.label} (${t.ledgerStatus}) ${t.url}`);
   for (const f of r.facts) console.log(`   ok  ${f}`);
+  for (const n of r.notes) console.log(`   --  ${n}`);
   for (const p of r.problems) console.log(`   !!  ${p}`);
 }
 
@@ -79,7 +97,7 @@ export function printSummary(results: readonly FlowResult[]): void {
     tx: r.txs.map((t) => `${t.hash.slice(0, 10)}… ${t.ledgerStatus}`).join(', ') || '-',
   }));
   const w1 = Math.max(4, ...rows.map((r) => r.flow.length));
-  const w2 = 6;
+  const w2 = 7;
   console.log('\nSummary');
   console.log(`${'Flow'.padEnd(w1)}  ${'Result'.padEnd(w2)}  Transactions`);
   console.log(`${'-'.repeat(w1)}  ${'-'.repeat(w2)}  ${'-'.repeat(12)}`);

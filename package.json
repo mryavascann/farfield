@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "setup": "tsx scripts/setup.ts",
     "demo": "tsx scripts/demo.ts",
+    "evidence": "tsx scripts/evidence.ts",
     "measure:batch": "tsx scripts/measure-batch.ts",
     "build:recipient": "tsx scripts/build-recipient.ts",
     "kiosk": "npm run build:recipient && tsx server/kiosk.ts",
