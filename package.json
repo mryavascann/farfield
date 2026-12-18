@@ -11,7 +11,9 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "m0": "tsx scripts/m0-smoke.ts",
+    "setup": "tsx scripts/setup.ts",
+    "demo": "tsx scripts/demo.ts",
+    "measure:batch": "tsx scripts/measure-batch.ts",
     "m0:insecure": "tsx scripts/insecure-context/serve.ts"
   },
   "dependencies": {

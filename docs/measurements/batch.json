@@ -1,0 +1,384 @@
+{
+  "network": "testnet",
+  "measuredAt": "2026-12-18T12:36:56.737Z",
+  "contractId": "CDS4YOIGVM5UN7GETJS74MPDUH54BFOUJFYGGRK46NKTLLIKQBMUTSSU",
+  "wasmSha256": "60cac5e8f3a8d95b8305750df54130b3f125563d3a11b1741e7e81c08d900176",
+  "amountPerItemUsdc": "0.0100000",
+  "openingXlm": "1.6000000",
+  "limits": {
+    "instructions": 400000000,
+    "diskReadEntries": 200,
+    "writeEntries": 200,
+    "writeBytes": 132096,
+    "txSizeBytes": 132096,
+    "contractEventsBytes": 16384
+  },
+  "largestPassingN": 29,
+  "firstFailingN": 30,
+  "firstLimit": {
+    "name": "contractEventsBytes",
+    "observedAt": 30,
+    "detail": "n = 30 needs 16,804 against 16,384"
+  },
+  "samples": [
+    {
+      "n": 5,
+      "simulated": true,
+      "pass": true,
+      "metrics": {
+        "instructions": 13672327,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 25,
+        "diskReadEntries": 12,
+        "diskReadBytes": 300,
+        "writeBytes": 4364,
+        "txSizeBytes": 7688,
+        "contractEventsBytes": 2804,
+        "resourceFee": "22785710"
+      },
+      "exceeded": [],
+      "eventsByName": {
+        "transfer": {
+          "count": 10,
+          "bytes": 2160
+        },
+        "opened": {
+          "count": 5,
+          "bytes": 640
+        }
+      }
+    },
+    {
+      "n": 10,
+      "simulated": true,
+      "pass": true,
+      "metrics": {
+        "instructions": 26210518,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 45,
+        "diskReadEntries": 22,
+        "diskReadBytes": 300,
+        "writeBytes": 7544,
+        "txSizeBytes": 14008,
+        "contractEventsBytes": 5604,
+        "resourceFee": "45538603"
+      },
+      "exceeded": [],
+      "eventsByName": {
+        "transfer": {
+          "count": 20,
+          "bytes": 4320
+        },
+        "opened": {
+          "count": 10,
+          "bytes": 1280
+        }
+      }
+    },
+    {
+      "n": 20,
+      "simulated": true,
+      "pass": true,
+      "metrics": {
+        "instructions": 52997867,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 85,
+        "diskReadEntries": 42,
+        "diskReadBytes": 300,
+        "writeBytes": 13904,
+        "txSizeBytes": 26648,
+        "contractEventsBytes": 11204,
+        "resourceFee": "91044900"
+      },
+      "exceeded": [],
+      "eventsByName": {
+        "transfer": {
+          "count": 40,
+          "bytes": 8640
+        },
+        "opened": {
+          "count": 20,
+          "bytes": 2560
+        }
+      }
+    },
+    {
+      "n": 25,
+      "simulated": true,
+      "pass": true,
+      "metrics": {
+        "instructions": 67195575,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 105,
+        "diskReadEntries": 52,
+        "diskReadBytes": 300,
+        "writeBytes": 17084,
+        "txSizeBytes": 32968,
+        "contractEventsBytes": 14004,
+        "resourceFee": "113799302"
+      },
+      "exceeded": [],
+      "eventsByName": {
+        "transfer": {
+          "count": 50,
+          "bytes": 10800
+        },
+        "opened": {
+          "count": 25,
+          "bytes": 3200
+        }
+      }
+    },
+    {
+      "n": 27,
+      "simulated": true,
+      "pass": true,
+      "metrics": {
+        "instructions": 73039386,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 113,
+        "diskReadEntries": 56,
+        "diskReadBytes": 300,
+        "writeBytes": 18356,
+        "txSizeBytes": 35496,
+        "contractEventsBytes": 15124,
+        "resourceFee": "122900709"
+      },
+      "exceeded": [],
+      "eventsByName": {
+        "transfer": {
+          "count": 54,
+          "bytes": 11664
+        },
+        "opened": {
+          "count": 27,
+          "bytes": 3456
+        }
+      }
+    },
+    {
+      "n": 28,
+      "simulated": true,
+      "pass": true,
+      "metrics": {
+        "instructions": 75988747,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 117,
+        "diskReadEntries": 58,
+        "diskReadBytes": 300,
+        "writeBytes": 18992,
+        "txSizeBytes": 36760,
+        "contractEventsBytes": 15684,
+        "resourceFee": "127451419"
+      },
+      "exceeded": [],
+      "eventsByName": {
+        "transfer": {
+          "count": 56,
+          "bytes": 12096
+        },
+        "opened": {
+          "count": 28,
+          "bytes": 3584
+        }
+      }
+    },
+    {
+      "n": 29,
+      "simulated": true,
+      "pass": true,
+      "metrics": {
+        "instructions": 78962743,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 121,
+        "diskReadEntries": 60,
+        "diskReadBytes": 300,
+        "writeBytes": 19628,
+        "txSizeBytes": 38024,
+        "contractEventsBytes": 16244,
+        "resourceFee": "132002137"
+      },
+      "exceeded": [],
+      "eventsByName": {
+        "transfer": {
+          "count": 58,
+          "bytes": 12528
+        },
+        "opened": {
+          "count": 29,
+          "bytes": 3712
+        }
+      }
+    },
+    {
+      "n": 30,
+      "simulated": true,
+      "pass": false,
+      "metrics": {
+        "instructions": 81957461,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 125,
+        "diskReadEntries": 62,
+        "diskReadBytes": 300,
+        "writeBytes": 20264,
+        "txSizeBytes": 39288,
+        "contractEventsBytes": 16804,
+        "resourceFee": "136552354"
+      },
+      "exceeded": [
+        {
+          "limit": "contractEventsBytes",
+          "value": 16804,
+          "max": 16384
+        }
+      ],
+      "eventsByName": {
+        "transfer": {
+          "count": 60,
+          "bytes": 12960
+        },
+        "opened": {
+          "count": 30,
+          "bytes": 3840
+        }
+      }
+    },
+    {
+      "n": 40,
+      "simulated": true,
+      "pass": false,
+      "metrics": {
+        "instructions": 113082077,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 165,
+        "diskReadEntries": 82,
+        "diskReadBytes": 300,
+        "writeBytes": 26624,
+        "txSizeBytes": 51928,
+        "contractEventsBytes": 22404,
+        "resourceFee": "182059954"
+      },
+      "exceeded": [
+        {
+          "limit": "contractEventsBytes",
+          "value": 22404,
+          "max": 16384
+        }
+      ],
+      "eventsByName": {
+        "transfer": {
+          "count": 80,
+          "bytes": 17280
+        },
+        "opened": {
+          "count": 40,
+          "bytes": 5120
+        }
+      }
+    },
+    {
+      "n": 50,
+      "simulated": true,
+      "pass": false,
+      "metrics": {
+        "instructions": 146360104,
+        "readOnlyEntries": 6,
+        "readWriteEntries": 205,
+        "diskReadEntries": 102,
+        "diskReadBytes": 300,
+        "writeBytes": 32984,
+        "txSizeBytes": 64568,
+        "contractEventsBytes": 28004,
+        "resourceFee": "227568200"
+      },
+      "exceeded": [
+        {
+          "limit": "writeEntries",
+          "value": 205,
+          "max": 200
+        },
+        {
+          "limit": "contractEventsBytes",
+          "value": 28004,
+          "max": 16384
+        }
+      ],
+      "eventsByName": {
+        "transfer": {
+          "count": 100,
+          "bytes": 21600
+        },
+        "opened": {
+          "count": 50,
+          "bytes": 6400
+        }
+      }
+    }
+  ],
+  "projections": [
+    {
+      "limit": "instructions",
+      "max": 400000000,
+      "perItem": 2934091.4187956206,
+      "fixed": -4513332.956204379,
+      "maxN": 137
+    },
+    {
+      "limit": "diskReadEntries",
+      "max": 200,
+      "perItem": 2,
+      "fixed": 2,
+      "maxN": 99
+    },
+    {
+      "limit": "writeEntries",
+      "max": 200,
+      "perItem": 4,
+      "fixed": 5,
+      "maxN": 48
+    },
+    {
+      "limit": "writeBytes",
+      "max": 132096,
+      "perItem": 636,
+      "fixed": 1184,
+      "maxN": 205
+    },
+    {
+      "limit": "txSizeBytes",
+      "max": 132096,
+      "perItem": 1264,
+      "fixed": 1368,
+      "maxN": 103
+    },
+    {
+      "limit": "contractEventsBytes",
+      "max": 16384,
+      "perItem": 560,
+      "fixed": 4,
+      "maxN": 29
+    }
+  ],
+  "withoutOpenedEvent": {
+    "applies": true,
+    "eventMaxN": 37,
+    "maxN": 37,
+    "nextLimit": "contractEventsBytes",
+    "note": "the event limit is reached first. The `opened` event costs 128 bytes per item; without it events would allow n = 37, and the batch would then stop at n = 37 (contract events size (16,384 bytes)). Computed from the projection above; the contract was not changed."
+  },
+  "real": {
+    "n": 29,
+    "status": "SUCCESS",
+    "hash": "99f81ee4426d8fb048072908427b0289e7e34f1b2233a10096a58acf864f1804",
+    "url": "https://stellar.expert/explorer/testnet/tx/99f81ee4426d8fb048072908427b0289e7e34f1b2233a10096a58acf864f1804",
+    "feeCharged": "114815622",
+    "accountCreatedOnHorizon": 29
+  },
+  "boundary": {
+    "n": 30,
+    "status": "FAILED",
+    "hash": "dc2af30cc7bc5a0031e4eddd28747deb7a0c174504b129350953b1476da9f315",
+    "url": "https://stellar.expert/explorer/testnet/tx/dc2af30cc7bc5a0031e4eddd28747deb7a0c174504b129350953b1476da9f315",
+    "error": "transaction FAILED op_resource_limit_exceeded"
+  }
+}
