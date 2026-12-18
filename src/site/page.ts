@@ -1,9 +1,9 @@
 /**
  * The demo site's landing page (site/index.html). Static and self-contained: inline style and
- * script, images from site/img, no fonts, CDNs or trackers. Facts on this page come from the
- * README and docs/EVIDENCE.md; keep them in step.
+ * script, images from site/img, no fonts, CDNs or trackers. The build reads the published evidence once.
  */
-import { PRODUCT_NAME } from '../core/brand';
+import evidence from '../../docs/evidence.json';
+import { PRODUCT_NAME, SITE_URL } from '../core/brand';
 
 export const SITE_IMAGES = [
   'road.webp',
@@ -28,7 +28,6 @@ export function siteIndexCsp(): string {
   ].join('; ');
 }
 
-const TX = 'https://stellar.expert/explorer/testnet/tx/';
 const SOURCES = {
   haiti: 'https://innovation.eurasia.undp.org/digital-payments-that-work-under-real-constraints/',
   fonkoze: 'https://www.prosperglobalventures.com/blog/digital-cash-in-fragile-contexts-cash-transfers-in-stablecoins-for-vulnerable-women-in-rural-haiti',
@@ -37,13 +36,21 @@ const SOURCES = {
   cap: 'https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md',
 };
 
+const tx = evidence.transactions;
+const payments: Partial<Record<string, { feeStroops: number | null }>> = tx;
+const recordedDate = new Date(evidence.startedAt).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+const fee = (stroops: number | null, count = 1) =>
+  stroops === null ? 'Unreported' : Math.floor(stroops / count).toLocaleString('en-US');
+const batchCost = (tx.batch29.feeStroops / 29 / 10_000_000).toFixed(2);
+const nextCost = (tx.nextTranche.feeStroops / 10_000_000).toFixed(3);
+
 export const EVIDENCE_TXS = [
-  { label: 'One transaction: account created, USDC trustline created, 4.5 USDC credited', hash: 'f46edc2600f40ceba34ee69850bdd8e60f95c911e63b76d71d9c3ae0f685a53e' },
-  { label: 'Next payment, 1.75 USDC, with no new signature from the recipient', hash: 'cca9fd157d22cd192a063d0d4096c4799451f4acad1809e2708e8f243b5c4317' },
-  { label: '29 accounts opened and paid in one transaction', hash: 'd7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730' },
-  { label: 'A plain payment to a new address fails: op_no_destination', hash: 'ab435fd3070999b9ca83bac96923f74e2b8da0cf4923d0ad7eca7e60a5d9912e', failed: true },
-  { label: 'The same kind of address, opened and paid 1 USDC in one transaction', hash: '0a0720a4634940462be7ab555119a636e065e57f48fef91f0a284f4fc72a1a82' },
-  { label: 'A payment sent twice is refused by the network', hash: '9d02eac3391fc0ab43692455835a74f39ac96935afe2ff75bb808e6e827c2032', failed: true },
+  { label: 'One transaction creates the account and USDC trustline and credits 4.5 USDC', ...tx.opening },
+  { label: 'Next payment of 1.75 USDC without a new recipient signature', ...tx.nextTranche },
+  { label: '29 accounts opened and paid in one transaction', ...tx.batch29 },
+  { label: 'A plain payment to a new address fails with op_no_destination', ...tx.todayFailed },
+  { label: 'Farfield opens that same address and pays 1 USDC', ...tx.todayOpened },
+  { label: 'The network refuses a repeat payment for the same tranche', ...tx['rejection.a'] },
 ] as const;
 
 const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -68,7 +75,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
         </div>`
     : '';
   const txRows = EVIDENCE_TXS.map(
-    (t) => `<li class="${'failed' in t ? 'tx tx-failed' : 'tx'}"><span class="tx-label">${escape(t.label)}</span> ${ext(TX + t.hash, `<span class="visually-hidden">View transaction </span><code>${short(t.hash)}</code>`)}</li>`,
+    (t) => `<li class="${t.status === 'FAILED' ? 'tx tx-failed' : 'tx'}"><span class="tx-label">${escape(t.label)}</span> ${ext(t.url, `<span class="visually-hidden">View transaction </span><code>${short(t.hash)}</code>`)}</li>`,
   ).join('\n            ');
 
   return `<!doctype html>
@@ -105,9 +112,9 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
             alt="A dirt road winds along green mountain slopes at sunset towards a small village of tin-roofed houses in the valley." fetchpriority="high">
         </picture>
         <div class="hero-body">
-          <p class="eyebrow"><span class="badge">TESTNET</span> Cash assistance on Stellar</p>
+          <p class="eyebrow"><span class="badge">Testnet demo</span> Cash assistance on Stellar</p>
           <h1 id="hero-title">Put your phone in airplane mode.</h1>
-          <p class="hero-lede">${escape(PRODUCT_NAME)} lets a person register for cash assistance where there is no signal. Her phone makes its own key and shows one QR code. When the organisation is back online, one transaction opens her account and pays her.</p>
+          <p class="hero-lede">Register for aid over local Wi-Fi, even without a mobile signal. Your phone creates a key and shows a QR code. When the organisation reconnects, one Stellar transaction opens your account and pays you.</p>
           <p class="hero-actions">
             <a class="button-accent" href="#try">Try the demo</a>
             <a class="button-quiet" href="#how">See how it works</a>
@@ -120,7 +127,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
         <div class="wrap problem">
           <h2 id="problem-title">The signal is the hard part.</h2>
           <div class="problem-text">
-            <p class="lede">Two Stellar cash-transfer pilots in Haiti had to bring satellite internet into the field.</p>
+            <p class="lede">In Haiti, two Stellar aid pilots used satellite internet. One team connected two municipalities.</p>
             <p class="sources">Sources: ${ext(SOURCES.haiti, 'UNDP, 19 February 2026')} · ${ext(SOURCES.fonkoze, 'Mercy Corps Ventures and Fonkoze, 19 May 2026')}</p>
             <p>Today, a person following the ${ext(SOURCES.sdp, 'Stellar Disbursement Platform’s SMS registration flow')} needs three things at once:</p>
             <ul class="needs" aria-label="What the SMS flow needs">
@@ -128,7 +135,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               <li>a wallet app</li>
               <li>an SMS code</li>
             </ul>
-            <p class="needs-after">On registration day, ${escape(PRODUCT_NAME)} needs none of them. The phone talks only to the field officer’s laptop, over local Wi-Fi.</p>
+            <p class="needs-after">With ${escape(PRODUCT_NAME)}, the phone connects directly to the field officer’s laptop over local Wi-Fi.</p>
           </div>
         </div>
       </section>
@@ -193,7 +200,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
           <div class="her-text">
             <h2 id="her-title">Her key. Her account. Her money.</h2>
             <ul class="facts">
-              <li><strong>The key stays on her phone.</strong> It is made there, offline, and never leaves. No one can spend the money for her.</li>
+              <li><strong>Her phone creates the key offline.</strong> The officer gets a signed registration. She keeps the private backup.</li>
               <li><strong>She signs one thing.</strong> Permission for her account to accept USDC. No amount, no sender, no spending rights.</li>
               <li><strong>Her backup card brings it back.</strong> Twelve words and a private QR restore the account on another phone.</li>
               <li><strong>She decides where it goes.</strong> With internet, she can move the balance to another Stellar wallet or cash out through an anchor. The demo uses the SDF test anchor.</li>
@@ -211,7 +218,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
       <section id="organisations" class="band band-light" aria-labelledby="org-title">
         <div class="wrap">
           <h2 id="org-title">For the programme team.</h2>
-          <p class="section-lede">Register without a signal. Pay when you are back online. See every step on the ledger.</p>
+          <p class="section-lede">Register without a signal. Pay when you are back online. Check each payment on the ledger.</p>
           <div class="org-grid">
             <figure class="org-photo">
               <img src="img/field-table.webp" width="1200" height="805" loading="lazy"
@@ -238,7 +245,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
             <li>
               <p class="gain-figure">0</p>
               <p class="gain-head">accounts waiting empty</p>
-              <p>The account opens with its first payment. In one mainnet distribution we reviewed, 48% of 1,039 accounts opened by one funding address received no payment from the identified distribution accounts.</p>
+              <p>Of 1,039 accounts opened by one mainnet funder, 538 received a payment from the distribution accounts we identified. The other 501 (48%) received none from those sources. Farfield opens an account with its first payment.</p>
             </li>
             <li>
               <p class="gain-figure">29</p>
@@ -249,6 +256,11 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               <p class="gain-figure">3</p>
               <p class="gain-head">signatures, three decisions</p>
               <p>She accepts USDC, the officer attests the registration, the manager authorises the amount. The contract allows one address per claim and enforces opening limits and payment order.</p>
+            </li>
+            <li class="gain-cost">
+              <p class="gain-figure">≈${batchCost} XLM</p>
+              <p class="gain-head">network fee per new recipient</p>
+              <p>The organisation paid this much per person in the 29-account batch. The next payment cost ≈${nextCost} XLM and required no return visit.</p>
             </li>
           </ul>
 
@@ -273,7 +285,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
       <section id="evidence" class="band band-light" aria-labelledby="evidence-title">
         <div class="wrap">
           <h2 id="evidence-title">Check it on the ledger.</h2>
-          <p class="section-lede">Recorded on Stellar testnet on 18 December 2026: eight of eight flows passed and were checked on Horizon. Each link opens the transaction in a block explorer.</p>
+          <p class="section-lede">The ${recordedDate} run checked the offline signature locally. Explore the payments and rejections on Stellar testnet, plus a separate 29-account batch measurement.</p>
           <ul class="txs">
             ${txRows}
           </ul>
@@ -284,7 +296,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
       <section id="try" class="band band-try" aria-labelledby="try-title">
         <div class="wrap">
           <h2 id="try-title">Try it today, in your browser.</h2>
-          <p class="section-lede">Open both pages in two tabs of the same browser. Keys are made in your browser; everything runs on testnet.</p>
+          <p class="section-lede">Open both pages in separate tabs of the same browser. On a phone, use ${ext(`${SITE_URL}/recipient.html`, new URL(SITE_URL).hostname)} over HTTPS to scan a backup card with the camera.</p>
           <ol class="try-links">
             <li>
               <a class="try-card try-primary" href="org.html">
@@ -301,6 +313,8 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               </a>
             </li>
           </ol>
+          <p>Start the organisation first. On the recipient page, save the private backup and send the registration to the panel. Match the four digits, enter a programme number and choose <strong>Attest</strong>. In <strong>Programme manager</strong>, select the row, enter an amount and choose <strong>Send selected</strong>. Refresh the recipient page to see the payment.</p>
+          <p>For wallets, ${ext(repo ? `${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet` : '#wallets', 'generate an FF1 token')} with the recipient’s own key.</p>
           ${localRun}
         </div>
       </section>
@@ -310,23 +324,28 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
           <details class="tech">
             <summary>Technical details</summary>
             <div class="tech-body">
-              <h3>What the phone signs</h3>
+              <h3 id="wallets">Generate an FF1 token</h3>
               <p>The phone authorises <code>USDC_SAC.trust(recipient)</code> with no subcalls. The <code>FF1.</code> token carries a version, network tag, asset contract ID, recipient public key, nonce, expiration ledger and signature. It contains no amount, sender, organisation contract or spending permission.</p>
+              <p>Sign the trust call with the recipient’s key and a recent ledger reference. Encode the 145-byte payload in uppercase base32 without padding, prepend <code>FF1.</code> and show the 236 characters as a registration QR. The officer can scan it or paste the token into the panel.</p>
               <h3>Why now</h3>
               <p>${ext(SOURCES.protocol, 'Protocol 26')} introduced ${ext(SOURCES.cap, 'CAP-73')}: a contract can fund a new account, request its trustline and pay it in the same transaction.</p>
               <h3>Fees observed on testnet</h3>
               <table class="fees">
                 <thead><tr><th scope="col">Action</th><th scope="col">Fee (stroops)</th></tr></thead>
                 <tbody>
-                  <tr><td>Single opening</td><td>1,738,568</td></tr>
-                  <tr><td>Next payment</td><td>19,331</td></tr>
-                  <tr><td>29 openings, per account</td><td>1,686,388</td></tr>
-                  <tr><td>Move or anchor payment, paid by the recipient</td><td>100</td></tr>
+                  <tr><td>Single opening</td><td>${fee(tx.opening.feeStroops)}</td></tr>
+                  <tr><td>Next payment</td><td>${fee(tx.nextTranche.feeStroops)}</td></tr>
+                  <tr><td>29 openings, per account</td><td>${fee(tx.batch29.feeStroops, 29)}</td></tr>
+                  <tr><td>Move with the XLM fee share</td><td>${fee(tx.moveWithFeeShare.feeStroops)}</td></tr>
+                  <tr><td>Move without the fee share</td><td>${fee(tx.moveWithoutFeeShare.feeStroops)}</td></tr>
+                  ${payments.cashOut ? `<tr><td>Payment to the test anchor</td><td>${fee(payments.cashOut.feeStroops)}</td></tr>` : ''}
                 </tbody>
               </table>
               <p>One XLM equals 10,000,000 stroops. Separately, the contract transfers 1.6 XLM to each new account: 1.5 XLM is the account and trustline reserve, 0.1 XLM pays her own network fees.</p>
-              <h3>Testnet only</h3>
-              <p>Circle TEST USDC and the SDF test anchor. No mainnet deployment, real funds, live programme or MoneyGram integration.</p>
+              <h3>Mocked</h3>
+              <p>The demo uses Circle TEST USDC and the SDF test anchor on Stellar testnet. The withdrawal form uses fictional data. There is no mainnet deployment, real money, bank transfer, cash delivery or MoneyGram connection. Programme numbers and the field scenario are fictional. No aid organisation operates the demo.</p>
+              <h3>Roadmap</h3>
+              <p>A mainnet pilot would need a programme partner and security review. A local anchor or MoneyGram agreement could let recipients collect cash. Local review of Kreyòl translations and field testing of CSV and Kobo imports would help teams register people in their own language and reuse existing lists.</p>
             </div>
           </details>
         </div>
@@ -336,9 +355,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
     <footer class="foot">
       <div class="wrap">
         <p class="foot-name">${escape(PRODUCT_NAME)}</p>
-        <p><span class="badge">TESTNET</span> Testnet demo. No real funds.</p>
-        <p>Names, programme numbers and the field scenario are fictional. No organisation operates this demo.</p>
-        <p>Photographs on this page are illustrations, AI-generated. Screens are from the demo.</p>
+        <p>Testnet demo with fictional names. Photographs are AI-generated illustrations. Every screen is from the working demo.</p>
       </div>
     </footer>
     <script>${script}</script>

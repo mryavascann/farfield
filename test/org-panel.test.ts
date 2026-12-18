@@ -162,7 +162,7 @@ describe('organisation state', () => {
     expect(addRegistration(s, a.text, 'kiosk', NOW, CHECK).changed).toBe(false);
   });
 
-  it('gives a beneficiary number to one live registration only', async () => {
+  it('gives a programme number to one live registration only', async () => {
     const [a, b] = await Promise.all([token(), token()]);
     let s = addRegistration(org(), a.text, 'paste', NOW, CHECK).state;
     s = addRegistration(s, b.text, 'paste', NOW, CHECK).state;
@@ -171,7 +171,7 @@ describe('organisation state', () => {
     s = attestRegistration(s, a.recipient, { ref: ' HH-0042 ', ...attestation });
     expect(s.registrations[0]).toMatchObject({ status: 'attested', ref: 'HH-0042' });
     expect(checkRef(s, 'HH-0042', b.recipient)).toBe('in-use');
-    expect(() => attestRegistration(s, b.recipient, { ref: 'HH-0042', ...attestation })).toThrow(/in-use/);
+    expect(() => attestRegistration(s, b.recipient, { ref: 'HH-0042', ...attestation })).toThrow('programme number in-use');
     expect(() => attestRegistration(s, a.recipient, { ref: 'HH-9', ...attestation })).toThrow();
     s = recordPayment(s, a.recipient, { kind: 'opening', hash: 'h', amount: '1.0000000', tranche: 1, at: NOW });
     expect(checkRef(s, 'HH-0042', b.recipient)).toBe('in-use');
@@ -244,7 +244,8 @@ describe('amounts', () => {
 describe('error explanations', () => {
   it('names contract errors and host conditions in plain words', () => {
     expect(explainError(new SimulationFailed('enforce', 'HostError: Error(Contract, #4)'))).toMatchObject({ name: 'WrongTranche' });
-    expect(explainError(new SimulationFailed('enforce', 'HostError: Error(Contract, #1)')).text).toMatch(/already bound/);
+    expect(explainError(new SimulationFailed('enforce', 'HostError: Error(Contract, #1)')).text).toMatch(/programme number is already bound/);
+    expect(explainError(new SimulationFailed('enforce', 'Error(Contract, #2)')).text).toContain('programme number');
     expect(explainError(new SimulationFailed('enforce', 'Error(Contract, #7)')).name).toBe('OfficerDailyCapExceeded');
     expect(explainError(new SimulationFailed('enforce', 'Error(Auth, ExistingValue) "nonce already exists for address"')).name).toBe('SignatureAlreadyUsed');
     expect(explainError(new SimulationFailed('record', 'signature has expired')).name).toBe('SignatureExpired');

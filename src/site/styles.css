@@ -270,6 +270,10 @@ h3 { font-size: clamp(1.5rem, 2.6vw, 2rem); line-height: 1.05; }
 }
 .gains li { padding-top: 1rem; border-top: 2px solid var(--c2); }
 .gains p:last-child { color: var(--muted); font-size: 1rem; }
+.gain-cost { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; column-gap: 2rem; }
+.gain-cost .gain-figure { grid-row: span 2; align-self: center; font-size: clamp(2.5rem, 5vw, 4.5rem); }
+.gain-cost .gain-head { margin-top: 0; }
+.gain-cost p:last-child { max-width: 42rem; margin: 0; }
 .gain-figure { margin: 0; font: 700 clamp(4rem, 7vw, 6rem)/0.9 var(--font-head); font-stretch: condensed; font-variant-numeric: tabular-nums; }
 .gain-head { margin: 0.4rem 0 0.6rem; font: 700 1.3125rem/1.15 var(--font-head); font-stretch: condensed; }
 
@@ -383,6 +387,8 @@ h3 { font-size: clamp(1.5rem, 2.6vw, 2rem); line-height: 1.05; }
   .her-photo { position: static; max-width: 30rem; }
 }
 @media (max-width: 48rem) {
+  .gain-cost { display: block; }
+  .gain-cost .gain-head { margin-top: 0.5rem; }
   .problem, .story-step, .org-grid, .try-links { grid-template-columns: minmax(0, 1fr); }
   .story-steps { gap: 3.5rem; }
   .story-figure { order: 2; }

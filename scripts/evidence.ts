@@ -1,5 +1,5 @@
 /**
- * Rewrite docs/EVIDENCE.md from the last saved demo run (.farfield/runs/latest.json).
+ * Rewrite both evidence files and sync the documentation links from the last saved demo run (.farfield/runs/latest.json).
  *   npm run evidence
  */
 import { writeEvidence } from './lib/evidence';

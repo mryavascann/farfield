@@ -2,7 +2,7 @@
 
 Aid registration where the signal doesn't reach.
 
-Two Stellar aid pilots in Haiti had to bring satellite internet into the field ([UNDP, 19 February 2026][haiti], [Mercy Corps Ventures and Fonkoze, 19 May 2026][fonkoze]).
+In Haiti, two Stellar aid pilots used satellite internet. [UNDP][haiti] relied on a backup connection when the mobile network failed. [Mercy Corps Ventures and Fonkoze][fonkoze] connected two municipalities.
 Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
 
 Put your phone in airplane mode and turn Wi-Fi back on. The field officer's device serves one page over local Wi-Fi.
@@ -12,16 +12,14 @@ When you have internet, you can move the balance to another wallet or try cash-o
 
 ![One phone in airplane mode, one transaction on the ledger](docs/img/cover.png)
 
-**Try it**
-- Headless demo · `npm install`, then `npm run demo`
-- With your phone · `npm run kiosk`
-- Hosted site · `<hosted URL — to be added>`
+**Testnet demo** · [Try Farfield](https://www.farfield.cash) · [Two-tab walkthrough](#1-hosted-site) · [`npm run demo`](#2-headless-demo) · [`npm run kiosk`](#3-your-phone-and-a-laptop) · [What is simulated](#mocked) · [Roadmap](#roadmap)
 
-[Recorded testnet run](docs/EVIDENCE.md) · [1 Offline token][open] · [2 One-transaction opening](https://stellar.expert/explorer/testnet/tx/f46edc2600f40ceba34ee69850bdd8e60f95c911e63b76d71d9c3ae0f685a53e) · [3 Next tranche][next] · [4 Batch][eight] · [5 Cash out][cash] or [Move][move] · [6 Rejections][replay]
+[Recorded run](docs/EVIDENCE.md) · [Offline token][tx-opening] · [One-transaction opening][tx-opening] · [Next tranche][tx-nextTranche] · [Batch][tx-batch8] · [Cash out][tx-cashOut] · [Move][tx-moveWithFeeShare] · [Rejections][tx-rejection.a]
 
-**New in 2026** · [Protocol 26][protocol] introduced [CAP-73][cap]. A contract can fund a new account, request its trustline and pay it in the same transaction.
+## Who pays
 
-**Testnet only** · Circle TEST USDC and the SDF test anchor. No mainnet deployment, real funds, live aid programme or MoneyGram integration. [What is simulated](#mocked)
+The organisation pays the network fees for aid payments. In the [29-account batch][tx-batch29] it paid ≈0.17 XLM per new recipient. The [next payment][tx-nextTranche] cost ≈0.002 XLM.
+The contract transfers 1.6 XLM with the first payment, so the organisation only funds a reserve when aid arrives.
 
 ## How it works
 
@@ -41,10 +39,20 @@ If any item fails, the whole transaction rolls back. For a later payment the man
 
 ## Try it yourself
 
-For local runs, use Node.js 24 (22.12 or newer) and npm from the repository root. In Windows PowerShell, if `npm` is blocked by the script execution policy, type `npm.cmd` instead (`npm.cmd install`, `npm.cmd run demo`). Run `npm install` once. The demo includes the compiled contract and creates its own test keys.
-Setup and submission need internet access. The phone can register on a local network with no internet route.
+### 1. Hosted site
 
-### 1. Headless demo
+Open [Farfield](https://www.farfield.cash) and use two tabs of the same browser.
+
+1. In the [organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation**. Wait for **Organisation ready.** Keep the panel open.
+2. In the [recipient tab](https://www.farfield.cash/recipient.html), choose **Create my key**. Save the private backup card, tick **I saved my backup** and choose **Continue**.
+3. On the unopened account screen, choose **Send to the organisation panel in this browser**. In **Field officer**, match the four digits, enter an unused **Programme number** such as `HH-0042` and choose **Attest**.
+4. In **Programme manager**, select the registration, enter `4.5` USDC and choose **Send selected**. Open the transaction under **Results**. In the recipient tab, choose **Refresh** to see the balance.
+
+On separate devices, use **Scan QR** in the panel to scan the **registration** QR. Keep the private backup QR on the recipient side. HTTPS lets a phone request camera access for scanning and [restore a backup](#after-the-first-payment) on the hosted recipient page.
+
+### 2. Headless demo
+
+For local runs, use Node.js 22.12 or newer and run `npm install` once from the repository root. In Windows PowerShell, use `npm.cmd` if the script execution policy blocks `npm`. The compiled contract is included.
 
 Run `npm run demo`. On first use the script funds test accounts, buys test USDC on the Stellar exchange, deploys the contract and registers an officer.
 It prints transaction links, checks effects through Horizon and ends with a summary. Expect eight rows for the six numbered flows, including both exits and a separate comparison.
@@ -52,16 +60,16 @@ The failed transactions in flow 6 are expected. If the anchor is unreachable, th
 
 ![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
 
-*The summary of the recorded run: eight flows, each checked on Horizon.*
+*The demo checks the offline signature locally and verifies payments and rejections on the ledger.*
 
-### 2. Your phone and a laptop
+### 3. Your phone and a laptop
 
 This path was tried on a real Android phone in Chrome.
 
 1. While online, run `npm run kiosk` on the laptop. Keep the process running. The first launch saves a ledger reference for later offline starts. The terminal prints the panel address and a QR for each local network address.
 2. On the laptop open [Organisation panel](http://localhost:8080/org) and choose **Start a demo organisation**. Wait for **Organisation ready.** The panel creates its own test keys and contract.
 3. Put the phone in airplane mode, enable Wi-Fi and join the laptop's local network. Scan the terminal QR for that network or type the corresponding address. The phone should show **Offline page · no internet requests**.
-4. Tap **Create my aid key**. Save the private backup card, check **I saved my backup** and tap **Continue**. Keep the card, its 12 words and its secret key private.
+4. Tap **Create my key**. Save the private backup card, check **I saved my backup** and tap **Continue**. Keep the card, its 12 words and its secret key private.
 
    <img src="docs/img/recipient-backup.png" alt="Backup card with a QR code, 12 recovery words, the address code and the secret key" width="300">
 
@@ -75,7 +83,7 @@ This path was tried on a real Android phone in Chrome.
    ![Field officer view with an incoming registration and the signature inspector](docs/img/officer-inbox.png)
 
    *The officer's inbox: the same code, the address and what the recipient signed.*
-6. Enter an unused **Beneficiary number** such as `HH-0042` and choose **Attest**. The phone can now be switched off.
+6. Enter an unused **Programme number** such as `HH-0042` and choose **Attest**. The phone can now be switched off.
 7. With the laptop online, open **Programme manager**, select the row, enter an amount such as 4.5 USDC and choose **Send selected**. Open the transaction under **Results**. Look for the account, trustline and credit together.
 
    ![Programme manager view with contract counters, the ready-to-pay table and the opening result](docs/img/manager-payout.png)
@@ -85,32 +93,40 @@ This path was tried on a real Android phone in Chrome.
 
 To inspect the offline step, check the phone page's response headers and network requests in browser developer tools. The local network response sets `connect-src 'self'`. The registration POST goes back to the kiosk.
 
-### 3. One computer, two tabs
+### 4. One computer, two local tabs
 
 Run `npm run kiosk`. Open the [panel](http://localhost:8080/org) and the [recipient page](http://localhost:8080/) in the same browser. If port 8080 is busy, start the kiosk with another port, for example `FARFIELD_KIOSK_PORT=8090 npm run kiosk` (PowerShell: `$env:FARFIELD_KIOSK_PORT=8090; npm.cmd run kiosk`), and use the port it prints.
-Start the organisation, create a fresh aid key in the recipient tab and save the card. This page uses Horizon and shows that the account is still unopened.
+Start the organisation, choose **Create my key** in the recipient tab and save the card. This page uses Horizon and shows that the account is still unopened.
 Choose **Send to the organisation panel in this browser**. Check the matching code and follow steps 6–7 above. Choose **Refresh** in the recipient tab to see the balance.
 
-### 4. Hosted site
+<details>
+<summary>Six phone checks for the field demo</summary>
 
-When the hosted link above is available, open **Organisation panel** and **Recipient page** in two tabs on that site.
-Choose **Start a demo organisation** and follow the two-tab steps. You will see the setup transactions, the incoming registration and the payment in your browser.
-The static site uses the browser for registration handoff. It also accepts a pasted token or scanned registration QR in the panel.
+1. Open the hosted recipient page in Safari on an iPhone with a fresh browser profile. Create a test key and save its backup.
+2. Reload before ticking **I saved my backup**. Confirm that the backup step resumes.
+3. On a laptop, start the kiosk and organisation while online. Disconnect the internet but keep the local Wi-Fi running. Use the phone to register on the kiosk page and compare the code with the officer.
+4. Attest while disconnected. Reconnect the laptop and send the first payment with the phone offline.
+5. On a second device, open the HTTPS recipient page. Scan the kiosk backup card privately, compare the address and code, restore and check the balance.
+6. Start restoring the other test card. Review the different address, cancel and check that the original account is still selected.
+
+</details>
 
 ## Evidence
 
-The [18 December 2026 run](docs/EVIDENCE.md) recorded eight passing results in 184 seconds. Flow 1 checks the signature locally. Its link points to the transaction that used that token in flow 2.
+The [recorded testnet run](docs/EVIDENCE.md) lists timings, checks, fees and transaction outcomes. Flow 1 checks the signature locally. Its link opens the transaction that used the token in flow 2.
 
-| Flow | What the run checked | Testnet transaction |
-|---|---|---|
-| 1 · Offline signature and QR token | Zero network calls during signing, identical rebuilt XDR | [Token used][open] |
-| 2 · Single-transaction opening | 1.6 XLM, USDC trustline and 4.5 USDC in the account's first transaction | [Open and pay][open] |
-| 3 · Next tranche | 1.75 USDC more, balance 6.25 USDC | [Tranche 2][next] |
-| 4 · Batch opening | Eight accounts received 0.5 USDC each | [Batch][eight] |
-| + · Same address | Plain payment failed, opening credited 1 USDC | [Failed][plain] · [Paid][compare] |
-| 5a · Cash out | Recipient paid 5 USDC, test anchor reported `completed` | [Anchor payment][cash] |
-| 5b · Move | 0.5 USDC and 0.01 XLM in one transaction to a wallet with no spendable XLM, then 0.5 USDC alone | [With XLM][move] · [USDC only][move2] |
-| 6 · Rejections | Repeated tranche and eleven other attempts failed on the ledger | [Replay][replay] · [All twelve](docs/EVIDENCE.md#rejections-flow-6) |
+| Flow | What the demo checks | Code | Testnet evidence |
+|---|---|---|---|
+| 1 · Offline signature and QR | Zero network calls during signing and identical rebuilt XDR | [trust-auth.ts](src/core/trust-auth.ts) · [token.ts](src/core/token.ts) | [Token used][tx-opening] |
+| 2 · Single opening | 1.6 XLM, USDC trustline and 4.5 USDC in the account's first transaction | [open_and_pay](contracts/disburser/src/lib.rs) | [Open and pay][tx-opening] |
+| 3 · Next tranche | 1.75 USDC more, balance 6.25 USDC | [pay_tranche](contracts/disburser/src/lib.rs) | [Tranche 2][tx-nextTranche] |
+| 4 · Batch opening | Eight accounts receive 0.5 USDC each | [batchOpening](scripts/demo.ts) | [Batch][tx-batch8] |
+| + · Same address | Plain payment fails, opening credits 1 USDC | [todaysPath](scripts/demo.ts) | [Failed][tx-todayFailed] · [Paid][tx-todayOpened] |
+| 5a · Cash out | Recipient pays 5 USDC and checks the test anchor for `completed` | [anchor.ts](src/core/anchor.ts) | [Cash-out result][tx-cashOut] |
+| 5b · Move | 0.5 USDC and 0.01 XLM together, then 0.5 USDC alone | [move.ts](src/recipient/move.ts) | [With XLM][tx-moveWithFeeShare] · [USDC only][tx-moveWithoutFeeShare] |
+| 6 · Rejections | Repeated tranche and eleven other attempts fail on the ledger | [force.ts](scripts/lib/force.ts) | [Replay][tx-rejection.a] · [All twelve](docs/EVIDENCE.md#rejections-flow-6) |
+
+`npm run demo -- --write-evidence` publishes the report and [transaction index](docs/evidence.json), including the separate [batch measurement](docs/measurements/batch.json), then updates both documentation link blocks. `npm run evidence:sync` refreshes just the links from the index. A `null` fee means the source did not report the exact transaction total.
 
 ## Today vs Farfield
 
@@ -126,8 +142,8 @@ The comparison uses the [SMS invitation route][sdp] for a new wallet. The platfo
 | Use the balance | Connect through the wallet | Connect to the online recipient page |
 
 To repeat the ledger comparison, pick an **unpaid** attested registration under **Compare with today’s path** before sending it.
-Choose **Send a plain USDC payment**. The [classic payment][plain] failed with `op_no_destination` because the account did not exist.
-Choose **Open and pay in one transaction**. For that same address, Horizon recorded `account_created`, `trustline_created` and `account_credited` [together][compare].
+Choose **Send a plain USDC payment**. The [classic payment][tx-todayFailed] failed with `op_no_destination` because the account did not exist.
+Choose **Open and pay in one transaction**. For that same address, Horizon recorded `account_created`, `trustline_created` and `account_credited` [together][tx-todayOpened].
 
 ![Comparison: the plain payment failed with op_no_destination, the single transaction opened and paid the account](docs/img/compare.png)
 
@@ -146,53 +162,68 @@ See [the security model](docs/SECURITY-MODEL.md) for the exact checks, including
 
 ## Batch and fees
 
-[29 accounts opened together][large] on testnet. The first limit was the 16,384-byte budget for contract events and the return value.
-Each opening added 560 bytes. With a 4-byte return value, 29 needed 16,244 bytes and [30 failed][over] at 16,804.
+[29 accounts opened together][tx-batch29] on testnet. The first limit was the 16,384-byte budget for contract events and the return value.
+Each opening added 560 bytes. With a 4-byte return value, 29 needed 16,244 bytes and [30 failed][tx-batch30] at 16,804.
 The panel splits larger selections into groups of at most 29. See the [batch measurements](docs/measurements/batch.md).
 
-| Action | Fee charged in stroops |
-|---|---:|
-| Single opening | 1,738,568 |
-| Next tranche | 19,331 |
-| Eight openings, per account | 1,708,713 |
-| 29 openings, per account | 1,686,388 |
-| 29 openings, total | 48,905,274 |
-| Move or anchor payment | 100 |
-| Move with the XLM fee share | 200 |
-
-These are [observed fees](docs/EVIDENCE.md#fees-in-this-run). The report rounds per-account fees down to whole stroops. One XLM equals 10,000,000 stroops.
+See [fees in the recorded run](docs/EVIDENCE.md#fees-in-this-run) for the exact charges in stroops and XLM. Per-account fees round down to whole stroops. One XLM equals 10,000,000 stroops.
 Separately, the contract transfers 1.6 XLM to each new account. The account and trustline reserve 1.5 XLM, leaving 0.1 XLM for the recipient's own fees.
 
 ## After the first payment
 
 Open the online recipient page over HTTPS or on [localhost](http://localhost:8080/). On a different device or site, choose **I already have a backup card**.
-Select the card image, scan its private QR or enter the 12 words. Check the address code and choose **Open my account**.
+Select the card image, scan its private QR or enter the 12 words. Check the full address and four-digit code before choosing **Confirm and restore aid key**, then **Open my account**. If a different key is already saved, review the replacement and keep its backup before you confirm.
 
 <img src="docs/img/recipient-account.png" alt="Online recipient page with the USDC balance, Move and Cash out, and two received payments" width="300">
 
 *The online face after two tranches: balance, actions and payment history.*
 
 - **Refresh** reads the balance and recent payments from Horizon.
-- **Move** sends USDC to an open Stellar account that can receive it. Review the destination, amount and optional memo before signing.
+- **Move** sends USDC to an open Stellar account that can receive it. Choose **Review payment**, expand **Stellar address** and check the full destination, amount, memo and fee before choosing **Send**.
   If the destination has less than 0.005 spendable XLM, Move adds 0.01 XLM to the same transaction so the other wallet can pay its own fees. That covers about 1,000 payments at the 100-stroop base fee. The network fee for that transaction is 200 stroops.
   It adds the share only if at least 0.02 XLM stays spendable on the recipient's account, so the recipient can still move later tranches. Move never sends the rest of the XLM.
 - The account is a standard Stellar account. Its secret key was imported into the Varial wallet (formerly Freighter) on testnet, and the imported account showed the same balance. The backup card shows that secret key next to the 12 words.
-- **Cash out** signs in to the SDF test anchor with SEP-10 and starts a SEP-24 withdrawal. Complete the anchor's form with test data and confirm the payment. In flow 5a the anchor reported `completed` 11 seconds after payment.
+- **Cash out** signs in to the SDF test anchor with SEP-10 and starts a SEP-24 withdrawal. Complete the anchor's form with test data and confirm the payment. Flow 5a records the anchor status and elapsed time in the [run report](docs/EVIDENCE.md#flows).
 
 ## Why Stellar
 
-Aid already moves over Stellar. [UNDP and SDF, 6 July 2026][cost] estimated distribution costs in Aleppo at about 10% through traditional channels and 2% with Stellar and Digibank.
-[GiveDirectly, 14 October 2026][speed] reported a median delivery time of two minutes for payment batches in Venezuela, with a local bank transfer as the final step.
-These figures describe those programmes. Farfield's own fees are measured above.
+[Protocol 26][protocol] introduced [CAP-73][cap]. It lets a contract create the USDC trustline as part of the first payment, using the permission the recipient signed offline.
+
+| Stellar feature | Step | Code |
+|---|---|---|
+| Soroban V2 authorisation | Sign the trust call offline and reconstruct it from the QR | [trust-auth.ts](src/core/trust-auth.ts) |
+| CAP-73 and Stellar Asset Contract `trust` | Fund the account, create the trustline and transfer USDC atomically | [lib.rs](contracts/disburser/src/lib.rs) |
+| Classic account and USDC trustline | Receive later payments at the same address, the account setup required by the [SDP existing-wallet route][existing] | [effects.ts](src/core/effects.ts) |
+| SEP-10 and SEP-24 | Sign in to the test anchor and request a withdrawal | [anchor.ts](src/core/anchor.ts) |
+
+### Aid on Stellar today
+
+| Programme | Reported results |
+|---|---|
+| [Mercy Corps Ventures and Fonkoze, Haiti][fonkoze] | $80,000 in USDC for 200 women. The team set up satellite internet in two municipalities. |
+| [UNDP and SDF, Aleppo][cost] | Estimated distribution costs of 10% through traditional channels and 2% with Stellar and Digibank. |
+| [GiveDirectly, Venezuela][speed] | About $1.3 million for 3,765 people, with a median batch delivery time of two minutes and a local bank transfer as the final step. |
+| [UNHCR, Stellar Aid Assist][unhcr] | Reported distributions of $4.6–5 million to more than 2,500 households. |
+
+### Time between opening and payment
 
 On 18 December 2026 we reviewed three mainnet distributions identified through `sdp-` memos and shared submission accounts.
 In samples of 100, 90 and 60 recipient accounts, the path took **2–3 transactions** per recipient. One opened the account and set up the trustline, another paid the aid, and some included a small test payment in between.
-For one distribution, the same funding address opened 1,039 accounts from December 2025 through June 2026. Of those, 538 received a payment from an identified distribution account. **48%** received none from those sources.
+In the first sample, **27% waited more than a day** between opening and the first identified distribution payment. The longest waits in the three samples were 18, 14 and 21 days respectively.
+
+One funding address opened 1,039 accounts from December 2025 through June 2026. We found payments from the identified distribution accounts to 538 of them. **501 accounts (48%) received none from those sources.** The observed setup reserved 1.5–2 XLM per account. Farfield opens each new account with its first payment.
 
 ## Integrate
 
 A wallet can generate an [FF1 registration token](docs/TOKEN-FORMAT.md) with its own recipient key and display it as a QR.
 The officer can scan or paste it into the panel. The wallet needs the network passphrase, USDC asset contract and a recent ledger reference. The organisation supplies the claim and payment amount separately.
+
+## Roadmap
+
+- **Mainnet pilot.** With a programme partner and an independent security review, test registration and first payments in the field.
+- **Local cash collection.** With an agreement and tested withdrawal flow through a local anchor or MoneyGram, recipients could collect cash near home.
+- **Kreyòl.** Have local speakers review the registration and recovery screens so recipients can use them in their own language.
+- **CSV and Kobo.** Map and validate programme numbers before import so officers can reuse existing lists without retyping them.
 
 ## Architecture
 
@@ -211,7 +242,7 @@ The officer can scan or paste it into the panel. The wallet needs the network pa
 
 | Working directory | Command | Coverage |
 |---|---|---|
-| Repository root after installation | `npm test` | 258 Vitest cases across 25 files |
+| Repository root after installation | `npm test` | Vitest checks for payments, recovery, the kiosk and published evidence |
 | [contracts/disburser](contracts/disburser) | `cargo test` | 30 Rust contract tests |
 | [contracts/disburser](contracts/disburser) | `stellar contract build --optimize=false` | Rebuild the contract with the Stellar CLI |
 
@@ -228,7 +259,7 @@ The demo checks the bundled file against that checksum before deploying a new co
 | Interactive form | The browser opens the test form. The headless demo submits invented identity and bank details through the reference service. |
 | Offline signing | The headless script blocks network calls during signing. The phone uses the officer's local Wi-Fi. |
 | Organisation keys | The panel stores demo keys in the browser. The command-line demo keeps its own keys in local state excluded from Git. |
-| People and setting | Names, beneficiary numbers and the field scenario are fictional. No aid organisation operates this demo. Any field scene in a demo video is a re-enactment. |
+| People and setting | Names, programme numbers and the field scenario are fictional. This demo runs outside any live aid programme. No aid organisation operates it. Any field scene in a demo video is a re-enactment. |
 | Site images | The photographs on the demo site's landing page are AI-generated illustrations, labelled on the page. They show no real person, place or organisation. |
 
 ## Built during the hackathon
@@ -238,14 +269,14 @@ The following parts were moved from prototype code written during the hackathon 
 
 | Prototype source | Repository file | Logic carried over |
 |---|---|---|
-| Rust contract `lib.rs` in the prototype's `sozlesme` crate | [lib.rs](contracts/disburser/src/lib.rs) | Fund with XLM, call `trust`, transfer USDC |
-| `cevrimdisi_imza.mjs` | [trust-auth.ts](src/core/trust-auth.ts) | Offline V2 authorisation |
-| `cevrimdisi_imza.mjs` | [offline.ts](scripts/lib/offline.ts) | Block network calls while signing |
-| `cevrimici_odeme.mjs` | [disburser.ts](src/core/disburser.ts) | Simulate with `record_allow_nonroot`, then `enforce` |
-| `cevrimici_odeme.mjs` | [force.ts](scripts/lib/force.ts) | Submit rejection cases to testnet |
-| `sep_cekim.mjs` | [anchor.ts](src/core/anchor.ts) | SEP-10 login and SEP-24 withdrawal request |
-| `etkilesimli.mjs` | [anchor-interactive.ts](scripts/lib/anchor-interactive.ts) | Simulate the test anchor form |
-| `cekim_ode.mjs` | [anchor.ts](src/core/anchor.ts) and [demo.ts](scripts/demo.ts) | Pay with the required memo and poll the anchor |
+| Rust contract `lib.rs` in the prototype's `sozlesme` (contract) crate | [lib.rs](contracts/disburser/src/lib.rs) | Fund with XLM, call `trust`, transfer USDC |
+| `cevrimdisi_imza.mjs` (offline signature) | [trust-auth.ts](src/core/trust-auth.ts) | Offline V2 authorisation |
+| `cevrimdisi_imza.mjs` (offline signature) | [offline.ts](scripts/lib/offline.ts) | Block network calls while signing |
+| `cevrimici_odeme.mjs` (online payment) | [disburser.ts](src/core/disburser.ts) | Simulate with `record_allow_nonroot`, then `enforce` |
+| `cevrimici_odeme.mjs` (online payment) | [force.ts](scripts/lib/force.ts) | Submit rejection cases to testnet |
+| `sep_cekim.mjs` (SEP withdrawal) | [anchor.ts](src/core/anchor.ts) | SEP-10 login and SEP-24 withdrawal request |
+| `etkilesimli.mjs` (interactive form) | [anchor-interactive.ts](scripts/lib/anchor-interactive.ts) | Simulate the test anchor form |
+| `cekim_ode.mjs` (withdrawal payment) | [anchor.ts](src/core/anchor.ts) and [demo.ts](scripts/demo.ts) | Pay with the required memo and poll the anchor |
 
 ## License
 
@@ -260,14 +291,20 @@ The following parts were moved from prototype code written during the hackathon 
 [cap]: https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md
 [cost]: https://stellar.org/press/undp-and-stellar-development-foundation-extend-partnership-to-scale-proven-digital-payment-solutions
 [speed]: https://www.givedirectly.org/venezuela-earthquakes-blog
-[open]: https://stellar.expert/explorer/testnet/tx/f46edc2600f40ceba34ee69850bdd8e60f95c911e63b76d71d9c3ae0f685a53e
-[next]: https://stellar.expert/explorer/testnet/tx/cca9fd157d22cd192a063d0d4096c4799451f4acad1809e2708e8f243b5c4317
-[eight]: https://stellar.expert/explorer/testnet/tx/608a091bc39abedaa70941b1552db2b0dde686d500587f17c8f7f750de32c903
-[plain]: https://stellar.expert/explorer/testnet/tx/ab435fd3070999b9ca83bac96923f74e2b8da0cf4923d0ad7eca7e60a5d9912e
-[compare]: https://stellar.expert/explorer/testnet/tx/0a0720a4634940462be7ab555119a636e065e57f48fef91f0a284f4fc72a1a82
-[cash]: https://stellar.expert/explorer/testnet/tx/1b5907b9614af699a81eb56de38fdd30ccaa90247a0a79fafd91166dfac92690
-[move]: https://stellar.expert/explorer/testnet/tx/75f46b25f5493d74b25e1641a7b7d847d7a7c8d25ceedbeae15ec436234fd8f9
-[move2]: https://stellar.expert/explorer/testnet/tx/04788117aadfe3160d7f031ca40bdfd7ff3a0c12cee031d5b3787e035da81062
-[replay]: https://stellar.expert/explorer/testnet/tx/9d02eac3391fc0ab43692455835a74f39ac96935afe2ff75bb808e6e827c2032
-[large]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
-[over]: https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2
+[unhcr]: https://stellar.org/aidassist
+
+<!-- tx-links:start -->
+
+[tx-opening]: https://stellar.expert/explorer/testnet/tx/1aa99f07373d5c2ca753fc5cd680644ee6fb9ca1c91dde7d7c7e721e2749a775
+[tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/629a49fc2e4167ab3604b6805c4e4e3fa7ae0d4606f5f58032f7bda899fbf9e2
+[tx-batch8]: https://stellar.expert/explorer/testnet/tx/c13b6ac7c69b7fc785e66cf06b085cc098a5398f009ce37fc8178788c7892b1d
+[tx-cashOut]: https://stellar.expert/explorer/testnet/tx/4f854b2a01db6e0d49c9d7788cf8b22bea6351f77adae52b60ede2fbd28c140d
+[tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/80660c83b38194eec2b883ea33a4b4ec173cc78b72ee075a462a4b61602efc74
+[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/6c076fd5590d4025b6dea4c78761902a20fcc173a617e1e773408bee6f9c5653
+[tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
+[tx-todayFailed]: https://stellar.expert/explorer/testnet/tx/4bbbbc060ea9148a2f8072eb437ab623d8256d3d25ded3de7616f3f2d919c8c6
+[tx-todayOpened]: https://stellar.expert/explorer/testnet/tx/d0cab49c64f428cfeec1fff98af35a823c7799502ba811c38aca8f3f48b1ac69
+[tx-moveWithoutFeeShare]: https://stellar.expert/explorer/testnet/tx/046e6e6cd8e25da9077ad233f85e199985d419bab49148a36b5b7abb7a508e2b
+[tx-batch30]: https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2
+
+<!-- tx-links:end -->

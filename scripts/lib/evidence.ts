@@ -1,9 +1,11 @@
 /**
- * docs/EVIDENCE.md from a saved demo run (.farfield/runs/*.json).
+ * Public evidence and transaction links from a saved demo run (.farfield/runs/*.json).
  * Only public data goes in: addresses, transaction hashes, verified facts. The run file
  * itself holds no secret keys, JWTs or recovery words; this writer also refuses to emit
  * anything that looks like a Stellar secret key or a JWT.
  */
+import { isValidMnemonic } from '../../src/core/mnemonic';
+import { EVIDENCE_JSON, prepareEvidenceSync, type Transactions, type EvidenceTransaction } from '../evidence-sync';
 import { PRODUCT_NAME } from '../../src/core/brand';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -62,9 +64,34 @@ function metric(flow: FlowResult | undefined, key: string): string | undefined {
   return v === undefined ? undefined : String(v);
 }
 
-export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; largestPassingN?: number; firstLimit?: { name: string; detail: string }; real?: { n: number; hash: string; feeCharged: string } } | null): string {
+interface Measurement {
+  n: number;
+  hash: string;
+  status: EvidenceTransaction['status'];
+  feeCharged?: string;
+}
+
+interface Batch {
+  wasmSha256?: string;
+  largestPassingN?: number;
+  firstLimit?: { name: string; detail: string };
+  real?: Measurement & { feeCharged: string };
+  boundary?: Measurement;
+}
+
+function publicEvidence(text: string): string {
+  if (/\bS[A-Z2-7]{55}\b/.test(text) || /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(text)) {
+    throw new Error('refusing to write evidence: it contains something that looks like a secret key or a JWT');
+  }
+  for (const match of text.matchAll(/(?=\b((?:[a-z]+\s+){11}[a-z]+)\b)/gi)) {
+    if (isValidMnemonic(match[1]!)) throw new Error('refusing to write evidence: recovery words');
+  }
+  return text;
+}
+
+function rejectionRows(run: SavedRun) {
   const rejection = run.flows.find((f) => f.id === '6');
-  const rows = ((rejection?.details.rejections as Row[] | undefined) ?? []).map((row) => {
+  return ((rejection?.details.rejections as Row[] | undefined) ?? []).map((row) => {
     if (row.where === 'UNEXPECTED_SUCCESS' || row.where === 'UNEXPECTED SUCCESS') return { ...row, where: 'UNEXPECTED_SUCCESS' };
     if (row.where === 'NOT_RUN' || row.where === 'not run') return { ...row, where: 'NOT_RUN' };
     const linked = rejection?.txs.find((tx) => tx.hash === row.hash && tx.ledgerStatus === 'FAILED' && tx.label.startsWith(`6${row.id} `));
@@ -74,6 +101,57 @@ export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; larg
       : 'SIMULATION_ONLY';
     return { ...row, where: status, hash: status === 'FAILED' ? row.hash : undefined };
   });
+}
+
+export function renderEvidenceJson(run: SavedRun, batch: Batch | null): string {
+  const transactions: Transactions = {};
+  function add(key: string, hash: string, status: EvidenceTransaction['status'], fee: unknown) {
+    const feeStroops = fee == null ? null : Number(fee);
+    if (Object.hasOwn(transactions, key) || !/^[0-9a-f]{64}$/.test(hash) ||
+        !['SUCCESS', 'FAILED'].includes(status) ||
+        (feeStroops !== null && (!Number.isSafeInteger(feeStroops) || feeStroops < 0))) {
+      throw new Error(`Invalid or duplicate evidence for ${key}`);
+    }
+    transactions[key] = { hash, url: explorerTxUrl(hash), status, feeStroops };
+  }
+
+  for (const flow of run.flows) {
+    const details = flow.details;
+    const fee = metric(flow, 'feeCharged');
+    for (const tx of flow.txs) {
+      const record = (key: string, charged: unknown) => add(key, tx.hash, tx.ledgerStatus, charged);
+      if (flow.id === '6') continue; // Match each verified rejection to its row below.
+      switch (`${flow.id}/${tx.label}`) {
+        case '2/open_and_pay': record('opening', fee); break;
+        case '3/pay_tranche': record('nextTranche', fee); break;
+        case '4/open_and_pay': record('batch8', fee); break;
+        case '+/classic payment': record('todayFailed', details.classicFeeStroops); break;
+        case '+/open_and_pay': record('todayOpened', fee); break;
+        case '5a/payment to the anchor': record('cashOut', details.paymentFeeStroops); break;
+        case '5b/move to a wallet with no XLM': record('moveWithFeeShare', details.paymentFeeStroops); break;
+        case '5b/second move, no fee share': record('moveWithoutFeeShare', details.secondPaymentFeeStroops); break;
+        default: throw new Error(`Unknown evidence transaction in flow ${flow.id}`);
+      }
+    }
+  }
+  for (const row of rejectionRows(run)) {
+    if (row.where === 'FAILED' && row.hash && REJECTION_IDS.includes(row.id)) {
+      add(`rejection.${row.id}`, row.hash, 'FAILED', row.feeCharged);
+    }
+  }
+  for (const item of [batch?.real, batch?.boundary]) {
+    if (item && Number.isSafeInteger(item.n)) add(`batch${item.n}`, item.hash, item.status, item.feeCharged);
+  }
+  const { startedAt, finishedAt, contractId, wasmSha256 } = run;
+  const cashOutSkipped = run.flows.some((flow) => flow.id === '5a' && flow.status === 'SKIPPED');
+  const json = publicEvidence(JSON.stringify({ startedAt, finishedAt, contractId, wasmSha256, cashOutSkipped, transactions }, null, 2) + '\n');
+  if (![startedAt, finishedAt].every((value) => new Date(value).toISOString() === value) ||
+      !/^C[A-Z2-7]{55}$/.test(contractId) || !/^[0-9a-f]{64}$/.test(wasmSha256)) throw new Error('Invalid evidence metadata');
+  return json;
+}
+
+export function renderEvidence(run: SavedRun, batch: Batch | null): string {
+  const rows = rejectionRows(run);
   const verified = rows.length === REJECTION_IDS.length && REJECTION_IDS.every((id) => rows.some((r) => r.id === id && r.where === 'FAILED'))
     && new Set(rows.map((r) => r.hash)).size === rows.length;
   const flows = run.flows.map((f): FlowResult => f.id === '6' && !verified ? {
@@ -187,17 +265,18 @@ export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; larg
   out.push('- Beneficiary references are invented per run.');
   out.push('');
 
-  const text = out.join('\n');
-  if (/\bS[A-Z2-7]{55}\b/.test(text) || /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(text)) {
-    throw new Error('refusing to write evidence: it contains something that looks like a secret key or a JWT');
-  }
-  return text;
+  return publicEvidence(out.join('\n'));
 }
 
 export function writeEvidence(runFile = resolve(STATE_DIR, 'runs', 'latest.json')): string {
   if (!existsSync(runFile)) throw new Error(`no saved run at ${runFile}; run \`npm run demo\` first`);
   const run = JSON.parse(readFileSync(runFile, 'utf8')) as SavedRun;
   const batch = existsSync(BATCH_FILE) ? JSON.parse(readFileSync(BATCH_FILE, 'utf8')) : null;
-  writeFileSync(EVIDENCE_FILE, renderEvidence(run, batch));
+  const markdown = renderEvidence(run, batch);
+  const json = renderEvidenceJson(run, batch);
+  const sync = prepareEvidenceSync(json);
+  writeFileSync(EVIDENCE_FILE, markdown);
+  writeFileSync(EVIDENCE_JSON, json);
+  sync();
   return EVIDENCE_FILE;
 }

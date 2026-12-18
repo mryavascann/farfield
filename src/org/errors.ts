@@ -15,8 +15,8 @@ export interface Explained {
 }
 
 export const CONTRACT_ERROR_TEXT: Readonly<Record<string, string>> = {
-  ClaimAlreadyBound: 'This beneficiary number is already bound to an account. Unbind it first if that was a mistake.',
-  ClaimNotFound: 'The contract has no claim with this beneficiary number.',
+  ClaimAlreadyBound: 'This programme number is already bound to an account. Unbind it first if that was a mistake.',
+  ClaimNotFound: 'The contract has no claim with this programme number.',
   ClaimUnbound: 'This claim was unbound. Attest a new registration for it before paying.',
   WrongTranche: 'This tranche number does not follow the last one paid. Refresh and try again.',
   UnknownOfficer: 'The officer key is not registered on the contract.',

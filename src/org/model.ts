@@ -356,7 +356,7 @@ export function attestRegistration(
   const r = findRegistration(state, recipient);
   if (!r || r.status !== 'received') throw new Error('only a new registration can be attested');
   const problem = checkRef(state, a.ref, recipient);
-  if (problem) throw new Error(`beneficiary number ${problem}`);
+  if (problem) throw new Error(`programme number ${problem}`);
   return withRegistration(state, { ...r, status: 'attested', ref: normalizeRef(a.ref), claimId: a.claimId, attestation: a.attestation, attestedAt: a.now });
 }
 

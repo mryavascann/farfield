@@ -87,12 +87,12 @@ The online recipient page can [read a reference from Horizon](../src/recipient/o
 
 ```text
 elapsed = max(0, nowUnixSeconds - referenceUnixSeconds)
-estimatedLedger = referenceLedger + floor(elapsed / 5)
-validUntilLedger = estimatedLedger + validityDays * 17280
+estimatedLedger = min(4294967295, referenceLedger + floor(elapsed / 5))
+validUntilLedger = min(estimatedLedger + validityDays * 17280, referenceLedger + 3110400, 4294967295)
 ```
 
 The [estimator](../src/core/expiry.ts) defaults to five seconds per ledger and 17,280 ledgers per day. It accepts integer validity periods from 1 through 150 days.
-The [recipient page](../src/recipient/registration.ts) uses 90 days, adding 1,555,200 ledgers. The recorded testnet lifetime limit is 3,110,400 ledgers.
+The [recipient page](../src/recipient/registration.ts) requests 90 days, or 1,555,200 ledgers, subject to both caps. The recorded testnet lifetime limit is 3,110,400 ledgers.
 Use a positive expiration that fits a `u32`. The signed deadline is a ledger number, so the wall-clock duration is approximate.
 
 ## Four-digit address code

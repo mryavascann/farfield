@@ -3,7 +3,7 @@
  *
  *   npm run demo                      reuse the organization in .farfield/ if it still works
  *   npm run demo -- --fresh           new keys, new contract
- *   npm run demo -- --write-evidence  also write docs/EVIDENCE.md from this run
+ *   npm run demo -- --write-evidence  publish both evidence files and sync documentation links
  *
  * Flows:
  *   1  Offline signature and QR token
@@ -331,7 +331,10 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
     const htx = await waitFor(() => horizonTransaction(classic.hash), (t) => t.hash === classic.hash);
     const codes = operationResultCodes(htx.result_xdr);
     const classicStatus = rejectionEvidenceStatus('FAILED', classic.hash, htx);
-    if (classicStatus === 'FAILED') f.tx('classic payment', classic.hash, 'FAILED');
+    if (classicStatus === 'FAILED') {
+      f.tx('classic payment', classic.hash, 'FAILED');
+      f.details.classicFeeStroops = htx.fee_charged;
+    }
     f.check(classicStatus === 'FAILED', `classic payment is recorded on the ledger as FAILED (ledger ${htx.ledger}, fee ${htx.fee_charged} stroops)`);
     if (classicStatus !== 'FAILED') return f.result();
     f.check(
