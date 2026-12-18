@@ -5,8 +5,10 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import type { PayoutCheck } from '../core/effects';
 import { openHandoff, type HandoffEndpoint } from '../core/handoff';
 import { splitBatches } from '../core/limits';
-import { TESTNET, USDC, fromStroops, toStroops } from '../core/network';
+import { TESTNET, USDC, toStroops } from '../core/network';
 import { nextSetupStep, runSetupStep } from '../core/org-setup';
+import { transactionOutcome, TxFailedError, TxUnknownError } from '../core/submit';
+import { accountExists, rpcServer } from '../core/testnet';
 import { PRODUCT_NAME } from '../core/brand';
 import { readQrFrame } from '../recipient/qr-scan';
 import {
@@ -15,16 +17,16 @@ import {
   latestLedgerReference,
   liveKeys,
   officerAttestation,
-  payNextTranche,
+  prepareWrite,
   randomSalt,
   readClaim,
   readCounters,
-  sendOpenings,
+  submitWrite,
   todaysPath,
-  unbindClaim,
   verifyCredit,
   verifyOpenings,
   type OpeningItem,
+  type WriteRequest,
 } from './chain';
 import { readPanelConfig, type PanelConfig } from './config';
 import { explainError } from './errors';
@@ -36,25 +38,27 @@ import {
   checkRef,
   checkSelection,
   checkTrancheAmount,
+  confirmedMissing,
   displayUsdc,
   findRegistration,
   mergeInbox,
   newOrgState,
   normalizeRef,
   parseAmount,
-  parseOrgState,
   recordComparison,
-  recordPayment,
-  recordUnbind,
+  removeApproval,
+  settleWrite,
   setupComplete,
   toHex,
   type AmountProblem,
   type OrgState,
+  type Registration,
   type RegistrationSource,
   type TokenProblem,
 } from './model';
 import { copy, fill } from './strings';
-import { drawPanel, initialUi, showClaimHash, type Handlers, type OpeningEffects, type ResultBlock } from './view';
+import { PanelStorage } from './storage';
+import { drawPanel, initialUi, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock } from './view';
 
 const POLL_MS = 3_000;
 const GUIDE_STORAGE_KEY = 'farfield-org/guide-hidden';
@@ -66,9 +70,9 @@ function openingEffects(check: PayoutCheck, amount: bigint): OpeningEffects {
 }
 
 function start(root: HTMLElement, config: PanelConfig): void {
-  let storageOk = true;
-  let state: OrgState | null = load();
-  const ui = initialUi();
+  const storage = new PanelStorage();
+  let state: OrgState | null = storage.result.status === 'ready' ? storage.result.state : null;
+  let ui = initialUi();
   try {
     ui.guideHidden = window.localStorage.getItem(GUIDE_STORAGE_KEY) === 'true';
   } catch {
@@ -79,32 +83,25 @@ function start(root: HTMLElement, config: PanelConfig): void {
   let cameraStop: (() => void) | undefined;
   let polling = false;
 
-  function load(): OrgState | null {
-    try {
-      return parseOrgState(window.localStorage.getItem(STORAGE_KEY));
-    } catch {
-      storageOk = false;
-      return null;
-    }
-  }
-
-  function save(): void {
-    try {
-      if (state) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      else window.localStorage.removeItem(STORAGE_KEY);
-      storageOk = true;
-    } catch {
-      storageOk = false;
-    }
-  }
-
-  function set(next: OrgState): void {
+  function set(next: OrgState): boolean {
+    if (!storage.save(next)) return false;
     state = next;
-    save();
+    return true;
+  }
+
+  function current(org: OrgState): boolean {
+    return state?.programSalt === org.programSalt && state.setup.contractId === org.setup.contractId &&
+      state.keys.sender === org.keys.sender && storage.current();
   }
 
   function render(): void {
-    drawPanel(root, { config, state, ui, storageOk }, handlers);
+    const storageOk = storage.current();
+    const result = storage.result;
+    const storageError = result.status === 'corrupt' ? (result.backupKey
+      ? fill(copy.storageDamaged, { key: result.backupKey }) : copy.backupFailed)
+      : result.status === 'changed' ? copy.stalePanel : copy.storageError;
+    if (storageOk && ui.view === 'manager') checkComparisonAccount();
+    drawPanel(root, { config, state, ui, storageOk, storageError }, handlers);
     if (state) for (const r of byStatus(state, 'received')) updateHash(r.recipient);
   }
 
@@ -125,6 +122,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
       case 'invalid': return fill(copy.tokenInvalid, { product: PRODUCT_NAME, code: p.code });
       case 'wrong-contract': return copy.tokenWrongContract;
       case 'expired': return fill(copy.tokenExpired, { ledger: p.validUntilLedger });
+      case 'locked': return copy.tokenLocked;
+      case 'retired': return copy.tokenRetired;
       case 'duplicate': return fill(copy.tokenDuplicate, { code: p.registration.addressCode });
     }
   }
@@ -150,22 +149,28 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   async function startSetup(): Promise<void> {
-    if (ui.setupRunning) return;
-    if (!state) set(newOrgState(freshKeys(), randomSalt(), now()));
+    if (writeBusy(ui, state) || !storage.current() || setupComplete(state)) return;
+    if (!state && !set(newOrgState(freshKeys(), randomSalt(), now()))) return render();
     ui.setupRunning = true;
-    set({ ...state!, setup: { ...state!.setup, error: undefined } });
+    if (!set({ ...state!, setup: { ...state!.setup, error: undefined } })) {
+      ui.setupRunning = false;
+      return render();
+    }
     render();
     for (;;) {
       const step = nextSetupStep(state!.setup.done);
       if (!step) break;
       ui.stepStatus[step] = 'running';
       render();
+      const org = state!;
       try {
-        const res = await runSetupStep(step, { keys: keys(), contractId: state!.setup.contractId, loadWasm });
+        const res = await enqueue(org, () => runSetupStep(step, { keys: keys(), contractId: org.setup.contractId, loadWasm }));
+        if (!current(org)) break;
         const s = state!.setup;
-        set({ ...state!, setup: { ...s, done: [...s.done, step], txs: { ...s.txs, ...res.txs }, contractId: res.contractId ?? s.contractId } });
+        if (!set({ ...state!, setup: { ...s, done: [...s.done, step], txs: { ...s.txs, ...res.txs }, contractId: res.contractId ?? s.contractId } })) break;
         ui.stepStatus[step] = res.skipped ? 'skipped' : 'done';
       } catch (e) {
+        if (!current(org)) break;
         ui.stepStatus[step] = 'failed';
         set({ ...state!, setup: { ...state!.setup, error: { step, message: explainError(e).text } } });
         break;
@@ -187,20 +192,22 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   function requestReset(): void {
+    if (writeBusy(ui, state) || !storage.current()) return;
     ui.resetPending = true;
     render();
   }
 
   function confirmReset(): void {
+    if (!ui.resetPending || writeBusy(ui, state) || !storage.save(null)) return render();
+    state = null;
     stopCamera();
     window.clearInterval(pollTimer);
     pollTimer = undefined;
     handoff?.close();
     handoff = undefined;
-    state = null;
-    save();
+    refreshing = null;
     const { view, guideHidden } = ui;
-    Object.assign(ui, initialUi(), { view, guideHidden });
+    ui = { ...initialUi(), view, guideHidden };
     render();
   }
 
@@ -208,8 +215,13 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   function intake(text: string, source: RegistrationSource): { ok: boolean; message: string; code?: string } {
     if (!state || !setupComplete(state)) return { ok: false, message: copy.setupTitle };
+    if (!storage.current()) return { ok: false, message: copy.stalePanel };
     const res = addRegistration(state, text, source, now(), tokenCheck());
-    if (res.changed) set(res.state);
+    if (res.changed) {
+      if (writeBusy(ui, state)) return { ok: false, message: copy.writeBusy };
+      if (!set(res.state)) return { ok: false, message: copy.storageError };
+      clearSelection(res.registration!.recipient);
+    }
     if (res.problem) return { ok: false, message: problemText(res.problem), code: res.problem.kind === 'duplicate' ? res.problem.registration.addressCode : undefined };
     const code = res.registration!.addressCode;
     return { ok: true, message: fill(source === 'tab' ? copy.addedFromTab : copy.added, { code }), code };
@@ -229,26 +241,30 @@ function start(root: HTMLElement, config: PanelConfig): void {
     if (m.type !== 'registration') return;
     const r = intake(m.token, 'tab');
     if (r.code) handoff?.post({ type: 'received', id: m.id, addressCode: r.code });
-    else handoff?.post({ type: 'rejected', id: m.id });
+    else handoff?.post({ type: 'rejected', id: m.id, reason: r.message });
     ui.officerNotice = { text: r.message, kind: r.ok ? 'status' : 'alert' };
     render();
   }
 
   async function poll(): Promise<void> {
-    if (polling || !state || !setupComplete(state)) return;
+    if (polling || !state || !setupComplete(state) || writeBusy(ui, state) || !storage.current()) return;
+    const org = state;
     polling = true;
     try {
       const res = await fetch('/api/registrations', { cache: 'no-store', headers: { accept: 'application/json' } });
       if (!res.ok) throw new Error(String(res.status));
       const records = (await res.json()) as Array<{ token: string }>;
+      if (!current(org) || writeBusy(ui, state)) return;
       if (!Array.isArray(records)) throw new Error('bad inbox');
       const merged = mergeInbox(state, records, now(), tokenCheck());
       const hadError = ui.inboxError;
       ui.inboxError = false;
-      if (merged.added > 0) set(merged.state);
+      if (merged.added > 0 && set(merged.state)) {
+        for (const r of byStatus(merged.state, 'received')) clearSelection(r.recipient);
+      }
       if (merged.added > 0 || hadError) render();
     } catch {
-      if (!ui.inboxError) {
+      if (current(org) && !ui.inboxError) {
         ui.inboxError = true;
         render();
       }
@@ -283,17 +299,19 @@ function start(root: HTMLElement, config: PanelConfig): void {
     let stream: MediaStream | undefined;
     let frame = 0;
     const canvas = document.createElement('canvas');
-    cameraStop = () => {
+    const stop = () => {
       stopped = true;
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach((t) => t.stop());
       video.srcObject = null;
     };
+    cameraStop = stop;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      if (stopped) return cameraStop();
+      if (stopped) return stop();
       video.srcObject = stream;
       await video.play();
+      if (stopped) return;
       ui.camera = { state: 'on', video };
       render();
       let last = 0;
@@ -321,7 +339,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
       };
       frame = requestAnimationFrame(scan);
     } catch (e) {
-      cameraStop?.();
+      if (stopped) return;
+      stop();
       cameraStop = undefined;
       ui.camera = { state: 'off', error: cameraError(e) };
       render();
@@ -345,7 +364,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   function attest(recipient: string): void {
-    if (!state) return;
+    if (!state || !storage.current()) return;
     const reg = findRegistration(state, recipient);
     if (!reg || reg.status !== 'received') return;
     const ref = ui.refDrafts[recipient] ?? '';
@@ -364,7 +383,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const n = normalizeRef(ref);
     const claim = claimIdHex(state.programSalt, n);
     const attestation = officerAttestation(keys().officer, contractId(), claim, recipient);
-    set(attestRegistration(state, recipient, { ref: n, claimId: claim, attestation, now: now() }));
+    if (!set(attestRegistration(state, recipient, { ref: n, claimId: claim, attestation, now: now() }))) return render();
     delete ui.refErrors[recipient];
     delete ui.refDrafts[recipient];
     ui.officerNotice = { text: fill(copy.attestedLine, { code: reg.addressCode, ref: n }), kind: 'status' };
@@ -373,24 +392,118 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   // ---------------------------------------------------------------- manager
 
+  function clearSelection(recipient: string, resetComparison = true): void {
+    ui.selected.delete(recipient);
+    delete ui.amountDrafts[recipient];
+    delete ui.amountErrors[recipient];
+    delete ui.accountStatus[recipient];
+    if (resetComparison && ui.compareTarget === recipient) ui.compareTarget = undefined;
+  }
+
+  // Serialize the entire sequence-number read, simulation, submission and result.
+  // Web Locks also cover other tabs on the same origin when available.
+  let tail = Promise.resolve();
+  function enqueue<T>(org: OrgState, job: () => Promise<T>): Promise<T> {
+    const run = () => {
+      if (!current(org)) throw new Error(copy.stalePanel);
+      if (state?.pending) throw new Error(copy.writeBusy);
+      return job();
+    };
+    const next = tail.then(() => navigator.locks
+      ? navigator.locks.request(STORAGE_KEY + '/writes', run) : run());
+    tail = next.then(() => {}, () => {});
+    return next;
+  }
+
+  const unresolved = () => !!state?.pending && !ui.submitting;
+  let checking = false;
+  let recoveryTimer: number | undefined;
+
+  function write(request: WriteRequest): Promise<string> {
+    const org = state!;
+    return enqueue(org, async () => {
+      ui.recovery = undefined;
+      const { prepared, pending } = await prepareWrite(contractId(), keys(), request);
+      if (!current(org) || !set({ ...state!, pending })) throw new Error(copy.storageError);
+      ui.submitting = true;
+      try {
+        const result = await submitWrite(contractId(), prepared);
+        if (result.hash !== pending.hash) throw new TxUnknownError(pending.hash);
+      } catch (e) {
+        if (e instanceof TxFailedError) {
+          if (current(org)) set(settleWrite(state!, false, now()));
+          throw e;
+        }
+        throw new TxUnknownError(pending.hash, e);
+      } finally {
+        ui.submitting = false;
+      }
+      if (!current(org) || !set(settleWrite(state!, true, now()))) throw new TxUnknownError(pending.hash);
+      for (const it of pending.items) {
+        delete ui.claims[it.recipient];
+        if (request.kind === 'opening') clearSelection(it.recipient, false);
+      }
+      return pending.hash;
+    });
+  }
+
+  async function checkEarlier(): Promise<void> {
+    const org = state;
+    const pending = org?.pending;
+    if (!org || !pending || ui.submitting || checking || !current(org)) return;
+    checking = true;
+    try {
+      const outcome = await transactionOutcome(rpcServer, pending).catch(() => 'unknown' as const);
+      if (outcome === 'unknown' || !current(org) || state?.pending !== pending) return;
+      const success = outcome === 'success';
+      if (!set(settleWrite(state, success, now()))) return;
+      for (const item of pending.items) {
+        delete ui.claims[item.recipient];
+        delete ui.rowMessages[item.recipient];
+        ui.unbindPending.delete(item.recipient);
+        clearSelection(item.recipient);
+      }
+      ui.results = ui.results.filter((r) => r.hash !== pending.hash);
+      ui.compareError = undefined;
+      ui.recovery = { hash: pending.hash, text: success ? copy.earlierSuccess :
+        outcome === 'expired' ? copy.earlierExpired : copy.earlierFailed, kind: success ? 'status' : 'alert' };
+    } finally {
+      checking = false;
+      if (state?.pending && storage.current()) {
+        recoveryTimer ??= window.setInterval(() => void checkEarlier(), POLL_MS);
+      } else {
+        window.clearInterval(recoveryTimer);
+        recoveryTimer = undefined;
+      }
+      render();
+    }
+  }
+
   let refreshing: Promise<void> | null = null;
 
   function refresh(): Promise<void> {
-    refreshing ??= readAll().finally(() => {
-      refreshing = null;
-    });
+    if (!refreshing) {
+      const task = readAll().finally(() => {
+        if (refreshing === task) refreshing = null;
+      });
+      refreshing = task;
+    }
     return refreshing;
   }
 
   async function readAll(): Promise<void> {
-    if (!state || !setupComplete(state)) return;
+    if (!state || !setupComplete(state) || !storage.current()) return;
+    const org = state;
+    void checkEarlier();
     ui.counters = { ...ui.counters, state: 'loading' };
     render();
     try {
       const [data, ref] = await Promise.all([readCounters(contractId()), latestLedgerReference().catch(() => ui.ledgerRef)]);
+      if (!current(org)) return;
       ui.counters = { state: 'ready', data, at: new Date() };
       if (ref) ui.ledgerRef = ref;
     } catch (e) {
+      if (!current(org)) return;
       ui.counters = { ...ui.counters, state: 'error', error: explainError(e).text };
     }
     render();
@@ -399,17 +512,21 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   async function readClaims(): Promise<void> {
     // Claims of paid registrations, a few at a time.
-    const paid = state ? byStatus(state, 'paid') : [];
+    const org = state;
+    if (!org) return;
+    const paid = byStatus(org, 'paid');
     for (const group of splitBatches(paid, 4)) {
+      if (!current(org)) return;
       await Promise.all(group.map(async (r) => {
         try {
-          ui.claims[r.recipient] = await readClaim(contractId(), r.claimId!);
+          const claim = await readClaim(org.setup.contractId!, r.claimId!);
+          if (current(org) && state && findRegistration(state, r.recipient) === r) ui.claims[r.recipient] = claim;
         } catch {
           /* keep what we had */
         }
       }));
     }
-    if (paid.length) render();
+    if (paid.length && current(org)) render();
   }
 
   async function funds() {
@@ -419,24 +536,38 @@ function start(root: HTMLElement, config: PanelConfig): void {
     return { usdc: d.usdc, xlm: d.xlm, firstTrancheCap: d.config.firstTrancheCap, openingXlm: d.config.openingXlm };
   }
 
-  function amountOf(recipient: string): string {
-    return ui.amountDrafts[recipient] ?? state!.defaultAmount;
+  function displayedAmount(recipient: string, kind: 'amt' | 'tranche'): string {
+    const input = document.getElementById(`${kind}-${recipient}`) as HTMLInputElement | null;
+    const drafts = kind === 'amt' ? ui.amountDrafts : ui.trancheDrafts;
+    // Freeze the exact input across the redraw and any wait for another write.
+    const amount = input?.value ?? '';
+    if (amount !== (drafts[recipient] ?? state!.defaultAmount)) drafts[recipient] = amount;
+    return amount;
+  }
+
+  function openingItem(r: Registration, text: string): OpeningItem {
+    const previous = byStatus(state!, 'unbound').filter((p) => p.claimId === r.claimId)
+      .sort((a, b) => b.payments.at(-1)!.tranche - a.payments.at(-1)!.tranche)[0];
+    return {
+      recipient: r.recipient, token: r.token, claimId: r.claimId!, attestation: r.attestation!, amount: toStroops(text),
+      previous: previous && { recipient: previous.recipient, tranche: previous.payments.at(-1)!.tranche },
+    };
   }
 
   async function sendSelected(): Promise<void> {
-    if (ui.sending || !state) return;
+    if (ui.sending || ui.compareBusy || !state || unresolved() || !storage.current()) return;
+    const chosen = byStatus(state, 'attested').filter((r) => ui.selected.has(r.recipient));
+    const items = chosen.map((r) => ({ recipient: r.recipient, amount: displayedAmount(r.recipient, 'amt') }));
     ui.sending = true; // set before any await: a second click finds the panel busy
     ui.selectionError = undefined;
     ui.amountErrors = {};
     render();
     try {
       const f = await funds();
-      const chosen = byStatus(state, 'attested').filter((r) => ui.selected.has(r.recipient));
       if (!f) {
         ui.selectionError = ui.counters.error ?? copy.countersError;
         return;
       }
-      const items = chosen.map((r) => ({ recipient: r.recipient, amount: amountOf(r.recipient) }));
       const check = checkSelection(items, f);
       if (!check.ok) {
         for (const [who, p] of Object.entries(check.problems)) ui.amountErrors[who] = amountText(p);
@@ -445,16 +576,11 @@ function start(root: HTMLElement, config: PanelConfig): void {
         if (check.overall === 'xlm') ui.selectionError = fill(copy.selectionXlm, { count: Number(f.xlm / f.openingXlm) });
         return;
       }
-      const openings: OpeningItem[] = chosen.map((r) => ({
-        recipient: r.recipient,
-        token: r.token,
-        claimId: r.claimId!,
-        attestation: r.attestation!,
-        amount: toStroops(amountOf(r.recipient)),
-      }));
+      const openings = chosen.map((r, i) => openingItem(r, items[i]!.amount));
       await sendBatches(openings);
     } finally {
       ui.sending = false;
+      void checkEarlier();
       render();
       void refresh();
     }
@@ -470,14 +596,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const block = blocks[i]!;
       const label = { index: i + 1, count: batches.length, size: batch.length };
       try {
-        const hash = await sendOpenings(contractId(), keys(), batch);
-        let s = state!;
-        for (const it of batch) {
-          s = recordPayment(s, it.recipient, { kind: 'opening', hash, amount: fromStroops(it.amount), tranche: 1, at: now() });
-          ui.selected.delete(it.recipient);
-          delete ui.amountDrafts[it.recipient];
-        }
-        set(s);
+        const hash = await write({ kind: 'opening', items: batch });
         block.title = fill(copy.batchSent, label);
         block.hash = hash;
         block.checking = true;
@@ -485,7 +604,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
         checks.push(checkEffects(block, hash, batch));
       } catch (e) {
         const x = explainError(e);
-        block.title = fill(copy.batchFailed, { ...label, name: x.name, text: x.text });
+        block.title = e instanceof TxUnknownError ? copy.checkingEarlier :
+          fill(copy.batchFailed, { ...label, name: x.name, text: x.text });
         if (x.hash) block.hash = x.hash;
         render();
         break;
@@ -495,8 +615,10 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   async function checkEffects(block: ResultBlock, hash: string, batch: readonly OpeningItem[]): Promise<void> {
+    const org = state!;
     try {
       const result = await verifyOpenings(hash, batch);
+      if (!current(org)) return;
       block.rows = batch.map((it) => {
         const c = result.get(it.recipient)!;
         const code = findRegistration(state!, it.recipient)?.addressCode ?? '';
@@ -510,46 +632,50 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   async function payTranche(recipient: string): Promise<void> {
-    if (!state || ui.rowBusy[recipient]) return;
+    if (!state || unresolved() || ui.rowBusy[recipient] || !storage.current()) return;
     const reg = findRegistration(state, recipient);
     if (!reg || reg.status !== 'paid' || !reg.claimId) return;
+    const text = displayedAmount(recipient, 'tranche');
+    const org = state;
     ui.rowBusy[recipient] = true;
     delete ui.rowMessages[recipient];
     render();
     try {
       const f = await funds();
-      const text = ui.trancheDrafts[recipient] ?? state.defaultAmount;
       const problem = checkTrancheAmount(text, f?.usdc ?? 0n);
       if (problem) {
         ui.rowMessages[recipient] = { text: amountText(problem, f?.usdc), kind: 'alert' };
         return;
       }
       const amount = toStroops(text);
-      const { hash, tranche } = await payNextTranche(contractId(), keys(), reg.claimId, amount);
-      set(recordPayment(state!, recipient, { kind: 'tranche', hash, amount: fromStroops(amount), tranche, at: now() }));
+      const target = { recipient, claimId: reg.claimId, tranche: reg.payments.at(-1)!.tranche };
+      const hash = await write({ kind: 'tranche', target, amount });
+      const tranche = target.tranche + 1;
       ui.rowMessages[recipient] = { text: fill(copy.trancheSent, { tranche, amount: displayUsdc(amount) }), kind: 'status', hash };
       render();
       const credited = await verifyCredit(hash, recipient, amount).catch(() => false);
+      if (!current(org)) return;
       if (!credited) ui.rowMessages[recipient] = { text: fill(copy.effectsMissing, { problems: 'account_credited' }), kind: 'alert', hash };
     } catch (e) {
       const x = explainError(e);
       ui.rowMessages[recipient] = { text: errorLine(x), kind: 'alert', hash: x.hash };
     } finally {
       ui.rowBusy[recipient] = false;
+      void checkEarlier();
       render();
       void refresh();
     }
   }
 
   async function confirmUnbind(recipient: string): Promise<void> {
-    if (!state || ui.rowBusy[recipient]) return;
+    if (!state || unresolved() || ui.rowBusy[recipient] || !storage.current()) return;
     const reg = findRegistration(state, recipient);
-    if (!reg?.claimId) return;
+    if (!reg?.claimId || reg.status !== 'paid') return;
     ui.rowBusy[recipient] = true;
     render();
     try {
-      const hash = await unbindClaim(contractId(), keys(), reg.claimId);
-      set(recordUnbind(state!, recipient));
+      const target = { recipient, claimId: reg.claimId, tranche: reg.payments.at(-1)!.tranche };
+      const hash = await write({ kind: 'unbind', target });
       ui.unbindPending.delete(recipient);
       ui.officerNotice = { text: copy.unbound, kind: 'status' };
       ui.rowMessages[recipient] = { text: copy.unbound, kind: 'status', hash };
@@ -558,6 +684,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.rowMessages[recipient] = { text: errorLine(x), kind: 'alert', hash: x.hash };
     } finally {
       ui.rowBusy[recipient] = false;
+      void checkEarlier();
       render();
     }
   }
@@ -570,17 +697,36 @@ function start(root: HTMLElement, config: PanelConfig): void {
     return candidates.find((r) => r.recipient === ui.compareTarget) ?? candidates[0];
   }
 
+  function checkComparisonAccount(): void {
+    const org = state;
+    const reg = compareRegistration();
+    if (!org || !reg || reg.status !== 'attested' || reg.comparison || ui.accountStatus[reg.recipient]) return;
+    const recipient = reg.recipient;
+    ui.accountStatus[recipient] = 'checking';
+    void accountExists(recipient).then((exists) => exists ? 'open' as const : 'missing' as const,
+      () => 'error' as const).then((status) => {
+      if (!current(org) || !state || findRegistration(state, recipient) !== reg) return;
+      ui.accountStatus[recipient] = status;
+      render();
+    });
+  }
+
   async function compareToday(): Promise<void> {
     const reg = compareRegistration();
-    if (!reg || reg.status !== 'attested' || reg.comparison || ui.compareBusy) return;
+    if (!state || !reg || reg.status !== 'attested' || reg.comparison || ui.compareBusy || ui.sending ||
+        unresolved() || ui.accountStatus[reg.recipient] !== 'missing') return;
+    const org = state;
     ui.compareTarget = reg.recipient;
     ui.compareBusy = 'today';
     ui.compareError = undefined;
     render();
     try {
-      const r = await todaysPath(keys(), reg.recipient, '1');
-      set(recordComparison(state!, reg.recipient, { classicHash: r.hash, resultCode: r.resultCode, ledgerFailed: r.ledgerFailed }));
+      const r = await enqueue(org, () => todaysPath(keys(), reg.recipient, '1'));
+      if (current(org)) set(recordComparison(state!, reg.recipient, {
+        classicHash: r.hash, resultCode: r.resultCode, ledgerFailed: r.ledgerFailed, verified: r.verified,
+      }));
     } catch (e) {
+      if (e instanceof Error && e.message === copy.alreadyOpen) ui.accountStatus[reg.recipient] = 'open';
       ui.compareError = errorLine(explainError(e));
     } finally {
       ui.compareBusy = null;
@@ -590,14 +736,15 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   async function compareFarfield(): Promise<void> {
     const reg = compareRegistration();
-    if (!reg || reg.status !== 'attested' || !reg.comparison || ui.compareBusy || ui.sending) return;
+    if (!state || unresolved() || !reg || reg.status !== 'attested' || !confirmedMissing(reg.comparison) || ui.compareBusy || ui.sending) return;
+    const org = state;
+    const text = displayedAmount(reg.recipient, 'amt');
     ui.compareTarget = reg.recipient;
     ui.compareBusy = 'farfield';
     ui.compareError = undefined;
     render();
     try {
       const f = await funds();
-      const text = amountOf(reg.recipient);
       const check = f ? checkSelection([{ recipient: reg.recipient, amount: text }], f) : null;
       if (!check?.ok) {
         const p = check?.problems[reg.recipient];
@@ -605,13 +752,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
         return;
       }
       const amount = toStroops(text);
-      const hash = await sendOpenings(contractId(), keys(), [{ recipient: reg.recipient, token: reg.token, claimId: reg.claimId!, attestation: reg.attestation!, amount }]);
-      set(recordPayment(state!, reg.recipient, { kind: 'opening', hash, amount: fromStroops(amount), tranche: 1, at: now() }));
-      ui.selected.delete(reg.recipient);
+      const hash = await write({ kind: 'opening', items: [openingItem(reg, text)] });
       ui.compareResult = { recipient: reg.recipient };
       render();
       try {
         const c = (await verifyOpenings(hash, [{ recipient: reg.recipient, amount }])).get(reg.recipient)!;
+        if (!current(org)) return;
         ui.compareResult = { recipient: reg.recipient, effects: openingEffects(c, amount) };
       } catch (e) {
         ui.compareResult = { recipient: reg.recipient, effects: { warning: errorLine(explainError(e)) } };
@@ -620,6 +766,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.compareError = errorLine(explainError(e));
     } finally {
       ui.compareBusy = null;
+      void checkEarlier();
       render();
       void refresh();
     }
@@ -645,6 +792,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     },
     showView(view) {
+      if (view !== ui.view) stopCamera();
       ui.view = view;
       history.replaceState(null, '', `#${view}`);
       render();
@@ -661,9 +809,33 @@ function start(root: HTMLElement, config: PanelConfig): void {
       updateHash(recipient);
     },
     attest,
-    refresh: () => void refresh(),
+    remove(recipient) {
+      if (!state || writeBusy(ui, state)) return;
+      const next = removeApproval(state, recipient);
+      if (next !== state && set(next)) {
+        clearSelection(recipient);
+        ui.officerNotice = undefined;
+      }
+      render();
+    },
+    refresh() {
+      ui.accountStatus = {};
+      void refresh();
+    },
     defaultAmount(value) {
-      if (state && parseAmount(value).ok) set({ ...state, defaultAmount: value.trim() });
+      ui.defaultDraft = value;
+    },
+    applyDefault() {
+      if (!state || writeBusy(ui, state)) return;
+      const value = (ui.defaultDraft ?? state.defaultAmount).trim();
+      const parsed = parseAmount(value);
+      ui.defaultError = parsed.ok ? undefined : amountText(parsed.problem);
+      if (parsed.ok && set({ ...state, defaultAmount: value })) {
+        ui.defaultDraft = undefined;
+        ui.amountErrors = {};
+        ui.selectionError = undefined;
+      }
+      render();
     },
     amountDraft(recipient, value) {
       ui.amountDrafts[recipient] = value;
@@ -706,6 +878,15 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   document.title = copy.pageTitle;
   window.addEventListener('pagehide', stopCamera);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopCamera();
+  });
+  window.addEventListener('storage', (event) => {
+    if ((event.key === STORAGE_KEY || event.key === null) && !storage.current()) {
+      stopCamera();
+      render();
+    }
+  });
   render();
   if (setupComplete(state)) organisationReady();
   else if (state && !state.setup.error) {

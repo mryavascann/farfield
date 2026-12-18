@@ -3,7 +3,8 @@
  * Pure: works on error objects already thrown by the core clients.
  */
 import { contractErrorName, SimulationFailed } from '../core/disburser';
-import { TxFailedError } from '../core/submit';
+import { TxFailedError, TxUnknownError } from '../core/submit';
+import { copy } from './strings';
 
 export interface Explained {
   /** Contract error name (`WrongTranche`), host condition (`SignatureAlreadyUsed`) or a generic kind. */
@@ -48,6 +49,7 @@ function firstLine(s: string): string {
 }
 
 export function explainError(e: unknown): Explained {
+  if (e instanceof TxUnknownError) return { name: 'Unknown', text: copy.checkingEarlier, hash: e.hash };
   if (e instanceof SimulationFailed) {
     const name = e.contractError ?? contractErrorName(e.detail);
     if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };

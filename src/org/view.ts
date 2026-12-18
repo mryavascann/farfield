@@ -12,6 +12,7 @@ import { explorerContractUrl, type PanelConfig } from './config';
 import type { Counters, LedgerReference } from './chain';
 import {
   byStatus,
+  confirmedMissing,
   displayUsdc,
   guideSteps,
   ledgerTime,
@@ -44,6 +45,10 @@ export interface Ui {
   setupRunning: boolean;
   stepStatus: Partial<Record<SetupStepId, StepStatus>>;
   resetPending: boolean;
+  recovery?: Notice & { hash: string };
+  defaultDraft?: string;
+  defaultError?: string;
+  accountStatus: Record<string, 'checking' | 'open' | 'missing' | 'error'>;
   officerNotice?: Notice;
   inboxError: boolean;
   camera: { state: 'off' | 'starting' | 'on'; video?: HTMLVideoElement; error?: string };
@@ -54,6 +59,7 @@ export interface Ui {
   amountErrors: Record<string, string>;
   selected: Set<string>;
   sending: boolean;
+  submitting: boolean;
   selectionError?: string;
   results: ResultBlock[];
   claims: Record<string, Claim | null>;
@@ -75,6 +81,7 @@ export function initialUi(): Ui {
     setupRunning: false,
     stepStatus: {},
     resetPending: false,
+    accountStatus: {},
     inboxError: false,
     camera: { state: 'off' },
     refDrafts: {},
@@ -84,6 +91,7 @@ export function initialUi(): Ui {
     amountErrors: {},
     selected: new Set(),
     sending: false,
+    submitting: false,
     results: [],
     claims: {},
     trancheDrafts: {},
@@ -106,8 +114,10 @@ export interface Handlers {
   stopCamera(): void;
   refDraft(recipient: string, value: string): void;
   attest(recipient: string): void;
+  remove(recipient: string): void;
   refresh(): void;
   defaultAmount(value: string): void;
+  applyDefault(): void;
   amountDraft(recipient: string, value: string): void;
   toggle(recipient: string, on: boolean): void;
   toggleAll(on: boolean): void;
@@ -127,6 +137,11 @@ export interface ViewModel {
   state: OrgState | null;
   ui: Ui;
   storageOk: boolean;
+  storageError?: string;
+}
+
+export function writeBusy(ui: Ui, state: OrgState | null): boolean {
+  return ui.setupRunning || ui.sending || !!ui.compareBusy || Object.values(ui.rowBusy).some(Boolean) || !!state?.pending;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -258,7 +273,21 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
   header.append(title, para(copy.keysNote, undefined, 'keys-note'));
 
   const main = el('div', undefined, 'panel-body');
-  if (!vm.storageOk) main.append(para(copy.storageError, 'alert', 'notice error'));
+  if (!vm.storageOk) {
+    main.append(para(vm.storageError ?? copy.storageError, 'alert', 'notice error'));
+    root.replaceChildren(header, main);
+    return;
+  }
+  const pending = vm.ui.submitting ? undefined : vm.state?.pending;
+  const result = pending ? {
+    text: fill(copy.pendingCodes, { codes: pending.items.map((it) => vm.state?.registrations.find((r) => r.recipient === it.recipient)?.addressCode).join(', ') }),
+    kind: 'status' as const, hash: pending.hash,
+  } : vm.ui.recovery;
+  if (result) {
+    const p = notice(result)!;
+    p.append(' ', txLink(vm.config, result.hash));
+    main.append(p);
+  }
   main.append(drawSetup(vm, h), drawGuide(vm, h));
   if (vm.state && setupComplete(vm.state)) {
     main.append(drawViews(vm, h));
@@ -350,14 +379,15 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
     section.append(para(copy.setupDone, 'status'), p);
   }
   if (state && !ui.setupRunning) {
+    const disabled = writeBusy(ui, state);
     if (ui.resetPending) {
       const box = el('div', undefined, 'confirm');
       box.setAttribute('role', 'group');
       box.setAttribute('aria-label', copy.reset);
-      box.append(para(copy.resetWarning), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm' }), btn(copy.cancel, h.cancelReset, { id: 'reset-cancel' }));
+      box.append(para(copy.resetWarning), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm', disabled }), btn(copy.cancel, h.cancelReset, { id: 'reset-cancel' }));
       section.append(box);
     } else {
-      section.append(btn(copy.reset, h.requestReset, { id: 'reset' }));
+      section.append(btn(copy.reset, h.requestReset, { id: 'reset', disabled }));
     }
   }
   return section;
@@ -514,7 +544,11 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   if (!attested.length) section.append(para(copy.noAttested, undefined, 'empty'));
   else {
     const ul = el('ul', undefined, 'plain');
-    for (const r of attested) ul.append(el('li', fill(copy.attestedLine, { code: r.addressCode, ref: r.ref ?? '' })));
+    for (const r of attested) {
+      const li = el('li', fill(copy.attestedLine, { code: r.addressCode, ref: r.ref ?? '' }));
+      li.append(' ', btn(copy.removeApproval, () => h.remove(r.recipient), { id: idFor('remove', r.recipient), disabled: writeBusy(ui, s) }));
+      ul.append(li);
+    }
     section.append(ul);
   }
   return section;
@@ -592,7 +626,7 @@ function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
     d.append(el('dt', label), el('dd', value));
     dl.append(d);
   };
-  add(copy.accountsOpened, data ? String(data.stats.accountsOpened) : '…');
+  add(copy.openingsIncludingRebinds, data ? String(data.stats.accountsOpened) : '…');
   add(copy.totalPaid, data ? displayUsdc(data.stats.totalPaid) : '…');
   add(copy.contractXlm, data ? displayUsdc(data.xlm) : '…');
   add(copy.contractUsdc, data ? displayUsdc(data.usdc) : '…');
@@ -619,8 +653,10 @@ function drawManager(vm: ViewModel, h: Handlers): HTMLElement {
 
   const cap = ui.counters.data?.config.firstTrancheCap;
   const defaults = el('div', undefined, 'defaults');
-  const def = textInput(s.defaultAmount, h.defaultAmount, { decimal: true });
+  const def = textInput(ui.defaultDraft ?? s.defaultAmount, h.defaultAmount, { decimal: true, invalid: !!ui.defaultError });
   defaults.append(field('default-amount', copy.defaultAmount, def, cap !== undefined ? fill(copy.capNote, { cap: displayUsdc(cap) }) : undefined));
+  defaults.append(btn(copy.applyDefault, h.applyDefault, { id: 'apply-default', disabled: writeBusy(ui, s) }));
+  if (ui.defaultError) defaults.append(para(ui.defaultError, 'alert', 'field-error'));
   section.append(defaults);
 
   section.append(drawReady(vm, h), drawCompare(vm, h), drawPaid(vm, h));
@@ -633,6 +669,7 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
   const section = el('section', undefined, 'ready');
   section.setAttribute('aria-labelledby', 'ready-title');
   const ready = byStatus(s, 'attested');
+  const blocked = ui.sending || !!ui.compareBusy || (!!s.pending && !ui.submitting);
   const heading = el('h3', `${copy.readyTitle} (${ready.length})`);
   heading.id = 'ready-title';
   section.append(heading);
@@ -676,7 +713,7 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
         invalid: !!ui.amountErrors[r.recipient],
       });
       amount.id = idFor('amt', r.recipient);
-      amount.disabled = ui.sending;
+      amount.disabled = blocked;
       amount.setAttribute('aria-label', fill(copy.amountFor, { code: r.addressCode }));
       const c5 = el('td');
       c5.append(amount);
@@ -694,7 +731,7 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
     scroll.append(table);
     section.append(scroll);
     if (ui.selectionError) section.append(para(ui.selectionError, 'alert', 'notice error'));
-    section.append(btn(copy.sendSelected, h.sendSelected, { primary: true, id: 'send-selected', disabled: ui.sending || ui.selected.size === 0 }));
+    section.append(btn(copy.sendSelected, h.sendSelected, { primary: true, id: 'send-selected', disabled: blocked || ui.selected.size === 0 }));
     if (ui.sending) section.append(para(copy.sending, 'status', 'loading'));
   }
 
@@ -760,14 +797,23 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   const left = el('article', undefined, 'compare-card compare-today');
   left.append(el('h4', copy.todayTitle));
   const c = target.comparison;
+  const confirmed = confirmedMissing(c);
+  const blocked = !!ui.compareBusy || ui.sending || (!!s.pending && !ui.submitting);
+  const account = ui.accountStatus[target.recipient];
   if (c) {
-    const p = para(fill(copy.todayFailed, { code: c.resultCode }), undefined, c.ledgerFailed ? 'outcome failed' : 'outcome');
+    const message = confirmed ? fill(copy.todayFailed, { code: c.resultCode }) :
+      c.resultCode === 'success' ? copy.classicSuccess :
+      c.verified ? fill(copy.classicOther, { code: c.resultCode }) : copy.classicUnknown;
+    const p = para(message, undefined, confirmed ? 'outcome failed' : 'outcome');
     left.append(p);
     const lp = el('p');
     lp.append(txLink(config, c.classicHash, `${copy.txLink} ${shortHash(c.classicHash)}`));
     left.append(lp);
+  } else if (target.status === 'attested' && account !== 'missing') {
+    section.append(para(account === 'open' ? copy.alreadyOpen : account === 'error' ? copy.accountUnknown : copy.checkingAccount, 'status', 'hint'));
+    return section;
   } else {
-    left.append(btn(copy.todaySend, h.compareToday, { id: 'compare-today', disabled: ui.compareBusy !== null || target.status !== 'attested' }));
+    left.append(btn(copy.todaySend, h.compareToday, { id: 'compare-today', disabled: blocked || target.status !== 'attested' }));
   }
   if (ui.compareBusy === 'today') left.append(para(copy.working, 'status', 'loading'));
   left.append(para(copy.todayNote, undefined, 'hint'));
@@ -784,7 +830,7 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
     }
   } else {
     right.append(
-      btn(copy.farfieldSend, h.compareFarfield, { primary: true, id: 'compare-farfield', disabled: !c || ui.compareBusy !== null || ui.sending }),
+      btn(copy.farfieldSend, h.compareFarfield, { primary: true, id: 'compare-farfield', disabled: !confirmed || blocked }),
     );
     if (!c) right.append(para(copy.farfieldFirst, undefined, 'hint'));
   }
@@ -812,7 +858,8 @@ function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
     withCode(line, fill(copy.paidRow, { code: r.addressCode, ref: r.ref ?? '', address: shortAddress(r.recipient) }), r.addressCode);
     line.title = r.recipient;
     li.append(line);
-    const claim = ui.claims[r.recipient];
+    const live = ui.claims[r.recipient];
+    const claim = live?.bound && live.recipient === r.recipient ? live : undefined;
     li.append(
       para(
         claim ? fill(copy.paidTotals, { tranches: trancheCount(claim.tranchesPaid), total: displayUsdc(claim.totalPaid) })
@@ -827,7 +874,7 @@ function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
       lp.append(last.kind === 'opening' ? copy.lastOpening : fill(copy.lastTranche, { tranche: last.tranche }), txLink(config, last.hash));
       li.append(lp);
     }
-    const busy = !!ui.rowBusy[r.recipient];
+    const busy = !!ui.rowBusy[r.recipient] || (!!s.pending && !ui.submitting);
     const form = el('form', undefined, 'tranche');
     const id = idFor('tranche', r.recipient);
     const input = textInput(ui.trancheDrafts[r.recipient] ?? s.defaultAmount, (v) => h.trancheDraft(r.recipient, v), { decimal: true });

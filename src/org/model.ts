@@ -3,8 +3,10 @@
  * The state is what the panel keeps in localStorage under `farfield-org/v1`.
  */
 import { StrKey } from '@stellar/stellar-sdk/base';
+import { sha256 } from '@noble/hashes/sha2.js';
+import type { TransactionWindow } from '../core/submit';
 import { addressCode } from '../core/address-code';
-import { fromStroops, toStroops } from '../core/network';
+import { TESTNET, USDC, fromStroops, toStroops } from '../core/network';
 import { SETUP_STEPS, type SetupStepId } from '../core/org-setup';
 import { decodeRegistrationToken, TokenError, type DecodedRegistrationToken } from '../core/token';
 
@@ -30,6 +32,16 @@ export interface Comparison {
   classicHash: string;
   resultCode: string;
   ledgerFailed: boolean;
+  verified?: boolean;
+}
+
+export function confirmedMissing(c?: Comparison): boolean {
+  return c?.verified === true && c.ledgerFailed && c.resultCode === 'op_no_destination';
+}
+
+export interface PendingWrite extends TransactionWindow {
+  kind: 'opening' | 'tranche' | 'unbind';
+  items: { recipient: string; claimId: string; tranche: number; amount: string }[];
 }
 
 export interface Registration {
@@ -74,6 +86,8 @@ export interface OrgState {
   setup: SetupProgress;
   registrations: Registration[];
   defaultAmount: string;
+  pending?: PendingWrite;
+  retiredTokens?: string[];
 }
 
 export function newOrgState(keys: StoredKeys, programSalt: string, now: string): OrgState {
@@ -117,7 +131,7 @@ const SOURCES: readonly RegistrationSource[] = ['kiosk', 'paste', 'scan', 'tab']
 function readPayment(v: unknown): PaymentRecord | null {
   if (!isObject(v)) return null;
   if ((v.kind !== 'opening' && v.kind !== 'tranche') || !isString(v.hash) || !isString(v.amount) || !isString(v.at)) return null;
-  if (!Number.isInteger(v.tranche)) return null;
+  if (!Number.isSafeInteger(v.tranche) || Number(v.tranche) < 1 || !parseAmount(v.amount).ok || !/^[a-f0-9]{64}$/.test(v.hash)) return null;
   return { kind: v.kind, hash: v.hash, amount: v.amount, tranche: v.tranche as number, at: v.at };
 }
 
@@ -126,6 +140,15 @@ function readRegistration(v: unknown): Registration | null {
   if (!isString(v.token) || !isString(v.recipient) || !StrKey.isValidEd25519PublicKey(v.recipient)) return null;
   if (!isString(v.addressCode) || !Number.isInteger(v.validUntilLedger) || !isString(v.receivedAt)) return null;
   if (!STATUSES.includes(v.status as RegistrationStatus) || !SOURCES.includes(v.source as RegistrationSource)) return null;
+  const checked = checkToken(v.token, { networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac });
+  if ('problem' in checked || checked.decoded.recipient !== v.recipient || checked.decoded.validUntilLedger !== v.validUntilLedger ||
+      v.addressCode !== addressCode(v.recipient) || !Array.isArray(v.payments)) return null;
+  const payments: PaymentRecord[] = [];
+  for (const raw of v.payments) {
+    const payment = readPayment(raw);
+    if (!payment) return null;
+    payments.push(payment);
+  }
   const r: Registration = {
     token: v.token,
     recipient: v.recipient,
@@ -134,17 +157,39 @@ function readRegistration(v: unknown): Registration | null {
     receivedAt: v.receivedAt,
     source: v.source as RegistrationSource,
     status: v.status as RegistrationStatus,
-    payments: Array.isArray(v.payments) ? v.payments.map(readPayment).filter((p): p is PaymentRecord => p !== null) : [],
+    payments,
   };
   if (isString(v.ref)) r.ref = v.ref;
   if (isString(v.claimId) && /^[0-9a-f]{64}$/.test(v.claimId)) r.claimId = v.claimId;
   if (isString(v.attestation) && /^[0-9a-f]{128}$/.test(v.attestation)) r.attestation = v.attestation;
   if (isString(v.attestedAt)) r.attestedAt = v.attestedAt;
-  if (isObject(v.comparison) && isString(v.comparison.classicHash) && isString(v.comparison.resultCode)) {
-    r.comparison = { classicHash: v.comparison.classicHash, resultCode: v.comparison.resultCode, ledgerFailed: v.comparison.ledgerFailed === true };
+  if (v.comparison !== undefined) {
+    const c = v.comparison;
+    if (!isObject(c) || !isString(c.classicHash) || !isString(c.resultCode) || typeof c.ledgerFailed !== 'boolean') return null;
+    r.comparison = { classicHash: c.classicHash, resultCode: c.resultCode, ledgerFailed: c.ledgerFailed, verified: c.verified === true };
   }
-  if ((r.status === 'attested' || r.status === 'paid') && (!r.claimId || !r.attestation || !r.ref)) return null;
+  if (r.status !== 'received' && (!r.claimId || !r.attestation || !r.ref)) return null;
+  if ((r.status === 'paid' || r.status === 'unbound') !== (payments.length > 0)) return null;
   return r;
+}
+
+function validPending(v: unknown, rows: Registration[]): v is PendingWrite {
+  if (!isObject(v) || !isString(v.hash) || !/^[a-f0-9]{64}$/.test(v.hash) ||
+      !Number.isSafeInteger(v.beforeLedger) || Number(v.beforeLedger) <= 0 ||
+      !Number.isSafeInteger(v.maxTime) || Number(v.maxTime) <= 0 ||
+      (v.kind !== 'opening' && v.kind !== 'tranche' && v.kind !== 'unbind') ||
+      !Array.isArray(v.items) || !v.items.length) return false;
+  const claims = new Set<string>();
+  for (const item of v.items) {
+    if (!isObject(item) || !isString(item.claimId) || claims.has(item.claimId) ||
+        !Number.isSafeInteger(item.tranche) || Number(item.tranche) < 1 ||
+        !isString(item.amount) || (v.kind !== 'unbind' && !parseAmount(item.amount).ok)) return false;
+    const row = rows.find((r) => r.recipient === item.recipient && r.claimId === item.claimId);
+    if (row?.status !== (v.kind === 'opening' ? 'attested' : 'paid')) return false;
+    if (v.kind !== 'opening' && Number(item.tranche) !== row.payments.at(-1)!.tranche + (v.kind === 'tranche' ? 1 : 0)) return false;
+    claims.add(item.claimId);
+  }
+  return true;
 }
 
 /** Saved state, or null when there is none or it cannot be trusted. */
@@ -169,9 +214,22 @@ export function parseOrgState(text: string | null): OrgState | null {
   if (isObject(s.error) && SETUP_STEPS.includes(s.error.step as SetupStepId) && isString(s.error.message)) {
     setup.error = { step: s.error.step as SetupStepId, message: s.error.message };
   }
-  const registrations = Array.isArray(v.registrations)
-    ? v.registrations.map(readRegistration).filter((r): r is Registration => r !== null)
-    : [];
+  if (!v.programSalt || done.length !== s.done.length || Object.keys(txs).length !== Object.keys(s.txs).length ||
+      (s.error !== undefined && !setup.error) || (s.contractId !== undefined && !setup.contractId) ||
+      (done.includes('deploy') && !setup.contractId) || !Array.isArray(v.registrations) ||
+      !isString(v.defaultAmount) || !parseAmount(v.defaultAmount).ok) return null;
+  const registrations: Registration[] = [];
+  const seen = new Set<string>();
+  for (const raw of v.registrations) {
+    const row = readRegistration(raw);
+    if (!row || seen.has(row.recipient)) return null;
+    registrations.push(row);
+    seen.add(row.recipient);
+  }
+  if (v.pending !== undefined && (!setup.contractId || !SETUP_STEPS.every((step) => done.includes(step)) ||
+      !validPending(v.pending, registrations))) return null;
+  if (v.retiredTokens !== undefined && (!Array.isArray(v.retiredTokens) ||
+      !v.retiredTokens.every((t) => isString(t) && /^[a-f0-9]{64}$/.test(t)))) return null;
   return {
     version: 1,
     network: 'testnet',
@@ -180,7 +238,9 @@ export function parseOrgState(text: string | null): OrgState | null {
     programSalt: v.programSalt,
     setup,
     registrations,
-    defaultAmount: isString(v.defaultAmount) && parseAmount(v.defaultAmount).ok ? v.defaultAmount : DEFAULT_AMOUNT,
+    defaultAmount: v.defaultAmount,
+    ...(v.pending ? { pending: v.pending } : {}),
+    ...(v.retiredTokens ? { retiredTokens: v.retiredTokens } : {}),
   };
 }
 
@@ -190,6 +250,7 @@ export type TokenProblem =
   | { kind: 'invalid'; code: string }
   | { kind: 'wrong-contract' }
   | { kind: 'expired'; validUntilLedger: number }
+  | { kind: 'retired' | 'locked' }
   | { kind: 'duplicate'; registration: Registration };
 
 export interface TokenCheck {
@@ -221,22 +282,35 @@ export interface AddResult {
   changed: boolean;
 }
 
-/**
- * Add a token. The same recipient arriving again replaces its token only while nothing
- * was done with it yet; afterwards it is reported as a duplicate.
- */
+const tokenId = (token: string) => toHex(sha256(new TextEncoder().encode(token.toUpperCase())));
+
+/** Keep a digest so polling the kiosk cannot undo a removal or a renewal. */
+export function removeApproval(state: OrgState, recipient: string): OrgState {
+  const r = findRegistration(state, recipient);
+  if (!r || r.status !== 'attested' || r.payments.length || state.pending) return state;
+  return { ...state, registrations: state.registrations.filter((x) => x !== r),
+    retiredTokens: [...(state.retiredTokens ?? []), tokenId(r.token)] };
+}
+
 export function addRegistration(state: OrgState, text: string, source: RegistrationSource, now: string, c: TokenCheck): AddResult {
   const checked = checkToken(text, c);
   if ('problem' in checked) return { state, problem: checked.problem, changed: false };
   const { decoded } = checked;
-  const token = text.trim();
+  const token = text.trim().toUpperCase();
+  if (state.retiredTokens?.includes(tokenId(token))) return { state, problem: { kind: 'retired' }, changed: false };
   const existing = state.registrations.find((r) => r.recipient === decoded.recipient);
   if (existing) {
-    if (existing.token === token || existing.status !== 'received') {
+    if (existing.token.toUpperCase() === token) {
       return { state, registration: existing, problem: { kind: 'duplicate', registration: existing }, changed: false };
     }
-    const replaced: Registration = { ...existing, token, validUntilLedger: decoded.validUntilLedger, receivedAt: now, source };
-    return { state: withRegistration(state, replaced), registration: replaced, changed: true };
+    if (existing.payments.length || state.pending || !['received', 'attested'].includes(existing.status)) {
+      return { state, problem: { kind: 'locked' }, changed: false };
+    }
+    const replaced: Registration = { recipient: existing.recipient, addressCode: existing.addressCode,
+      token, validUntilLedger: decoded.validUntilLedger, receivedAt: now, source, status: 'received', payments: [] };
+    const next = withRegistration(state, replaced);
+    next.retiredTokens = [...(state.retiredTokens ?? []), tokenId(existing.token)];
+    return { state: next, registration: replaced, changed: true };
   }
   const registration: Registration = {
     token,
@@ -296,6 +370,19 @@ export function recordUnbind(state: OrgState, recipient: string): OrgState {
   const r = findRegistration(state, recipient);
   if (!r || r.status !== 'paid') return state;
   return withRegistration(state, { ...r, status: 'unbound' });
+}
+
+/** Apply every item in a successful atomic transaction in the same storage write. */
+export function settleWrite(state: OrgState, success: boolean, at: string): OrgState {
+  const { pending, ...rest } = state;
+  if (!pending) return state;
+  let next: OrgState = rest;
+  if (success) for (const item of pending.items) {
+    next = pending.kind === 'unbind' ? recordUnbind(next, item.recipient) : recordPayment(next, item.recipient, {
+      kind: pending.kind, hash: pending.hash, amount: item.amount, tranche: item.tranche, at,
+    });
+  }
+  return next;
 }
 
 export function recordComparison(state: OrgState, recipient: string, c: Comparison): OrgState {
@@ -406,7 +493,7 @@ export function fromHex(h: string): Uint8Array {
   return out;
 }
 
-/** Merge the kiosk inbox: new recipients are added, nothing already known is changed. */
+/** Merge the kiosk inbox, ignoring tokens retired by a renewal or removal. */
 export function mergeInbox(
   state: OrgState,
   records: ReadonlyArray<{ token: string }>,

@@ -12,7 +12,6 @@ import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
 import { explainError } from '../src/org/errors';
 import {
-  DEFAULT_AMOUNT,
   addRegistration,
   attestRegistration,
   checkRef,
@@ -149,7 +148,7 @@ describe('organisation state', () => {
     expect(addRegistration(s, other.text, 'paste', NOW, CHECK).problem).toEqual({ kind: 'wrong-contract' });
   });
 
-  it('replaces the token of a new registration but not of an attested one', async () => {
+  it('replaces a registration and ignores its old token on kiosk replay', async () => {
     const key = Keypair.random();
     const a = await token(key);
     const entry = await signTrustAuthorization({ recipient: key, nonce: 8n, usdcSac: USDC.sac, validUntilLedger: 2_000_000, networkPassphrase: TESTNET.networkPassphrase });
@@ -191,10 +190,10 @@ describe('organisation state', () => {
     expect(parseOrgState('{')).toBeNull();
     expect(parseOrgState(JSON.stringify({ ...s, keys: { ...s.keys, admin: 'nope' } }))).toBeNull();
     const broken = { ...s, registrations: [{ ...s.registrations[0], claimId: undefined }] };
-    expect(parseOrgState(JSON.stringify(broken))!.registrations).toEqual([]);
+    expect(parseOrgState(JSON.stringify(broken))).toBeNull();
     expect(setupComplete(s)).toBe(false);
     expect(setupComplete({ ...s, setup: { ...s.setup, done: [...SETUP_STEPS] } })).toBe(true);
-    expect(parseOrgState(JSON.stringify({ ...s, defaultAmount: 'abc' }))!.defaultAmount).toBe(DEFAULT_AMOUNT);
+    expect(parseOrgState(JSON.stringify({ ...s, defaultAmount: 'abc' }))).toBeNull();
   });
 
   it('merges the kiosk inbox without touching known registrations', async () => {

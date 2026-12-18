@@ -401,6 +401,7 @@ export class Disburser {
     const sender = signers.sender ?? signers.admin;
     const admin = signers.admin.publicKey();
     const loaded = await this.server.getAccount(sender.publicKey());
+    if (loaded.accountId() !== sender.publicKey()) throw new Error('Unexpected source account for admin authorization');
     const seq = loaded.sequenceNumber();
     // TransactionBuilder bumps the sequence on build(), so each build starts from a fresh copy.
     const build = (auth: xdr.SorobanAuthorizationEntry[], data?: xdr.SorobanTransactionData, fee = '100'): Transaction => {
@@ -415,15 +416,31 @@ export class Disburser {
     if (rpc.Api.isSimulationError(recorded)) throw new SimulationFailed('record', recorded.error);
     const supplied = new Set(extraAuth.map(authEntryAddress));
     const expiration = recorded.latestLedger + this.adminAuthLedgers;
-    const own: xdr.SorobanAuthorizationEntry[] = [];
+    // require_auth() covers the entire root call. The contract authorizes its own
+    // transfers and the recipients authorize trust separately, never under admin.
+    const expected = new xdr.SorobanAuthorizedInvocation({
+      function: xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+        new xdr.InvokeContractArgs({ contractAddress: Address.fromString(this.contractId).toScAddress(), functionName: fn, args }),
+      ),
+      subInvocations: [],
+    }).toXdr('base64');
+    const sourceAdmin = sender.publicKey() === admin;
+    let own: xdr.SorobanAuthorizationEntry | undefined;
     for (const e of (recorded as rpc.Api.SimulateTransactionSuccessResponse).result?.auth ?? []) {
       const who = authEntryAddress(e);
-      if (who === null) own.push(e); // the sender is the admin: source-account credentials
-      else if (who === admin) own.push(await authorizeEntry(e, signers.admin, expiration, this.networkPassphrase));
-      else if (!supplied.has(who)) throw new Error(`${fn} needs an authorization from ${who} that was not supplied`);
+      if (who !== null && who !== admin && supplied.has(who)) continue;
+      const credentials = e.credentials.type;
+      const matches = sourceAdmin ? credentials === 'sorobanCredentialsSourceAccount'
+        : who === admin && (credentials === 'sorobanCredentialsAddressV2' || credentials === 'sorobanCredentialsAddress');
+      if (own || !matches || e.rootInvocation.toXdr('base64') !== expected) {
+        throw new Error(`Unexpected admin authorization for ${fn}`);
+      }
+      own = e;
     }
 
-    const auth = [...own, ...extraAuth];
+    if (!own) throw new Error(`Missing admin authorization for ${fn}`);
+    const signed = sourceAdmin ? own : await authorizeEntry(own, signers.admin, expiration, this.networkPassphrase);
+    const auth = [signed, ...extraAuth];
     const enforced = await this.server.simulateTransaction(build(auth), undefined, 'enforce');
     if (rpc.Api.isSimulationError(enforced)) throw new SimulationFailed('enforce', enforced.error);
     if (rpc.Api.isSimulationRestore(enforced)) throw new SimulationFailed('enforce', 'ledger entries must be restored first');

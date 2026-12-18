@@ -2,14 +2,16 @@
  * The panel's calls to Stellar TESTNET, built on the core clients. Browser-safe.
  * Secret keys come from the panel state and are only used to sign here.
  */
-import { Keypair } from '@stellar/stellar-sdk';
+import { Keypair, xdr } from '@stellar/stellar-sdk';
 import { attestationPayload, networkId, signAttestation } from '../core/attestation';
 import { claimId as deriveClaimId } from '../core/claim';
-import type { Claim, Config, Opening, Stats } from '../core/disburser';
+import { trancheToScVal, type Claim, type Config, type Opening, type PreparedCall, type Stats } from '../core/disburser';
 import { checkPayoutEffects, type PayoutCheck } from '../core/effects';
 import { ACCOUNT_OPENING_STROOPS, TESTNET, fromStroops } from '../core/network';
 import { contractFloat, disburserAt } from '../core/org-setup';
 import {
+  accountExists,
+  rpcServer,
   classicUsdcPayment,
   horizonTransaction,
   operationResultCodes,
@@ -17,7 +19,8 @@ import {
   waitFor,
 } from '../core/testnet';
 import { decodeRegistrationToken } from '../core/token';
-import { fromHex, toHex, type StoredKeys } from './model';
+import { fromHex, toHex, type PendingWrite, type StoredKeys } from './model';
+import { copy } from './strings';
 
 export interface LiveKeys {
   admin: Keypair;
@@ -88,10 +91,40 @@ export interface OpeningItem {
   claimId: string;
   attestation: string;
   amount: bigint;
+  previous?: { recipient: string; tranche: number };
 }
 
-/** One `open_and_pay` for up to the measured batch size. The sender pays; the admin signs only its entry. */
-export async function sendOpenings(contractId: string, keys: LiveKeys, items: readonly OpeningItem[]): Promise<string> {
+export interface BoundItem {
+  claimId: string;
+  recipient: string;
+  tranche: number;
+}
+
+export type WriteRequest =
+  | { kind: 'opening'; items: readonly OpeningItem[] }
+  | { kind: 'tranche'; target: BoundItem; amount: bigint }
+  | { kind: 'unbind'; target: BoundItem };
+
+async function checkBinding(contractId: string, target: BoundItem): Promise<void> {
+  const claim = await readClaim(contractId, target.claimId);
+  if (claim?.bound && claim.recipient !== target.recipient) throw new Error(copy.differentRecipient);
+  if (!claim?.bound || claim.tranchesPaid !== target.tranche) throw new Error(copy.staleClaim);
+}
+
+async function checkOpening(contractId: string, it: OpeningItem): Promise<Claim | null> {
+  const claim = await readClaim(contractId, it.claimId);
+  if (claim?.bound) throw new Error(claim.recipient !== it.recipient ? copy.differentRecipient : copy.staleClaim);
+  if (it.previous && (claim?.recipient !== it.previous.recipient || claim.tranchesPaid !== it.previous.tranche)) {
+    throw new Error(copy.staleClaim);
+  }
+  return claim;
+}
+
+async function prepareOpenings(contractId: string, keys: LiveKeys, items: readonly OpeningItem[]) {
+  const before = await Promise.all(items.map((it) => checkOpening(contractId, it)));
+  const expected = items.map((it, i) => ({
+    claimId: it.claimId, recipient: it.recipient, tranche: (before[i]?.tranchesPaid ?? 0) + 1, amount: fromStroops(it.amount),
+  }));
   const openings: Opening[] = items.map((it) => ({
     claimId: fromHex(it.claimId),
     recipient: it.recipient,
@@ -100,8 +133,14 @@ export async function sendOpenings(contractId: string, keys: LiveKeys, items: re
     amount: it.amount,
   }));
   const auth = items.map((it) => decodeRegistrationToken(it.token, TESTNET.networkPassphrase).entry);
-  const res = await disburserAt(contractId).openAndPay(openings, auth, { admin: keys.admin, sender: keys.sender });
-  return res.hash;
+  const prepared = await disburserAt(contractId).prepareOpenAndPay(openings, auth, keys);
+  const recheck = () => Promise.all(items.map(async (it, i) => {
+    const after = await checkOpening(contractId, it);
+    if (after?.recipient !== before[i]?.recipient || after?.tranchesPaid !== before[i]?.tranchesPaid) {
+      throw new Error(copy.staleClaim);
+    }
+  }));
+  return { prepared, items: expected, recheck };
 }
 
 /** Horizon's effects of one opening transaction, checked for each recipient. */
@@ -116,12 +155,40 @@ export async function readClaim(contractId: string, claimIdHexValue: string): Pr
   return disburserAt(contractId).claim(fromHex(claimIdHexValue));
 }
 
-export async function payNextTranche(contractId: string, keys: LiveKeys, claimIdHexValue: string, amount: bigint): Promise<{ hash: string; tranche: number }> {
+async function prepareBound(contractId: string, keys: LiveKeys, request: Exclude<WriteRequest, { kind: 'opening' }>) {
+  const { target } = request;
+  const recheck = () => checkBinding(contractId, target);
+  await recheck();
+  const claimId = fromHex(target.claimId);
   const d = disburserAt(contractId);
-  const claim = await d.claim(fromHex(claimIdHexValue));
-  const tranche = (claim?.tranchesPaid ?? 0) + 1;
-  const res = await d.payTranche([{ claimId: fromHex(claimIdHexValue), tranche, amount }], { admin: keys.admin, sender: keys.sender });
-  return { hash: res.hash, tranche };
+  if (request.kind === 'unbind') {
+    const prepared = await d.prepareAdminCall('unbind', [xdr.ScVal.scvBytes(claimId)], keys);
+    return { prepared, items: [{ ...target, amount: '0' }], recheck };
+  }
+  const tranche = target.tranche + 1;
+  const args = [xdr.ScVal.scvVec([trancheToScVal({ claimId, tranche, amount: request.amount })])];
+  const prepared = await d.prepareAdminCall('pay_tranche', args, keys);
+  return { prepared, items: [{ ...target, tranche, amount: fromStroops(request.amount) }], recheck };
+}
+
+export async function prepareWrite(contractId: string, keys: LiveKeys, request: WriteRequest) {
+  const { prepared, items, recheck } = request.kind === 'opening'
+    ? await prepareOpenings(contractId, keys, request.items)
+    : await prepareBound(contractId, keys, request);
+  const maxTime = Number(prepared.tx.timeBounds?.maxTime);
+  const beforeLedger = (await rpcServer.getLatestLedger()).sequence;
+  if (!Number.isSafeInteger(maxTime) || maxTime < 1 || !Number.isSafeInteger(beforeLedger) || beforeLedger < 1) {
+    throw new Error(copy.invalidWindow);
+  }
+  // The contract does not take an expected recipient for pay_tranche / unbind.
+  // Check again after both simulations, as close to submission as possible.
+  await recheck();
+  const pending: PendingWrite = { kind: request.kind, items, hash: toHex(prepared.tx.hash()), beforeLedger, maxTime };
+  return { prepared, pending };
+}
+
+export async function submitWrite(contractId: string, prepared: PreparedCall) {
+  return disburserAt(contractId).submit(prepared);
 }
 
 export async function verifyCredit(hash: string, recipient: string, amount: bigint): Promise<boolean> {
@@ -134,28 +201,27 @@ export async function verifyCredit(hash: string, recipient: string, amount: bigi
   return effects.some((x) => x.type === 'account_credited' && x.account === recipient && x.amount === want);
 }
 
-export async function unbindClaim(contractId: string, keys: LiveKeys, claimIdHexValue: string): Promise<string> {
-  const res = await disburserAt(contractId).unbind(fromHex(claimIdHexValue), { admin: keys.admin, sender: keys.sender });
-  return res.hash;
-}
-
 export interface TodaysPath {
   hash: string;
   resultCode: string;
   /** Horizon shows the transaction on the ledger with successful = false. */
   ledgerFailed: boolean;
+  verified: boolean;
 }
 
 /** A plain classic USDC payment from the admin to the unopened address. */
 export async function todaysPath(keys: LiveKeys, recipient: string, amount: string): Promise<TodaysPath> {
+  if (await accountExists(recipient)) throw new Error(copy.alreadyOpen);
   const sent = await classicUsdcPayment(keys.admin, recipient, amount);
-  if (sent.submitStatus === 'success') return { hash: sent.hash, resultCode: 'success', ledgerFailed: false };
+  if (sent.submitStatus === 'success') return { hash: sent.hash, resultCode: 'success', ledgerFailed: false, verified: true };
   const submitted = sent.resultCodes?.operations?.[0] ?? sent.resultCodes?.transaction ?? 'failed';
   try {
-    const htx = await waitFor(() => horizonTransaction(sent.hash), (t) => !!t.hash, 30_000);
+    const htx = await waitFor(() => horizonTransaction(sent.hash), (t) => t.hash === sent.hash, 30_000);
+    if (htx.hash !== sent.hash) throw new Error('Transaction hash mismatch');
+    if (htx.successful) return { hash: sent.hash, resultCode: 'success', ledgerFailed: false, verified: true };
     const codes = operationResultCodes(htx.result_xdr);
-    return { hash: sent.hash, resultCode: codes[0] ?? submitted, ledgerFailed: htx.successful === false };
+    return { hash: sent.hash, resultCode: codes[0] ?? submitted, ledgerFailed: htx.successful === false, verified: codes.length === 1 };
   } catch {
-    return { hash: sent.hash, resultCode: submitted, ledgerFailed: false };
+    return { hash: sent.hash, resultCode: submitted, ledgerFailed: false, verified: false };
   }
 }

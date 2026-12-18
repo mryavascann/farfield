@@ -12,7 +12,7 @@ export const HANDOFF_STORAGE_KEY = 'farfield-handoff/v1';
 export type HandoffMessage =
   | { type: 'registration'; token: string; id: string }
   | { type: 'received'; id: string; addressCode: string }
-  | { type: 'rejected'; id: string };
+  | { type: 'rejected'; id: string; reason?: string };
 
 const TOKEN_SHAPE = /^FF1\.[A-Z2-7]{200,300}$/i;
 
@@ -27,7 +27,10 @@ export function readHandoff(value: unknown): HandoffMessage | null {
   if (v.type === 'received' && typeof v.addressCode === 'string' && /^\d{4}$/.test(v.addressCode)) {
     return { type: 'received', id: v.id, addressCode: v.addressCode };
   }
-  if (v.type === 'rejected') return { type: 'rejected', id: v.id };
+  if (v.type === 'rejected') {
+    if (v.reason === undefined) return { type: 'rejected', id: v.id };
+    if (typeof v.reason === 'string' && v.reason.length <= 512) return { type: 'rejected', id: v.id, reason: v.reason };
+  }
   return null;
 }
 
