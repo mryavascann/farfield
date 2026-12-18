@@ -1,6 +1,7 @@
 import { addressCode } from '../core/address-code';
 import { decodeRegistrationToken, describeToken } from '../core/token';
-import { pageMode, readOnlineConfig } from './config';
+import { createAnchorCashOut } from './anchor-port';
+import { pageMode, readOnlineConfig, type OnlineConfig } from './config';
 import { startOnline } from './online';
 import type { CashOutPort } from './ports';
 import { createAidKey, createRegistration, readConfig, type RecipientConfig } from './registration';
@@ -143,11 +144,24 @@ function start(root: HTMLElement, config: RecipientConfig): void {
   advanceRegistration();
 }
 
+/** Cash out through the configured SEP-24 anchor; only in a secure context with an anchor set. */
+export function anchorPortFor(online: OnlineConfig): CashOutPort | undefined {
+  if (!online.anchorHomeDomain || !online.usdcIssuer) return undefined;
+  return createAnchorCashOut({
+    homeDomain: online.anchorHomeDomain,
+    networkPassphrase: online.networkPassphrase,
+    asset: { code: online.usdcAssetCode, issuer: online.usdcIssuer },
+  });
+}
+
 export function startRecipientPage(root: HTMLElement, embedded: string, cashOutPort?: CashOutPort): void {
   document.title = copy.pageTitle;
   try {
     if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded));
-    else startOnline(root, readOnlineConfig(JSON.parse(embedded)), cashOutPort);
+    else {
+      const online = readOnlineConfig(JSON.parse(embedded));
+      startOnline(root, online, cashOutPort ?? anchorPortFor(online));
+    }
   } catch {
     root.textContent = copy.configError;
   }

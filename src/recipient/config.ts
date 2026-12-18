@@ -51,6 +51,7 @@ export function readOnlineConfig(embedded: unknown) {
     programName: typeof values.programName === 'string' && values.programName.trim() ? values.programName : copy.pageTitle,
     networkPassphrase: typeof values.networkPassphrase === 'string' && values.networkPassphrase ? values.networkPassphrase : TESTNET.networkPassphrase,
     served: values.served === 'kiosk' ? 'kiosk' as const : 'hosted' as const,
+    usdcSac: typeof values.usdcSac === 'string' && StrKey.isValidContract(values.usdcSac) ? values.usdcSac : USDC.sac,
     horizonUrl: baseUrl(values.horizonUrl), usdcAssetCode, usdcIssuer,
     explorerTxUrl: explorer ? `${explorer}/` : undefined,
     anchorHomeDomain: typeof values.anchorHomeDomain === 'string' && values.anchorHomeDomain.trim() ? values.anchorHomeDomain.trim() : undefined,

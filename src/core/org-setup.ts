@@ -13,7 +13,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import type { Keypair } from '@stellar/stellar-sdk';
 import { Disburser } from './disburser';
 import { ACCOUNT_OPENING_STROOPS, TESTNET, USDC, XLM_SAC, fromStroops, toStroops } from './network';
-import { buyUsdc, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, usdcBalance } from './testnet';
+import { accountExists, buyUsdc, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, usdcBalance } from './testnet';
 
 /** First-tranche cap: 250 USDC. */
 export const FIRST_TRANCHE_CAP = toStroops('250');
@@ -138,4 +138,124 @@ export async function topUpOrganization(admin: Keypair, contractId: string, prog
 export async function contractFloat(contractId: string): Promise<{ xlm: bigint; usdc: bigint }> {
   const [xlm, usdc] = await Promise.all([sacBalance(XLM_SAC, contractId), sacBalance(USDC.sac, contractId)]);
   return { xlm, usdc };
+}
+
+// ---------------------------------------------------------------------------
+// Step-by-step setup for pages: each step can be retried on its own, and a step
+// whose effect is already on the ledger is skipped, so "try again" resumes where
+// the last attempt stopped instead of starting over.
+
+export const SETUP_STEPS = ['fund-admin', 'fund-sender', 'buy-usdc', 'deploy', 'fund-xlm', 'fund-usdc', 'register-officer'] as const;
+export type SetupStepId = (typeof SETUP_STEPS)[number];
+
+/** Rough duration of each step on testnet, in seconds, for progress display. */
+export const SETUP_STEP_SECONDS: Readonly<Record<SetupStepId, number>> = {
+  'fund-admin': 5,
+  'fund-sender': 5,
+  'buy-usdc': 6,
+  deploy: 20,
+  'fund-xlm': 8,
+  'fund-usdc': 8,
+  'register-officer': 10,
+};
+
+/** Amounts a demo organisation starts with (decimal strings). */
+export interface DemoFunding {
+  contractXlm: string;
+  contractUsdc: string;
+  /** Classic USDC the admin keeps (the "today's path" comparison pays from it). */
+  adminUsdc: string;
+}
+
+/** Enough for a few dozen openings, a 37.42 USDC payment and the comparison. */
+export const DEMO_FUNDING: DemoFunding = { contractXlm: '600', contractUsdc: '150', adminUsdc: '10' };
+
+export interface SetupContext {
+  keys: OrgKeys;
+  /** Set once the `deploy` step has run. */
+  contractId?: string;
+  /** Loaded only by the `deploy` step. */
+  loadWasm: () => Promise<Uint8Array>;
+  funding?: DemoFunding;
+}
+
+export interface SetupStepResult {
+  /** Transactions this step submitted, by name (empty when the step found its work done). */
+  txs: Record<string, string>;
+  contractId?: string;
+  skipped: boolean;
+}
+
+/** First step not in `done`, or null when the setup is complete. */
+export function nextSetupStep(done: readonly string[]): SetupStepId | null {
+  return SETUP_STEPS.find((s) => !done.includes(s)) ?? null;
+}
+
+/** Seconds the remaining steps should take, roughly. */
+export function remainingSetupSeconds(done: readonly string[]): number {
+  return SETUP_STEPS.filter((s) => !done.includes(s)).reduce((sum, s) => sum + SETUP_STEP_SECONDS[s], 0);
+}
+
+async function fundOnce(publicKey: string): Promise<SetupStepResult> {
+  if (await accountExists(publicKey)) return { txs: {}, skipped: true };
+  await fundWithFriendbot(publicKey);
+  return { txs: {}, skipped: false };
+}
+
+function needContract(ctx: SetupContext): string {
+  if (!ctx.contractId) throw new Error('the contract is not deployed yet');
+  return ctx.contractId;
+}
+
+async function topUp(admin: Keypair, sac: string, contractId: string, target: bigint, name: string): Promise<SetupStepResult> {
+  const have = await sacBalance(sac, contractId);
+  if (have >= target) return { txs: {}, skipped: true };
+  const tx = await sacTransfer(admin, sac, contractId, target - have);
+  return { txs: { [name]: tx.hash }, skipped: false };
+}
+
+export async function runSetupStep(step: SetupStepId, ctx: SetupContext): Promise<SetupStepResult> {
+  const { admin, sender, officer } = ctx.keys;
+  const funding = ctx.funding ?? DEMO_FUNDING;
+  switch (step) {
+    case 'fund-admin':
+      return fundOnce(admin.publicKey());
+    case 'fund-sender':
+      return fundOnce(sender.publicKey());
+    case 'buy-usdc': {
+      const want = toStroops(funding.contractUsdc) + toStroops(funding.adminUsdc);
+      const have = toStroops((await usdcBalance(admin.publicKey())) ?? '0');
+      if (have >= want) return { txs: {}, skipped: true };
+      const bought = await buyUsdc(admin, fromStroops(want - have));
+      return { txs: { buyUsdc: bought.hash }, skipped: false };
+    }
+    case 'deploy': {
+      if (ctx.contractId) return { txs: {}, contractId: ctx.contractId, skipped: true };
+      const dep = await Disburser.deploy({
+        server: rpcServer,
+        networkPassphrase: TESTNET.networkPassphrase,
+        deployer: admin,
+        wasm: await ctx.loadWasm(),
+        admin: admin.publicKey(),
+        xlm: XLM_SAC,
+        usdc: USDC.sac,
+        openingXlm: ACCOUNT_OPENING_STROOPS,
+        firstTrancheCap: FIRST_TRANCHE_CAP,
+      });
+      const txs: Record<string, string> = { deploy: dep.deployTx.hash };
+      if (dep.uploadTx) txs.uploadWasm = dep.uploadTx.hash;
+      return { txs, contractId: dep.client.contractId, skipped: false };
+    }
+    case 'fund-xlm':
+      return topUp(admin, XLM_SAC, needContract(ctx), toStroops(funding.contractXlm), 'fundXlm');
+    case 'fund-usdc':
+      return topUp(admin, USDC.sac, needContract(ctx), toStroops(funding.contractUsdc), 'fundUsdc');
+    case 'register-officer': {
+      const client = disburserAt(needContract(ctx));
+      const current = await client.officer(officer.rawPublicKey());
+      if (current?.active) return { txs: {}, skipped: true };
+      const reg = await client.setOfficer(officer.rawPublicKey(), OFFICER_DAILY_CAP, true, { admin, sender });
+      return { txs: { setOfficer: reg.hash }, skipped: false };
+    }
+  }
 }

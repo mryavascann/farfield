@@ -4,9 +4,9 @@ import { request, type Server } from 'node:http';
 import { join } from 'node:path';
 import { Keypair, StrKey } from '@stellar/stellar-sdk/base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createKioskServer, type KioskOptions } from '../server/kiosk-server';
+import { contentSecurityPolicy, createKioskServer, type KioskOptions } from '../server/kiosk-server';
 import { addressCode } from '../src/core/address-code';
-import { TESTNET, USDC } from '../src/core/network';
+import { TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
 
@@ -158,6 +158,63 @@ describe('kiosk server', () => {
     expect(response.headers.get('content-security-policy')).toBe(CSP);
     expect(await (await fetch(`${base}/healthz`)).json()).toEqual({ ok: true });
     expect((await fetch(`${base}/../inbox.json`)).status).toBe(404);
+  });
+
+  describe('organisation panel and online face', () => {
+    const ORG = '<!doctype html><title>Panel</title><script type="application/json" id="farfield-config">null</script>';
+    const WASM = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+    const SOURCES = testnetConnectSources();
+    const LOOPBACK_CSP = CSP.replace("connect-src 'self'", `connect-src 'self' ${SOURCES.join(' ')}`);
+    const panel = (overrides: Partial<KioskOptions> = {}) => start({
+      orgHtml: ORG, orgConfig: { served: 'kiosk', note: '</script>' }, wasm: WASM, connectSources: SOURCES,
+      online: { horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer, explorerTxUrl: TESTNET.explorerTxBase, anchorHomeDomain: 'testanchor.stellar.org' },
+      ...overrides,
+    });
+
+    it('opens the CSP to the test network for loopback only', () => {
+      expect(contentSecurityPolicy(false, SOURCES)).toBe(CSP);
+      expect(contentSecurityPolicy(true, [])).toBe(CSP);
+      expect(contentSecurityPolicy(true, SOURCES)).toBe(LOOPBACK_CSP);
+      expect(LOOPBACK_CSP).toContain("connect-src 'self' https://horizon-testnet.stellar.org https://soroban-testnet.stellar.org https://friendbot.stellar.org https://testanchor.stellar.org https://anchor-reference-server-testanchor.stellar.org;");
+    });
+
+    it('serves the panel and the contract bytes to loopback with the wider CSP', async () => {
+      const base = await panel();
+      const org = await fetch(`${base}/org`);
+      expect(org.status).toBe(200);
+      expect(org.headers.get('content-security-policy')).toBe(LOOPBACK_CSP);
+      expect(org.headers.get('cache-control')).toBe('no-store');
+      const html = await org.text();
+      expect(html).toContain('{"served":"kiosk","note":"\\u003c/script>"}');
+      const wasm = await fetch(`${base}/disburser.wasm`);
+      expect(wasm.status).toBe(200);
+      expect(wasm.headers.get('content-type')).toBe('application/wasm');
+      expect(new Uint8Array(await wasm.arrayBuffer())).toEqual(WASM);
+      const page = await fetch(`${base}/`);
+      expect(page.headers.get('content-security-policy')).toBe(LOOPBACK_CSP);
+      const config = JSON.parse((await page.text()).match(/id="farfield-config">(.*?)<\/script>/)![1]!);
+      expect(config).toMatchObject({
+        served: 'kiosk', horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer,
+        explorerTxUrl: TESTNET.explorerTxBase, anchorHomeDomain: 'testanchor.stellar.org', usdcSac: USDC.sac,
+      });
+    });
+
+    it('refuses the panel to the local network and keeps the recipient page on self only', async () => {
+      const base = await panel({ getRemoteAddress: () => '192.168.1.40' });
+      for (const path of ['/org', '/disburser.wasm']) {
+        const res = await fetch(`${base}${path}`);
+        expect(res.status).toBe(403);
+        expect(res.headers.get('content-security-policy')).toBe(CSP);
+      }
+      const page = await fetch(`${base}/`);
+      expect(page.status).toBe(200);
+      expect(page.headers.get('content-security-policy')).toBe(CSP);
+    });
+
+    it('answers 404 for the panel when the kiosk has none', async () => {
+      const base = await start();
+      expect((await fetch(`${base}/org`)).status).toBe(404);
+    });
   });
 
   it('reuses the ledger reference when offline and stops if none exists', async () => {

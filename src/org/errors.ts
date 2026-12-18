@@ -1,0 +1,71 @@
+/**
+ * Turn what the network or the contract said into a name and one plain sentence.
+ * Pure: works on error objects already thrown by the core clients.
+ */
+import { contractErrorName, SimulationFailed } from '../core/disburser';
+import { TxFailedError } from '../core/submit';
+
+export interface Explained {
+  /** Contract error name (`WrongTranche`), host condition (`SignatureAlreadyUsed`) or a generic kind. */
+  name: string;
+  text: string;
+  /** Transaction hash when the failure is on the ledger. */
+  hash?: string;
+}
+
+export const CONTRACT_ERROR_TEXT: Readonly<Record<string, string>> = {
+  ClaimAlreadyBound: 'This beneficiary number is already bound to an account. Unbind it first if that was a mistake.',
+  ClaimNotFound: 'The contract has no claim with this beneficiary number.',
+  ClaimUnbound: 'This claim was unbound. Attest a new registration for it before paying.',
+  WrongTranche: 'This tranche number does not follow the last one paid. Refresh and try again.',
+  UnknownOfficer: 'The officer key is not registered on the contract.',
+  OfficerInactive: 'The officer is deactivated on the contract.',
+  OfficerDailyCapExceeded: "The officer has reached today's limit of account openings.",
+  FirstTrancheCapExceeded: 'The amount is above the first-payment limit set in the contract.',
+  InvalidAmount: 'The amount must be greater than zero.',
+  EmptyBatch: 'Nothing was selected.',
+  InvalidToken: 'The contract does not hold that asset.',
+};
+
+/** Host conditions, matched on the host's own message text. */
+const HOST_CONDITIONS: ReadonlyArray<{ needle: string; name: string; text: string }> = [
+  { needle: 'nonce already exists', name: 'SignatureAlreadyUsed', text: "The recipient's signature was already used in an earlier transaction. Ask for a new registration." },
+  { needle: 'signature has expired', name: 'SignatureExpired', text: "The recipient's signature has expired. Ask for a new registration." },
+  { needle: 'failed ed25519 verification', name: 'BadSignature', text: 'A signature does not match: the recipient or officer signature was changed or made for another address.' },
+  { needle: 'unauthorized function call', name: 'Unauthorized', text: 'A required signature is missing or belongs to someone else.' },
+  { needle: 'resource limit', name: 'ResourceLimitExceeded', text: 'The transaction is larger than the network allows. Send fewer at once.' },
+  { needle: 'balance is not sufficient', name: 'InsufficientBalance', text: 'The contract does not hold enough funds for this payment.' },
+  { needle: 'insufficient balance', name: 'InsufficientBalance', text: 'The contract does not hold enough funds for this payment.' },
+];
+
+function hostCondition(detail: string): { name: string; text: string } | undefined {
+  const d = detail.toLowerCase();
+  return HOST_CONDITIONS.find((c) => d.includes(c.needle));
+}
+
+function firstLine(s: string): string {
+  return s.split('\n').find((l) => l.trim())?.trim().slice(0, 200) ?? s.slice(0, 200);
+}
+
+export function explainError(e: unknown): Explained {
+  if (e instanceof SimulationFailed) {
+    const name = e.contractError ?? contractErrorName(e.detail);
+    if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };
+    const host = hostCondition(e.detail);
+    if (host) return host;
+    return { name: 'SimulationFailed', text: `The network refused the call before sending it: ${firstLine(e.detail)}` };
+  }
+  if (e instanceof TxFailedError) {
+    const host = e.detail ? hostCondition(e.detail) : undefined;
+    return { name: host?.name ?? 'TransactionFailed', text: host?.text ?? `The transaction did not succeed (${e.message}).`, hash: e.hash };
+  }
+  const message = e instanceof Error ? e.message : String(e);
+  const name = contractErrorName(message);
+  if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };
+  const host = hostCondition(message);
+  if (host) return host;
+  if (e instanceof TypeError || /failed to fetch|networkerror|load failed|timed? ?out/i.test(message)) {
+    return { name: 'NetworkError', text: 'Could not reach the Stellar test network. Check the connection and try again.' };
+  }
+  return { name: 'Error', text: firstLine(message) };
+}

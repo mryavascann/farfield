@@ -7,7 +7,10 @@ import { createHorizon, PaymentSubmissionError } from './horizon';
 import { buildMovePayment, validateMove, type MoveError, type PaymentMemo } from './move';
 import { drawOnline, type AccountView, type MoveFields, type OnlineAction, type Screen } from './online-view';
 import type { CashOutPort } from './ports';
-import { createAidKey } from './registration';
+import { openHandoff, type HandoffEndpoint } from '../core/handoff';
+import { fetchLedgerReference, usableToken } from './online-registration';
+import type { RegistrationPanel } from './online-view';
+import { createAidKey, createRegistration } from './registration';
 import { nextRestore } from './restore';
 import { scanCamera, scanImage } from './scan-media';
 import type { RecipientRecord } from './state';
@@ -35,9 +38,59 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   let updateScan: ((text: string) => void) | undefined;
   let secretTimer: number | undefined;
   let cashTimer: number | undefined;
+  let registration: RegistrationPanel | undefined;
+  let handoff: HandoffEndpoint | undefined;
+  let handoffId: string | undefined;
+  let handoffTimer: number | undefined;
 
   function render(focus = false): void {
-    updateScan = drawOnline(root, { screen, account, record, code, config, cashEnabled, persistent: storage.persistent }, dispatch, focus);
+    updateScan = drawOnline(root, { screen, account, record, code, config, cashEnabled, persistent: storage.persistent, registration }, dispatch, focus);
+  }
+
+  async function prepareRegistration(): Promise<void> {
+    if (!record || !config.horizonUrl) return;
+    const current = record;
+    const saved = usableToken(current.token, current.recipient, config.networkPassphrase, config.usdcSac);
+    if (saved) {
+      if (registration?.step !== 'ready' || registration.token !== saved.token) registration = { step: 'ready', ...saved, handoff: 'idle' };
+      return;
+    }
+    if (registration?.step === 'preparing') return;
+    registration = { step: 'preparing' };
+    try {
+      const ref = await fetchLedgerReference(config.horizonUrl);
+      const token = await createRegistration(current, {
+        networkPassphrase: config.networkPassphrase, usdcSac: config.usdcSac, programName: config.programName,
+        referenceLedger: ref.ledger, referenceUnixSeconds: ref.unixSeconds,
+      }, Math.floor(Date.now() / 1000));
+      if (record !== current) return;
+      save({ ...current, token });
+      registration = { step: 'ready', token, code: addressCode(current.recipient), handoff: 'idle' };
+    } catch {
+      if (record === current) registration = { step: 'error' };
+    }
+    renderAccount();
+  }
+
+  function sendToPanel(): void {
+    if (registration?.step !== 'ready' || registration.handoff === 'sending') return;
+    handoff ??= openHandoff((m) => {
+      if (m.type === 'registration' || m.id !== handoffId || registration?.step !== 'ready') return;
+      window.clearTimeout(handoffTimer);
+      registration = m.type === 'received' ? { ...registration, handoff: 'received', panelCode: m.addressCode } : { ...registration, handoff: 'rejected' };
+      renderAccount();
+    });
+    handoffId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    registration = { ...registration, handoff: 'sending' };
+    handoff.post({ type: 'registration', token: registration.token, id: handoffId });
+    window.clearTimeout(handoffTimer);
+    handoffTimer = window.setTimeout(() => {
+      if (registration?.step === 'ready' && registration.handoff === 'sending') {
+        registration = { ...registration, handoff: 'silent' };
+        renderAccount();
+      }
+    }, 4_000);
+    renderAccount();
   }
 
   function show(next: Screen, focus = true): void {
@@ -54,6 +107,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (record?.recipient !== next.recipient) {
       accountRequest++;
       account = { step: 'unavailable' };
+      registration = undefined;
     }
     record = next;
     code = addressCode(next.recipient);
@@ -79,6 +133,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (request !== accountRequest) return;
     account = result;
     renderAccount();
+    if (result.step === 'unopened') void prepareRegistration();
   }
 
   function stopScanning(): number {
@@ -307,6 +362,8 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       case 'cash-start': cashAction({ type: 'start', amount: action.value, now: Date.now(), ...config.cashOutLimits }); return;
       case 'cash-send': cashAction({ type: 'send', now: Date.now() }); return;
       case 'cash-cancel': cashAction({ type: 'cancel' }); return;
+      case 'send-panel': sendToPanel(); return;
+      case 'retry-registration': registration = undefined; void prepareRegistration(); renderAccount(); return;
     }
   }
 

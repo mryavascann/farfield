@@ -19,6 +19,20 @@ export const USDC = {
   decimals: 7,
 } as const;
 
+/**
+ * SDF's SEP-24 test anchor. Its interactive form is served by the reference server,
+ * which the browser calls from the anchor's page (not from ours).
+ */
+export const TEST_ANCHOR = {
+  homeDomain: 'testanchor.stellar.org',
+  referenceServer: 'https://anchor-reference-server-testanchor.stellar.org',
+} as const;
+
+/** Origins a page served on this machine may call: Horizon, RPC, friendbot and the test anchor. */
+export function testnetConnectSources(): string[] {
+  return [TESTNET.horizonUrl, TESTNET.rpcUrl, TESTNET.friendbotUrl, `https://${TEST_ANCHOR.homeDomain}`, TEST_ANCHOR.referenceServer];
+}
+
 /** Native XLM Stellar Asset Contract on testnet. */
 export const XLM_SAC = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
 
