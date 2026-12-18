@@ -10,11 +10,14 @@ import { CASH_OUT_TIMEOUT, cashOutCommand, initialCashOut, nextCashOut } from '.
 import { pageMode, readOnlineConfig } from '../src/recipient/config';
 import { createHorizon, paymentError } from '../src/recipient/horizon';
 import { buildMovePayment, validateMove } from '../src/recipient/move';
+import { drawOnline } from '../src/recipient/online-view';
 import { startOnline } from '../src/recipient/online';
 import type { CashOutPort } from '../src/recipient/ports';
 import { findQr, type Pixels } from '../src/recipient/qr-scan';
 import { nextRestore, type RestoreState } from '../src/recipient/restore';
+import { initialState } from '../src/recipient/state';
 import { copy } from '../src/recipient/strings';
+import { drawPage } from '../src/recipient/view';
 
 const phrase = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const source = keypairFromMnemonic(phrase).publicKey();
@@ -219,6 +222,9 @@ class TestElement extends EventTarget {
   private children: (TestElement | string)[] = [];
 
   constructor(readonly tag: string) { super(); }
+  elements(): TestElement[] {
+    return [this, ...this.children.flatMap((child) => typeof child === 'string' ? [] : child.elements())];
+  }
   get childElementCount() { return this.children.filter((child) => typeof child !== 'string').length; }
   get text(): string { return [this.textContent, ...this.children.map((child) => typeof child === 'string' ? child : child.text)].join('\n'); }
   append(...children: (TestElement | string)[]) { this.insertAt(this.children.length, children); }
@@ -240,6 +246,54 @@ class TestElement extends EventTarget {
     this.children.splice(index, 0, ...children);
   }
 }
+
+describe('recipient page layout', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function page() {
+    vi.stubGlobal('document', { createElement: (tag: string) => new TestElement(tag) });
+    const root = new TestElement('main');
+    return { root, element: root as unknown as HTMLElement };
+  }
+
+  it.each(['offline', 'online'])('puts the %s registration token inside What I signed', (mode) => {
+    const { root, element } = page();
+    const token = 'FF1.' + 'A'.repeat(232);
+    const registration = { token, code: '0421' };
+    if (mode === 'offline') {
+      drawPage(element, {
+        config: { networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac, programName: 'Farfield', referenceLedger: 1, referenceUnixSeconds: 1, served: 'kiosk' },
+        state: { ...initialState(null), step: 'registration' },
+        registration: { ...registration, description: { signs: 'trust', amount: null, sender: null } },
+        delivery: 'idle', persistent: true, retryPreparation: false,
+      }, { dispatch() {}, create() {}, retryPreparation() {}, retrySend() {} }, false);
+    } else {
+      drawOnline(element, {
+        screen: { step: 'account' }, account: { step: 'unopened' }, record: null,
+        config: readOnlineConfig(null), persistent: true, cashEnabled: false,
+        registration: { ...registration, step: 'ready', handoff: 'idle' },
+      }, () => {}, false);
+    }
+    const details = root.find((node) => node.tag === 'details')!;
+    expect(details.find((node) => node.tag === 'summary')?.textContent).toBe('What I signed');
+    const tokens = root.elements().filter((node) => node.textContent === token);
+    expect(tokens).toHaveLength(1);
+    expect(details.elements()).toContain(tokens[0]);
+  });
+
+  const restoredRecord = { recipient: source, mnemonic: phrase, backedUp: true };
+  const restoreSteps: RestoreState[] = [
+    { step: 'entry' }, { step: 'replace-warning', record: restoredRecord }, { step: 'replace-confirm', record: restoredRecord },
+  ];
+  it.each(restoreSteps)('puts Cancel after the primary restore action on $step', (restore) => {
+    const { root, element } = page();
+    drawOnline(element, {
+      screen: { step: 'restore', restore }, account: { step: 'unavailable' }, record: null,
+      config: readOnlineConfig(null), persistent: true, cashEnabled: false,
+    }, () => {}, false);
+    expect(root.elements().filter((node) => node.tag === 'button').at(-1)?.textContent).toBe('Cancel');
+  });
+});
 
 async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: CashOutPort) {
   const root = new TestElement('main');

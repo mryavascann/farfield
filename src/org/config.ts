@@ -20,9 +20,11 @@ export interface PanelConfig {
   wasmSha256: string;
   /** Recipient page, for the hosted site's link. */
   recipientUrl?: string;
+  /** Local network addresses of the recipient page, supplied by the kiosk. */
+  recipientUrls: string[];
 }
 
-/** The settings every page of this project embeds (kiosk and static site differ only in `served`). */
+/** Base settings for the kiosk and static site. */
 export function testnetPanelConfig(served: PanelConfig['served'], wasmSha256: string, recipientUrl?: string): PanelConfig {
   const c: PanelConfig = {
     networkPassphrase: TESTNET.networkPassphrase,
@@ -34,6 +36,7 @@ export function testnetPanelConfig(served: PanelConfig['served'], wasmSha256: st
     served,
     wasmUrl: 'disburser.wasm',
     wasmSha256,
+    recipientUrls: [],
   };
   if (recipientUrl) c.recipientUrl = recipientUrl;
   return c;
@@ -63,6 +66,10 @@ export function readPanelConfig(text: string): PanelConfig {
   if (typeof v.wasmSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(v.wasmSha256)) throw new Error('panel settings: wasmSha256 missing');
   const c = testnetPanelConfig(v.served, v.wasmSha256, typeof v.recipientUrl === 'string' && !/^[a-z]+:/i.test(v.recipientUrl) ? v.recipientUrl : undefined);
   c.wasmUrl = v.wasmUrl;
+  if (c.served === 'kiosk' && Array.isArray(v.recipientUrls)) {
+    c.recipientUrls = v.recipientUrls.filter((url): url is string =>
+      typeof url === 'string' && /^http:\/\/(?:\d{1,3}\.){3}\d{1,3}:\d{1,5}\/$/.test(url));
+  }
   return c;
 }
 

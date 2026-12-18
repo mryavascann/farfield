@@ -93,6 +93,20 @@ export function setupComplete(state: OrgState | null): boolean {
   return !!state && SETUP_STEPS.every((s) => state.setup.done.includes(s)) && !!state.setup.contractId;
 }
 
+export function guideSteps(state: OrgState | null) {
+  const registrations = state?.registrations ?? [];
+  const milestones = [
+    ['setup', setupComplete(state)],
+    ['register', registrations.length > 0],
+    ['attest', registrations.some((r) => r.status !== 'received')],
+    ['pay', registrations.some((r) => r.payments.some((p) => p.kind === 'opening'))],
+  ] as const;
+  const current = milestones.findIndex(([, done]) => !done);
+  return milestones.map(([id, done], index) => ({
+    id, status: done ? 'done' as const : index === current ? 'current' as const : 'upcoming' as const,
+  }));
+}
+
 // ---------------------------------------------------------------- persistence
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

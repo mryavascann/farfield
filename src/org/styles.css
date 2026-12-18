@@ -280,6 +280,13 @@ p[role="alert"]:not(:empty)::before {
 .setup-complete > button { margin-left: auto; }
 .setup-complete > .confirm { flex-basis: 100%; order: 6; }
 
+.demo-guide { padding: var(--s3) var(--s4); }
+.demo-guide > .plain > li { margin-bottom: var(--s3); }
+.demo-guide li p, .demo-guide > p { margin-bottom: var(--s1); }
+.demo-guide [aria-current="step"] { font-weight: 600; }
+.guide-complete { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.guide-complete > p { flex: 1 1 34rem; margin: 0; }
+
 .setup-progress {
   height: 8px;
   max-width: 52rem;
@@ -370,6 +377,11 @@ nav button[aria-pressed="true"]:hover { background: var(--c2); box-shadow: none;
 .officer > h2, .manager > h2 { margin-top: var(--s5); }
 
 /* ---------------------------------------------------------------- officer */
+
+.phone-registration h3 { margin-top: 0; }
+.phone-registration figure { margin: var(--s3) 0; }
+.phone-registration img { display: block; max-width: 100%; height: auto; background: #fff; }
+.phone-registration figcaption { overflow-wrap: anywhere; }
 
 .intake {
   display: grid;
@@ -514,8 +526,8 @@ nav button[aria-pressed="true"]:hover { background: var(--c2); box-shadow: none;
 .result + .result { border-top: 1px solid var(--line); }
 .result > p:first-child { font-weight: 700; }
 .result > p:first-child.notice.error { font-weight: 700; }
-.result .plain { list-style: none; padding: 0; margin: 0; }
-.result li {
+.result > .plain { list-style: none; padding: 0; margin: 0; }
+.result > .plain > li {
   position: relative;
   margin: 0;
   padding: var(--s2) 0 var(--s2) 2.375rem;
@@ -523,8 +535,8 @@ nav button[aria-pressed="true"]:hover { background: var(--c2); box-shadow: none;
   font-weight: 600;
   line-height: 1.4;
 }
-.result li .code { font-size: 1.0625rem; border-width: 1.5px; vertical-align: 0.05em; }
-.result li.ok::before, .result li.warn::before {
+.result .code { font-size: 1.0625rem; border-width: 1.5px; vertical-align: 0.05em; }
+.result > .plain > li.ok::before, .result > .plain > li.warn::before {
   position: absolute;
   left: 0;
   top: 0.55rem;
@@ -536,9 +548,9 @@ nav button[aria-pressed="true"]:hover { background: var(--c2); box-shadow: none;
   color: #fff;
   font: 800 1rem/1 var(--font-body);
 }
-.result li.ok::before { content: "\2713"; background: var(--ok); }
-.result li.warn { color: var(--warn); }
-.result li.warn::before { content: "!"; background: var(--warn); }
+.result > .plain > li.ok::before { content: "\2713"; background: var(--ok); }
+.result > .plain > li.warn { color: var(--warn); }
+.result > .plain > li.warn::before { content: "!"; background: var(--warn); }
 
 /* ---------------------------------------------------------------- manager: comparison (the showcase) */
 

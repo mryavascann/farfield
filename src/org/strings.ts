@@ -28,14 +28,16 @@ export const strings = {
     stepSkipped: 'already done',
     stepSeconds: 'about {seconds} s',
     steps: {
-      'fund-admin': 'Fund the programme manager key from the faucet',
-      'fund-sender': 'Fund the fee-paying sender key from the faucet',
-      'buy-usdc': 'Buy test USDC on the testnet exchange',
-      deploy: 'Deploy the disbursement contract',
-      'fund-xlm': 'Move XLM into the contract (it pays for new accounts)',
-      'fund-usdc': 'Move USDC into the contract (the aid)',
-      'register-officer': 'Register the field officer’s key',
+      'fund-admin': 'Fund the manager account',
+      'fund-sender': 'Fund the fee-paying sender account',
+      'buy-usdc': 'Buy test USDC',
+      deploy: 'Deploy the contract',
+      'fund-xlm': 'Fund the contract with XLM',
+      'fund-usdc': 'Fund the contract with USDC',
+      'register-officer': 'Register the field officer',
     } satisfies Record<SetupStepId, string>,
+    uploadWasm: 'Upload the contract code',
+    setupTransaction: 'Setup transaction',
     txLink: 'transaction',
     contract: 'Contract',
     contractLink: 'View contract',
@@ -43,6 +45,21 @@ export const strings = {
     resetWarning: 'This deletes the demo keys and registrations from this browser. The contract stays on testnet.',
     resetConfirm: 'Delete the demo organisation',
     cancel: 'Cancel',
+
+    guide: {
+      setup: { title: 'Start a demo organisation', description: 'Create a demo organisation on Stellar testnet.' },
+      register: { title: 'Register a phone', description: 'Open the recipient page and send a registration to this panel.' },
+      attest: { title: 'Attest as the field officer', description: 'Check the recipient’s code, enter a beneficiary number and attest the registration.' },
+      pay: { title: 'Pay as the programme manager', description: 'Select the attested registration and send its first USDC payment.' },
+    },
+    guideTitle: 'Demo guide',
+    guideStatus: { done: 'Done', current: 'Current', upcoming: 'Upcoming' },
+    guideComplete: 'You opened an account that did not exist, in one transaction. Next: compare with today\'s path, pay the next tranche, or restore the recipient from its backup card.',
+    guideHide: 'Hide guide',
+    guideShow: 'Show guide',
+    goSetup: 'Go to setup',
+    goOfficer: 'Go to field officer',
+    goManager: 'Go to programme manager',
 
     viewsLabel: 'Views',
     officerTab: 'Field officer',
@@ -52,6 +69,13 @@ export const strings = {
 
     // officer
     officerTitle: 'Field officer',
+    phoneTitle: 'Register a phone',
+    phoneIntro: 'Connect the phone to the same Wi-Fi as this computer and scan. The page is served by this computer, not by the internet.',
+    phoneQr: 'QR code for {url}',
+    phoneOther: 'Other addresses',
+    phoneNoAddress: 'No local network address is available. Connect this computer to Wi-Fi to register a phone.',
+    phoneSameDevice: 'No phone? Open the recipient page in a new tab',
+    phoneHosted: 'Open the recipient page in another tab of this browser',
     inboxKiosk: 'Watching this kiosk for registrations from phones on the local network.',
     inboxKioskError: 'Could not read the kiosk inbox. Retrying.',
     inboxHosted: 'Registrations arrive by pasting a token, scanning a QR code, or from a recipient tab in this browser.',
@@ -129,15 +153,20 @@ export const strings = {
     batchProgress: 'Transaction {index} of {count}: {size} account(s)',
     batchSent: 'Transaction {index} of {count}: {size} account(s) opened',
     batchFailed: 'Transaction {index} of {count} failed: {name}. {text}',
-    effects: 'account created · trustline created · {amount} USDC credited — this account did not exist one transaction earlier',
+    effectAccount: 'Account created',
+    effectTrustline: 'USDC trustline created',
+    effectCredit: '{amount} USDC credited',
+    effectSummary: 'This account did not exist one transaction earlier.',
+    viewTransaction: 'View transaction',
     effectsChecking: 'Checking the effects on Horizon…',
     effectsMissing: 'Horizon does not show all three effects yet: {problems}',
     resultsTitle: 'Results',
     paidTitle: 'Paid',
     noPaid: 'Nothing paid yet.',
     paidRow: 'Code {code} · {ref} · {address}',
-    paidTotals: '{tranches} tranche(s) paid · {total} USDC in total',
-    paidTotalsLocal: '{tranches} tranche(s) paid in this browser',
+    trancheCount: { one: '{count} tranche', other: '{count} tranches' },
+    paidTotals: '{tranches} paid · {total} USDC in total',
+    paidTotalsLocal: '{tranches} paid in this browser',
     nextTranche: 'Pay next tranche',
     nextAmount: 'Next tranche amount (USDC) for code {code}',
     noRecipientSignature: 'No signature needed from the recipient.',
@@ -167,6 +196,23 @@ export const strings = {
 } as const;
 
 export const copy = strings.en;
+
+const setupTransactionLabels: Readonly<Record<string, string>> = {
+  buyUsdc: copy.steps['buy-usdc'],
+  deploy: copy.steps.deploy,
+  uploadWasm: copy.uploadWasm,
+  fundXlm: copy.steps['fund-xlm'],
+  fundUsdc: copy.steps['fund-usdc'],
+  setOfficer: copy.steps['register-officer'],
+};
+
+export function setupTransactionLabel(id: string): string {
+  return Object.hasOwn(setupTransactionLabels, id) ? setupTransactionLabels[id]! : copy.setupTransaction;
+}
+
+export function trancheCount(count: number): string {
+  return fill(count === 1 ? copy.trancheCount.one : copy.trancheCount.other, { count });
+}
 
 export function fill(text: string, values: Record<string, string | number>): string {
   return text.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));

@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import { join } from 'node:path';
 import { addressCode } from '../src/core/address-code';
 import { decodeRegistrationToken, TokenError } from '../src/core/token';
+import type { PanelConfig } from '../src/org/config';
 import type { RecipientConfig } from '../src/recipient/registration';
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
@@ -21,6 +23,21 @@ export function contentSecurityPolicy(loopback: boolean, sources: readonly strin
 const BODY_LIMIT = 2048;
 const CONFIG_SCRIPT = /(<script type="application\/json" id="farfield-config">)[\s\S]*?(<\/script>)/;
 
+type NetworkInterfaces = Record<string, readonly Pick<NetworkInterfaceInfo, 'address' | 'family' | 'internal'>[] | undefined>;
+
+export function kioskRecipientUrls(port: number, interfaces: NetworkInterfaces = networkInterfaces()): string[] {
+  const preferred = new Set<string>();
+  const other = new Set<string>();
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries ?? []) {
+      if (entry.family !== 'IPv4' || entry.internal) continue;
+      const addresses = entry.address.startsWith('192.168.') || entry.address.startsWith('10.') ? preferred : other;
+      addresses.add(`http://${entry.address}:${port}/`);
+    }
+  }
+  return [...preferred, ...other];
+}
+
 export interface LedgerReference {
   ledger: number;
   unixSeconds: number;
@@ -37,7 +54,8 @@ export interface KioskOptions {
   online?: Pick<RecipientConfig, 'horizonUrl' | 'usdcIssuer' | 'explorerTxUrl' | 'anchorHomeDomain'>;
   /** Organisation panel, served at /org to loopback only, with `orgConfig` embedded. */
   orgHtml?: string;
-  orgConfig?: unknown;
+  orgConfig?: PanelConfig;
+  getNetworkInterfaces?: () => NetworkInterfaces;
   /** Contract bytes for the panel's setup, served at /disburser.wasm to loopback only. */
   wasm?: Uint8Array;
   /** Test-network origins that pages opened on this machine may call (CSP `connect-src`). */
@@ -166,7 +184,6 @@ function isLoopback(address: string | undefined): boolean {
 export function createKioskServer(options: KioskOptions) {
   const inboxPath = join(options.stateDir, 'inbox.json');
   const remoteAddress = options.getRemoteAddress ?? ((req) => req.socket.remoteAddress);
-  const orgHtml = options.orgHtml === undefined ? undefined : embedConfig(options.orgHtml, options.orgConfig ?? null);
   const startup = (async () => {
     await mkdir(options.stateDir, { recursive: true });
     const reference = await loadReference(options);
@@ -180,9 +197,14 @@ export function createKioskServer(options: KioskOptions) {
     if (req.method === 'GET' && path === '/healthz') return reply(res, 200, { ok: true });
     if (req.method === 'GET' && (path === '/org' || path === '/disburser.wasm')) {
       if (!isLoopback(remoteAddress(req))) return reply(res, 403, { error: 'FORBIDDEN' });
-      if (path === '/org' && orgHtml !== undefined) {
+      if (path === '/org' && options.orgHtml !== undefined) {
+        const config = options.orgConfig;
+        const port = req.socket.localPort;
+        const recipientUrls = config?.served === 'kiosk' && port !== undefined
+          ? kioskRecipientUrls(port, options.getNetworkInterfaces?.()) : [];
+        const html = embedConfig(options.orgHtml, config ? { ...config, recipientUrls } : null);
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(orgHtml);
+        res.end(html);
         return;
       }
       if (path === '/disburser.wasm' && options.wasm) {

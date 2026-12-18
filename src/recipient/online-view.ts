@@ -7,7 +7,7 @@ import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy, fill } from './strings';
 import { createRegistrationQr, QR_MARGIN_MODULES } from './backup';
-import { backupCard, button, element, successMark } from './view';
+import { backupCard, button, element, registrationToken, successMark } from './view';
 
 export type AccountView =
   | { step: 'unavailable' | 'loading' | 'unopened' | 'error' }
@@ -75,10 +75,11 @@ function drawRegistration(section: HTMLElement, registration: RegistrationPanel,
   code.append(text.slice(0, at), element('strong', registration.code), text.slice(at + registration.code.length));
   code.className = 'address-code';
   const details = element('details');
-  const token = paragraph(registration.token);
-  token.className = 'token';
-  token.setAttribute('aria-label', copy.tokenLabel);
-  details.append(element('summary', copy.tokenLabel), token);
+  details.append(
+    element('summary', copy.whatISigned), paragraph(copy.acceptUsdc),
+    paragraph(fill(copy.amount, { value: copy.none })), paragraph(fill(copy.sender, { value: copy.none })),
+    registrationToken(registration.token),
+  );
   const send = actionButton(copy.sendToPanel, dispatch, 'send-panel', true);
   send.disabled = registration.handoff === 'sending';
   const status = paragraph({
@@ -176,13 +177,13 @@ function drawRestore(section: HTMLElement, screen: Extract<Screen, { step: 'rest
     section.append(code, actionButton(copy.openAccount, dispatch, 'back', true));
     return;
   }
-  section.append(actionButton(copy.cancel, dispatch, 'back'));
+  const cancel = actionButton(copy.cancel, dispatch, 'back');
   if (state.step === 'replace-warning') {
-    section.append(paragraph(copy.replaceWarning), actionButton(copy.replaceReview, dispatch, 'replace-review', true));
+    section.append(paragraph(copy.replaceWarning), actionButton(copy.replaceReview, dispatch, 'replace-review', true), cancel);
     return;
   }
   if (state.step === 'replace-confirm') {
-    section.append(paragraph(copy.replaceFinalWarning), actionButton(copy.replaceConfirm, dispatch, 'replace-confirm', true));
+    section.append(paragraph(copy.replaceFinalWarning), actionButton(copy.replaceConfirm, dispatch, 'replace-confirm', true), cancel);
     return;
   }
   if (state.step !== 'entry') return;
@@ -205,6 +206,7 @@ function drawRestore(section: HTMLElement, screen: Extract<Screen, { step: 'rest
   submitButton.before(field(copy.restoreWords, words));
   section.append(form);
   if (state.invalid) section.append(paragraph(copy.invalidBackup, 'alert'));
+  section.append(cancel);
   return (text) => { notice.textContent = text; };
 }
 

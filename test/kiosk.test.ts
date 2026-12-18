@@ -4,17 +4,50 @@ import { request, type Server } from 'node:http';
 import { join } from 'node:path';
 import { Keypair, StrKey } from '@stellar/stellar-sdk/base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { contentSecurityPolicy, createKioskServer, type KioskOptions } from '../server/kiosk-server';
+import { contentSecurityPolicy, createKioskServer, kioskRecipientUrls, type KioskOptions } from '../server/kiosk-server';
 import { addressCode } from '../src/core/address-code';
 import { TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
+import { readPanelConfig, testnetPanelConfig } from '../src/org/config';
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 const HTML = '<!doctype html><title>Recipient</title><script type="application/json" id="farfield-config">null</script>';
 const REFERENCE = { ledger: 1_000_000, unixSeconds: 1_700_000_000 };
 const EXPIRY = 2_555_200;
 const offline = async () => { throw new Error('Offline'); };
+const interfaces = {
+  ethernet: [
+    { address: '172.16.0.3', family: 'IPv4', internal: false },
+    { address: 'fe80::2', family: 'IPv6', internal: false },
+  ],
+  loopback: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+  wifi: [
+    { address: '10.1.2.3', family: 'IPv4', internal: false },
+    { address: '192.168.2.4', family: 'IPv4', internal: false },
+  ],
+  duplicate: [{ address: '192.168.2.4', family: 'IPv4', internal: false }],
+} as const;
+
+describe('recipient page addresses', () => {
+  it('uses external IPv4 addresses, preferring 10.* and 192.168.* in discovery order', () => {
+    expect(kioskRecipientUrls(8080, interfaces)).toEqual([
+      'http://10.1.2.3:8080/', 'http://192.168.2.4:8080/', 'http://172.16.0.3:8080/',
+    ]);
+    expect(kioskRecipientUrls(8080, { loopback: interfaces.loopback, unused: undefined })).toEqual([]);
+  });
+
+  it('keeps URLs out of hosted config and reads older config without the list', () => {
+    const hosted = testnetPanelConfig('hosted', 'a'.repeat(64), 'recipient.html');
+    expect(hosted.recipientUrls).toEqual([]);
+    expect(readPanelConfig(JSON.stringify({ ...hosted, recipientUrls: ['http://10.1.2.3:8080/'] })))
+      .toMatchObject({ recipientUrls: [], recipientUrl: 'recipient.html' });
+    const kiosk = testnetPanelConfig('kiosk', 'a'.repeat(64));
+    expect(readPanelConfig(JSON.stringify({ ...kiosk, recipientUrls: undefined })).recipientUrls).toEqual([]);
+    const url = 'http://10.1.2.3:8080/';
+    expect(readPanelConfig(JSON.stringify({ ...kiosk, recipientUrls: [url, '/', 42] })).recipientUrls).toEqual([url]);
+  });
+});
 
 async function tokenFor(recipient: Keypair, nonce = 1n, usdcSac: string = USDC.sac) {
   const entry = await signTrustAuthorization({
@@ -165,8 +198,9 @@ describe('kiosk server', () => {
     const WASM = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
     const SOURCES = testnetConnectSources();
     const LOOPBACK_CSP = CSP.replace("connect-src 'self'", `connect-src 'self' ${SOURCES.join(' ')}`);
+    const orgConfig = { ...testnetPanelConfig('kiosk', 'a'.repeat(64)), note: '</script>' };
     const panel = (overrides: Partial<KioskOptions> = {}) => start({
-      orgHtml: ORG, orgConfig: { served: 'kiosk', note: '</script>' }, wasm: WASM, connectSources: SOURCES,
+      orgHtml: ORG, orgConfig, getNetworkInterfaces: () => interfaces, wasm: WASM, connectSources: SOURCES,
       online: { horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer, explorerTxUrl: TESTNET.explorerTxBase, anchorHomeDomain: 'testanchor.stellar.org' },
       ...overrides,
     });
@@ -185,7 +219,12 @@ describe('kiosk server', () => {
       expect(org.headers.get('content-security-policy')).toBe(LOOPBACK_CSP);
       expect(org.headers.get('cache-control')).toBe('no-store');
       const html = await org.text();
-      expect(html).toContain('{"served":"kiosk","note":"\\u003c/script>"}');
+      expect(html).toContain('"note":"\\u003c/script>"');
+      const port = new URL(base).port;
+      const orgSettings = readPanelConfig(html.match(/id="farfield-config">(.*?)<\/script>/)![1]!);
+      expect(orgSettings.recipientUrls).toEqual([
+        `http://10.1.2.3:${port}/`, `http://192.168.2.4:${port}/`, `http://172.16.0.3:${port}/`,
+      ]);
       const wasm = await fetch(`${base}/disburser.wasm`);
       expect(wasm.status).toBe(200);
       expect(wasm.headers.get('content-type')).toBe('application/wasm');
@@ -197,6 +236,12 @@ describe('kiosk server', () => {
         served: 'kiosk', horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer,
         explorerTxUrl: TESTNET.explorerTxBase, anchorHomeDomain: 'testanchor.stellar.org', usdcSac: USDC.sac,
       });
+    });
+
+    it('embeds an empty address list for hosted settings', async () => {
+      const base = await panel({ orgConfig: { ...orgConfig, served: 'hosted', recipientUrls: ['http://10.1.2.3:8080/'] } });
+      const html = await (await fetch(`${base}/org`)).text();
+      expect(JSON.parse(html.match(/id="farfield-config">(.*?)<\/script>/)![1]!).recipientUrls).toEqual([]);
     });
 
     it('refuses the panel to the local network and keeps the recipient page on self only', async () => {

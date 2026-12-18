@@ -139,15 +139,20 @@ function renderRegistration(section: HTMLElement, registration: RegistrationView
 
   const details = element('details');
   const { signs, amount, sender } = registration.description;
-  const token = element('p', registration.token);
-  token.className = 'token';
-  token.setAttribute('aria-label', copy.tokenLabel);
   details.append(
     element('summary', copy.whatISigned), element('p', signs === 'trust' ? copy.acceptUsdc : signs),
     element('p', fill(copy.amount, { value: String(amount ?? copy.none) })),
     element('p', fill(copy.sender, { value: String(sender ?? copy.none) })),
+    registrationToken(registration.token),
   );
-  section.append(qrImage, code, details, token);
+  section.append(qrImage, code, details);
+}
+
+export function registrationToken(text: string): HTMLParagraphElement {
+  const token = element('p', text);
+  token.className = 'token';
+  token.setAttribute('aria-label', copy.tokenLabel);
+  return token;
 }
 
 const deliveryCopy: Record<Exclude<Delivery, 'idle'>, string> = {

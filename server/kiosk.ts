@@ -1,12 +1,11 @@
 import { PRODUCT_NAME } from '../src/core/brand';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
-import { networkInterfaces } from 'node:os';
 import qrcode from 'qrcode-generator';
 import { TEST_ANCHOR, TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { wasmSha256Hex } from '../src/core/org-setup';
 import { testnetPanelConfig } from '../src/org/config';
-import { createKioskServer } from './kiosk-server';
+import { createKioskServer, kioskRecipientUrls } from './kiosk-server';
 
 async function fetchLatestLedger() {
   const response = await fetch(TESTNET.rpcUrl, {
@@ -55,16 +54,12 @@ async function main(): Promise<void> {
   console.log(`Kiosk listening on 0.0.0.0:${bound.port}`);
   console.log(`Organisation panel: http://localhost:${bound.port}/org`);
   console.log(`Recipient page, online face (this machine only): http://localhost:${bound.port}/`);
-  for (const entries of Object.values(networkInterfaces())) {
-    for (const entry of entries ?? []) {
-      if (entry.family !== 'IPv4' || entry.internal) continue;
-      const url = `http://${entry.address}:${bound.port}/`;
-      const qr = qrcode(0, 'M');
-      qr.addData(url, 'Byte');
-      qr.make();
-      console.log(url);
-      console.log(qr.createASCII(1, 4));
-    }
+  for (const url of kioskRecipientUrls(bound.port)) {
+    const qr = qrcode(0, 'M');
+    qr.addData(url, 'Byte');
+    qr.make();
+    console.log(url);
+    console.log(qr.createASCII(1, 4));
   }
   console.log('Connect the phone to the same Wi-Fi, then scan.');
 }

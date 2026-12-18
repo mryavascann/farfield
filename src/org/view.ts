@@ -2,6 +2,7 @@
  * Organisation panel DOM. Draws the whole page from the state and the in-memory UI model;
  * every input has a stable id so focus and typing survive a redraw.
  */
+import qrcode from 'qrcode-generator';
 import { PRODUCT_NAME } from '../core/brand';
 import type { Claim } from '../core/disburser';
 import { MAX_OPENINGS_PER_TX } from '../core/limits';
@@ -12,6 +13,7 @@ import type { Counters, LedgerReference } from './chain';
 import {
   byStatus,
   displayUsdc,
+  guideSteps,
   ledgerTime,
   openingCapacity,
   setupComplete,
@@ -20,16 +22,13 @@ import {
   type OrgState,
   type Registration,
 } from './model';
-import { copy, fill } from './strings';
+import { copy, fill, setupTransactionLabel, trancheCount } from './strings';
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 export type Notice = { text: string; kind: 'status' | 'alert' };
 
-export interface ResultRow {
-  code: string;
-  text: string;
-  ok: boolean;
-}
+export type OpeningEffects = { amount: string } | { warning: string };
+type ResultRow = { code: string } & OpeningEffects;
 
 export interface ResultBlock {
   title: string;
@@ -41,6 +40,7 @@ export interface ResultBlock {
 
 export interface Ui {
   view: 'officer' | 'manager';
+  guideHidden: boolean;
   setupRunning: boolean;
   stepStatus: Partial<Record<SetupStepId, StepStatus>>;
   resetPending: boolean;
@@ -63,7 +63,7 @@ export interface Ui {
   unbindPending: Set<string>;
   compareTarget?: string;
   compareBusy: 'today' | 'farfield' | null;
-  compareResult?: { recipient: string; hash: string; text: string; ok: boolean };
+  compareResult?: { recipient: string; effects?: OpeningEffects };
   compareError?: string;
   ledgerRef?: LedgerReference;
 }
@@ -71,6 +71,7 @@ export interface Ui {
 export function initialUi(): Ui {
   return {
     view: location.hash === '#manager' ? 'manager' : 'officer',
+    guideHidden: false,
     setupRunning: false,
     stepStatus: {},
     resetPending: false,
@@ -98,6 +99,7 @@ export interface Handlers {
   requestReset(): void;
   cancelReset(): void;
   confirmReset(): void;
+  toggleGuide(): void;
   showView(view: Ui['view']): void;
   paste(text: string): void;
   startCamera(): void;
@@ -180,6 +182,19 @@ function txLink(config: PanelConfig, hash: string, text = shortHash(hash)): HTML
   return a;
 }
 
+function appendOpeningEffects(container: HTMLElement, effects: OpeningEffects, config: PanelConfig, hash: string): void {
+  if ('warning' in effects) {
+    container.append(para(effects.warning));
+  } else {
+    const list = el('ul', undefined, 'plain');
+    for (const effect of [copy.effectAccount, copy.effectTrustline, fill(copy.effectCredit, { amount: effects.amount })]) {
+      list.append(el('li', effect));
+    }
+    container.append(list, para(copy.effectSummary));
+  }
+  container.append(txLink(config, hash, copy.viewTransaction));
+}
+
 /** Safe id fragment for a G... address. */
 const idFor = (prefix: string, recipient: string) => `${prefix}-${recipient}`;
 
@@ -240,7 +255,7 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
 
   const main = el('div', undefined, 'panel-body');
   if (!vm.storageOk) main.append(para(copy.storageError, 'alert', 'notice error'));
-  main.append(drawSetup(vm, h));
+  main.append(drawSetup(vm, h), drawGuide(vm, h));
   if (vm.state && setupComplete(vm.state)) {
     main.append(drawViews(vm, h));
   }
@@ -268,6 +283,7 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
   section.setAttribute('aria-labelledby', 'setup-title');
   const heading = el('h2', complete ? copy.contract : copy.setupTitle);
   heading.id = 'setup-title';
+  heading.tabIndex = -1;
   section.append(heading);
 
   if (!complete) section.append(para(copy.setupIntro));
@@ -301,8 +317,8 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
     const txs = Object.entries(state.setup.txs);
     if (txs.length) {
       const list = el('ul', undefined, 'tx-list');
-      for (const [name, hash] of txs) {
-        const li = el('li', `${name}: `);
+      for (const [id, hash] of txs) {
+        const li = el('li', `${setupTransactionLabel(id)}: `);
         li.append(txLink(config, hash));
         list.append(li);
       }
@@ -343,6 +359,49 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
   return section;
 }
 
+function drawGuide(vm: ViewModel, h: Handlers): HTMLElement {
+  const section = el('section', undefined, vm.ui.guideHidden ? undefined : 'setup demo-guide');
+  section.setAttribute('aria-label', copy.guideTitle);
+  const toggle = btn(vm.ui.guideHidden ? copy.guideShow : copy.guideHide, h.toggleGuide, { id: 'guide-toggle' });
+  toggle.setAttribute('aria-expanded', String(!vm.ui.guideHidden));
+  if (vm.ui.guideHidden) {
+    section.append(toggle);
+    return section;
+  }
+
+  const steps = guideSteps(vm.state);
+  if (steps.every((step) => step.status === 'done')) {
+    section.classList.add('guide-complete');
+    section.append(para(copy.guideComplete), toggle);
+    return section;
+  }
+
+  const actions = {
+    setup: { label: copy.goSetup, go: () => document.getElementById('setup-title')?.focus() },
+    register: { label: copy.goOfficer, go: () => h.showView('officer') },
+    attest: { label: copy.goOfficer, go: () => h.showView('officer') },
+    pay: { label: copy.goManager, go: () => h.showView('manager') },
+  };
+  const icons = { done: '✓', current: '●', upcoming: '○' };
+  const list = el('ol', undefined, 'plain');
+  for (const { id, status } of steps) {
+    const step = copy.guide[id];
+    const item = el('li');
+    const icon = el('span', icons[status]);
+    icon.setAttribute('aria-hidden', 'true');
+    const label = el('span', undefined, 'meta');
+    label.append(icon, ` ${copy.guideStatus[status]}`);
+    item.append(el('strong', step.title), ' · ', label, para(step.description));
+    if (status === 'current') {
+      item.setAttribute('aria-current', 'step');
+      item.append(btn(actions[id].label, actions[id].go, { id: 'guide-go' }));
+    }
+    list.append(item);
+  }
+  section.append(list, toggle);
+  return section;
+}
+
 function drawViews(vm: ViewModel, h: Handlers): HTMLElement {
   const wrap = el('div', undefined, 'views');
   const nav = el('nav');
@@ -359,6 +418,44 @@ function drawViews(vm: ViewModel, h: Handlers): HTMLElement {
 
 // ---------------------------------------------------------------- officer
 
+function phoneQr(url: string): HTMLElement {
+  const qr = qrcode(0, 'M');
+  qr.addData(url, 'Byte');
+  qr.make();
+  const cell = 6;
+  const image = el('img');
+  image.src = qr.createDataURL(cell, 4 * cell);
+  image.alt = fill(copy.phoneQr, { url });
+  const figure = el('figure');
+  figure.append(image, el('figcaption', url));
+  return figure;
+}
+
+function drawPhone(config: PanelConfig): HTMLElement {
+  const box = el('div', undefined, 'setup phone-registration');
+  if (config.served === 'hosted') {
+    box.append(link(copy.phoneHosted, config.recipientUrl ?? 'recipient.html'));
+    return box;
+  }
+
+  const [first, ...other] = config.recipientUrls;
+  box.append(el('h3', copy.phoneTitle));
+  if (first) {
+    box.append(para(copy.phoneIntro), phoneQr(first));
+    if (other.length) {
+      const details = el('details');
+      details.id = 'phone-other-addresses';
+      details.open = (document.getElementById(details.id) as HTMLDetailsElement | null)?.open ?? false;
+      details.append(el('summary', copy.phoneOther), ...other.map(phoneQr));
+      box.append(details);
+    }
+  } else {
+    box.append(para(copy.phoneNoAddress));
+  }
+  box.append(link(copy.phoneSameDevice, '/'));
+  return box;
+}
+
 function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui, config } = vm;
   const s = state!;
@@ -367,7 +464,7 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   const heading = el('h2', copy.officerTitle);
   heading.id = 'officer-title';
   heading.tabIndex = -1;
-  section.append(heading);
+  section.append(heading, drawPhone(config));
   section.append(para(config.served === 'kiosk' ? copy.inboxKiosk : copy.inboxHosted, undefined, 'hint'));
   if (ui.inboxError) section.append(para(copy.inboxKioskError, 'status', 'notice'));
 
@@ -603,15 +700,16 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
     for (const b of ui.results) {
       const block = el('div', undefined, 'result');
       const t = el('p', b.title, b.error ? 'notice error' : undefined);
-      if (b.hash) t.append(' · ', txLink(vm.config, b.hash));
+      if (b.hash && !b.rows.length) t.append(' · ', txLink(vm.config, b.hash, copy.viewTransaction));
       block.append(t);
       if (b.error) block.append(para(b.error, 'alert', 'notice error'));
       if (b.checking) block.append(para(copy.effectsChecking, 'status', 'hint loading'));
-      if (b.rows.length) {
+      if (b.hash && b.rows.length) {
         const ul = el('ul', undefined, 'plain');
         for (const row of b.rows) {
-          const li = el('li', undefined, row.ok ? 'ok' : 'warn');
-          li.append(el('span', row.code, 'code'), `: ${row.text}`);
+          const li = el('li', undefined, 'warning' in row ? 'warn' : 'ok');
+          li.append(el('span', row.code, 'code'));
+          appendOpeningEffects(li, row, vm.config, b.hash);
           ul.append(li);
         }
         block.append(ul);
@@ -674,10 +772,11 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   const opened = target.payments.find((p) => p.kind === 'opening');
   if (opened) {
     const res = ui.compareResult?.recipient === target.recipient ? ui.compareResult : undefined;
-    right.append(para(res ? res.text : `${displayUsdc(toStroops(opened.amount))} USDC`, undefined, res && !res.ok ? 'outcome warn' : 'outcome ok'));
-    const lp = el('p');
-    lp.append(txLink(config, opened.hash, `${copy.txLink} ${shortHash(opened.hash)}`));
-    right.append(lp);
+    if (res && !res.effects) {
+      right.append(para(copy.effectsChecking, 'status', 'hint loading'), txLink(config, opened.hash, copy.viewTransaction));
+    } else {
+      appendOpeningEffects(right, res?.effects ?? { amount: displayUsdc(toStroops(opened.amount)) }, config, opened.hash);
+    }
   } else {
     right.append(
       btn(copy.farfieldSend, h.compareFarfield, { primary: true, id: 'compare-farfield', disabled: !c || ui.compareBusy !== null || ui.sending }),
@@ -711,7 +810,8 @@ function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
     const claim = ui.claims[r.recipient];
     li.append(
       para(
-        claim ? fill(copy.paidTotals, { tranches: claim.tranchesPaid, total: displayUsdc(claim.totalPaid) }) : fill(copy.paidTotalsLocal, { tranches: r.payments.length }),
+        claim ? fill(copy.paidTotals, { tranches: trancheCount(claim.tranchesPaid), total: displayUsdc(claim.totalPaid) })
+          : fill(copy.paidTotalsLocal, { tranches: trancheCount(r.payments.length) }),
         undefined,
         'meta',
       ),

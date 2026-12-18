@@ -2,6 +2,7 @@
  * Organisation panel: wiring between the stored state, the TESTNET calls and the view.
  */
 import { sha256 } from '@noble/hashes/sha2.js';
+import type { PayoutCheck } from '../core/effects';
 import { openHandoff, type HandoffEndpoint } from '../core/handoff';
 import { splitBatches } from '../core/limits';
 import { TESTNET, USDC, fromStroops, toStroops } from '../core/network';
@@ -53,15 +54,26 @@ import {
   type TokenProblem,
 } from './model';
 import { copy, fill } from './strings';
-import { drawPanel, initialUi, showClaimHash, type Handlers, type ResultBlock } from './view';
+import { drawPanel, initialUi, showClaimHash, type Handlers, type OpeningEffects, type ResultBlock } from './view';
 
 const POLL_MS = 3_000;
+const GUIDE_STORAGE_KEY = 'farfield-org/guide-hidden';
 const errorLine = (x: { name: string; text: string }) => fill(copy.errorLine, { name: x.name, text: x.text });
+
+function openingEffects(check: PayoutCheck, amount: bigint): OpeningEffects {
+  return check.ok ? { amount: displayUsdc(amount) }
+    : { warning: fill(copy.effectsMissing, { problems: check.problems.join('; ') }) };
+}
 
 function start(root: HTMLElement, config: PanelConfig): void {
   let storageOk = true;
   let state: OrgState | null = load();
   const ui = initialUi();
+  try {
+    ui.guideHidden = window.localStorage.getItem(GUIDE_STORAGE_KEY) === 'true';
+  } catch {
+    // The guide is visible by default if storage is blocked.
+  }
   let pollTimer: number | undefined;
   let handoff: HandoffEndpoint | undefined;
   let cameraStop: (() => void) | undefined;
@@ -187,8 +199,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
     handoff = undefined;
     state = null;
     save();
-    const view = ui.view;
-    Object.assign(ui, initialUi(), { view });
+    const { view, guideHidden } = ui;
+    Object.assign(ui, initialUi(), { view, guideHidden });
     render();
   }
 
@@ -488,7 +500,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       block.rows = batch.map((it) => {
         const c = result.get(it.recipient)!;
         const code = findRegistration(state!, it.recipient)?.addressCode ?? '';
-        return { code, ok: c.ok, text: c.ok ? fill(copy.effects, { amount: displayUsdc(it.amount) }) : fill(copy.effectsMissing, { problems: c.problems.join('; ') }) };
+        return { code, ...openingEffects(c, it.amount) };
       });
     } catch (e) {
       block.error = explainError(e).text;
@@ -596,15 +608,14 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const hash = await sendOpenings(contractId(), keys(), [{ recipient: reg.recipient, token: reg.token, claimId: reg.claimId!, attestation: reg.attestation!, amount }]);
       set(recordPayment(state!, reg.recipient, { kind: 'opening', hash, amount: fromStroops(amount), tranche: 1, at: now() }));
       ui.selected.delete(reg.recipient);
-      ui.compareResult = { recipient: reg.recipient, hash, text: copy.effectsChecking, ok: true };
+      ui.compareResult = { recipient: reg.recipient };
       render();
-      const c = (await verifyOpenings(hash, [{ recipient: reg.recipient, amount }])).get(reg.recipient)!;
-      ui.compareResult = {
-        recipient: reg.recipient,
-        hash,
-        ok: c.ok,
-        text: c.ok ? fill(copy.effects, { amount: displayUsdc(amount) }) : fill(copy.effectsMissing, { problems: c.problems.join('; ') }),
-      };
+      try {
+        const c = (await verifyOpenings(hash, [{ recipient: reg.recipient, amount }])).get(reg.recipient)!;
+        ui.compareResult = { recipient: reg.recipient, effects: openingEffects(c, amount) };
+      } catch (e) {
+        ui.compareResult = { recipient: reg.recipient, effects: { warning: errorLine(explainError(e)) } };
+      }
     } catch (e) {
       ui.compareError = errorLine(explainError(e));
     } finally {
@@ -624,6 +635,15 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     },
     confirmReset,
+    toggleGuide() {
+      ui.guideHidden = !ui.guideHidden;
+      try {
+        window.localStorage.setItem(GUIDE_STORAGE_KEY, String(ui.guideHidden));
+      } catch {
+        // Keep the choice for this page when storage is blocked.
+      }
+      render();
+    },
     showView(view) {
       ui.view = view;
       history.replaceState(null, '', `#${view}`);

@@ -20,6 +20,7 @@ import {
   checkTrancheAmount,
   displayUsdc,
   fromHex,
+  guideSteps,
   ledgerTime,
   mergeInbox,
   newOrgState,
@@ -32,6 +33,7 @@ import {
   toHex,
   type OrgState,
 } from '../src/org/model';
+import { copy, setupTransactionLabel, trancheCount } from '../src/org/strings';
 
 const CHECK = { networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac, currentLedger: 1_000 };
 const NOW = '2026-12-18T12:00:00.000Z';
@@ -80,6 +82,50 @@ describe('setup steps', () => {
       TESTNET.horizonUrl, TESTNET.rpcUrl, TESTNET.friendbotUrl,
       'https://testanchor.stellar.org', 'https://anchor-reference-server-testanchor.stellar.org',
     ]);
+  });
+
+  it('has readable labels for all setup steps and emitted transaction IDs', () => {
+    expect(Object.keys(copy.steps)).toEqual([...SETUP_STEPS]);
+    expect(Object.values(copy.steps)).toEqual([
+      'Fund the manager account', 'Fund the fee-paying sender account', 'Buy test USDC', 'Deploy the contract',
+      'Fund the contract with XLM', 'Fund the contract with USDC', 'Register the field officer',
+    ]);
+    const transactions = {
+      buyUsdc: 'Buy test USDC', deploy: 'Deploy the contract', uploadWasm: 'Upload the contract code',
+      fundXlm: 'Fund the contract with XLM', fundUsdc: 'Fund the contract with USDC', setOfficer: 'Register the field officer',
+    };
+    for (const [id, label] of Object.entries(transactions)) expect(setupTransactionLabel(id)).toBe(label);
+  });
+});
+
+describe('demo guide', () => {
+  it('marks the first unfinished step as current and retains completed milestones', async () => {
+    const t = await token();
+    const initial = org();
+    const partial: OrgState = { ...initial, setup: { ...initial.setup, done: ['fund-admin'], contractId: USDC.sac } };
+    const ready = { ...initial, setup: { ...initial.setup, done: [...SETUP_STEPS], contractId: USDC.sac } };
+    const received = addRegistration(ready, t.text, 'kiosk', NOW, CHECK).state;
+    const attested = attestRegistration(received, t.recipient, { ref: 'HH-1', ...attestation });
+    const tranche = { kind: 'tranche', hash: 't', amount: '1.0000000', tranche: 2, at: NOW } as const;
+    const trancheOnly = recordPayment(attested, t.recipient, tranche);
+    const paid = recordPayment(attested, t.recipient, { ...tranche, kind: 'opening', tranche: 1 });
+    const unbound = recordUnbind(paid, t.recipient);
+    const status = (state: OrgState | null) => guideSteps(state).map((step) => step.status);
+
+    expect(guideSteps(null)).toEqual([
+      { id: 'setup', status: 'current' }, { id: 'register', status: 'upcoming' },
+      { id: 'attest', status: 'upcoming' }, { id: 'pay', status: 'upcoming' },
+    ]);
+    expect(status(initial)).toEqual(['current', 'upcoming', 'upcoming', 'upcoming']);
+    expect(status(partial)).toEqual(status(initial));
+    expect(status({ ...ready, setup: { ...ready.setup, contractId: undefined } })).toEqual(status(initial));
+    expect(status(ready)).toEqual(['done', 'current', 'upcoming', 'upcoming']);
+    expect(status(received)).toEqual(['done', 'done', 'current', 'upcoming']);
+    expect(status(attested)).toEqual(['done', 'done', 'done', 'current']);
+    expect(status(trancheOnly)).toEqual(status(attested));
+    expect(status(paid)).toEqual(['done', 'done', 'done', 'done']);
+    expect(status(unbound)).toEqual(status(paid));
+    expect(status({ ...paid, setup: initial.setup })).toEqual(['current', 'done', 'done', 'done']);
   });
 });
 
@@ -165,6 +211,10 @@ describe('organisation state', () => {
 
 describe('amounts', () => {
   const funds = { usdc: toStroops('100'), xlm: toStroops('16'), firstTrancheCap: toStroops('250'), openingXlm: toStroops('1.6') };
+
+  it.each([[0, '0 tranches'], [1, '1 tranche'], [2, '2 tranches']])('formats %i tranches', (count, text) => {
+    expect(trancheCount(count)).toBe(text);
+  });
 
   it('refuses amounts above the first-tranche cap or the contract balance before sending', () => {
     expect(checkSelection([{ recipient: 'A', amount: '37.42' }], funds)).toMatchObject({ ok: true, total: toStroops('37.42') });
