@@ -500,7 +500,7 @@ fn writes_refresh_instance_claim_officer_and_daily_counter_lifetimes() {
     let f = Fixture::new();
     let item = f.open(1);
     let key = Key::Claim(item.claim_id.clone());
-    let ttl = 120 * 17_280;
+    let ttl = 45 * 17_280;
     f.env.as_contract(&f.client.address, || {
         let storage = f.env.storage();
         assert_eq!(storage.instance().get_ttl(), ttl);

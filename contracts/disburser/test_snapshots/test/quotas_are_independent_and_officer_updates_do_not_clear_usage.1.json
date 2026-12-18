@@ -792,7 +792,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 2073600
+        "live_until": 777600
       },
       {
         "entry": {
@@ -860,7 +860,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 2073600
+        "live_until": 777600
       },
       {
         "entry": {
@@ -904,7 +904,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 2073600
+        "live_until": 777600
       },
       {
         "entry": {
@@ -948,7 +948,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 2073600
+        "live_until": 777600
       },
       {
         "entry": {
@@ -1114,7 +1114,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 2073600
+        "live_until": 777600
       },
       {
         "entry": {
@@ -1426,7 +1426,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 2073600
+        "live_until": 777600
       }
     ]
   },

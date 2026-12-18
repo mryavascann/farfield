@@ -16,7 +16,9 @@ pub use types::{Claim, Config, Error, Officer, Opened, Opening, Paid, Stats, Tra
 
 const LEDGERS_PER_DAY: u32 = 17_280;
 const SECONDS_PER_DAY: u64 = 86_400;
-const RECORD_TTL: u32 = 120 * LEDGERS_PER_DAY;
+/// Records live 45 days past their last write: one monthly tranche cycle plus slack.
+/// Storage rent is paid up front, so a longer lifetime makes every opening cost more.
+const RECORD_TTL: u32 = 45 * LEDGERS_PER_DAY;
 const DAILY_COUNTER_TTL: u32 = 2 * LEDGERS_PER_DAY;
 
 #[contract]
