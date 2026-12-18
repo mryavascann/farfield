@@ -30,13 +30,13 @@ interface ViewActions {
   retrySend(): void;
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
   return node;
 }
 
-function button(text: string, action: () => void, primary = false): HTMLButtonElement {
+export function button(text: string, action: () => void, primary = false): HTMLButtonElement {
   const node = element('button', text);
   node.type = 'button';
   if (primary) node.className = 'primary';
@@ -51,7 +51,7 @@ function image(src: string, alt: string): HTMLImageElement {
   return node;
 }
 
-function backupCard(mnemonic: string, code: string): HTMLElement {
+export function backupCard(mnemonic: string, code: string): HTMLElement {
   const words = normalizeMnemonic(mnemonic).split(' ');
   const qr = createBackupQr(mnemonic);
   const card = element('div');
@@ -100,8 +100,8 @@ function renderRegistration(section: HTMLElement, registration: RegistrationView
   section.append(qrImage, code, details, token);
 }
 
-const deliveryCopy: Record<Delivery, string> = {
-  idle: '', sending: copy.sending, sent: copy.sent, failed: copy.sendError, mismatch: copy.codeMismatch,
+const deliveryCopy: Record<Exclude<Delivery, 'idle'>, string> = {
+  sending: copy.sending, sent: copy.sent, failed: copy.sendError, mismatch: copy.codeMismatch,
 };
 
 export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActions, focusHeading: boolean) {
@@ -176,7 +176,7 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
 
   function updateDelivery(delivery: Delivery): void {
     if (!deliveryLine || !retry || !done) return;
-    deliveryLine.textContent = deliveryCopy[delivery];
+    deliveryLine.textContent = delivery === 'idle' ? '' : deliveryCopy[delivery];
     retry.hidden = delivery !== 'failed' && delivery !== 'mismatch';
     done.disabled = delivery === 'sending';
   }

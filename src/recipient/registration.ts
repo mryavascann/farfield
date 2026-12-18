@@ -11,7 +11,14 @@ export interface RecipientConfig {
   referenceLedger: number;
   referenceUnixSeconds: number;
   programName: string;
-  served?: 'kiosk';
+  served?: 'kiosk' | 'hosted';
+  horizonUrl?: string;
+  usdcAssetCode?: string;
+  usdcIssuer?: string;
+  explorerTxUrl?: string;
+  anchorHomeDomain?: string;
+  cashOutMin?: string | number;
+  cashOutMax?: string | number;
   onlineUrl?: string;
 }
 
