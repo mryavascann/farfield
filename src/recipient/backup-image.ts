@@ -23,7 +23,7 @@ function wrapLines(context: CanvasRenderingContext2D, text: string, width: numbe
   return [...lines, line];
 }
 
-export function backupPng(qr: ReturnType<typeof createBackupQr>, words: string[], code: string): string {
+export async function backupPng(qr: ReturnType<typeof createBackupQr>, words: string[], code: string, keyLines: readonly [string, string]): Promise<Blob> {
   const canvas = document.createElement('canvas');
   const width = 360;
   const cell = 4;
@@ -36,7 +36,10 @@ export function backupPng(qr: ReturnType<typeof createBackupQr>, words: string[]
   const codeRule = wordsTop + 5 * rowHeight + 18;
   const codeTop = codeRule + 16;
   const codeBox = 52;
-  const warningTop = codeTop + codeBox + 30;
+  const keyLabel = codeTop + codeBox + 26;
+  const keyTop = keyLabel + 22;
+  const keyRowHeight = 21;
+  const warningTop = keyTop + (keyLines.length - 1) * keyRowHeight + 30;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas is unavailable');
   context.font = `bold 18px ${BODY}`;
@@ -106,11 +109,22 @@ export function backupPng(qr: ReturnType<typeof createBackupQr>, words: string[]
   }
   context.textBaseline = 'alphabetic';
 
+  context.fillStyle = INK;
+  context.font = `600 15px ${BODY}`;
+  context.fillText(copy.backupSecretKey, 18, keyLabel);
+  context.font = `16px ${MONO}`;
+  keyLines.forEach((line, index) => {
+    context.fillText(line, 18, keyTop + index * keyRowHeight, width - 36);
+  });
+
   context.font = `bold 18px ${BODY}`;
   warning.forEach((line, index) => {
     context.fillText(line, 18, warningTop + index * 23);
   });
-  const url = canvas.toDataURL('image/png');
-  if (!url.startsWith('data:image/png;')) throw new Error('PNG is unavailable');
-  return url;
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob?.type === 'image/png') resolve(blob);
+      else reject(new Error('PNG is unavailable'));
+    }, 'image/png');
+  });
 }

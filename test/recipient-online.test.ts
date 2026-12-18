@@ -1,7 +1,7 @@
 import jsQR from 'jsqr';
 import qrcode from 'qrcode-generator';
 import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk/base';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addressCode } from '../src/core/address-code';
 import { keypairFromMnemonic } from '../src/core/mnemonic';
 import { TESTNET, USDC } from '../src/core/network';
@@ -10,6 +10,7 @@ import { CASH_OUT_TIMEOUT, cashOutCommand, initialCashOut, nextCashOut } from '.
 import { pageMode, readOnlineConfig } from '../src/recipient/config';
 import { createHorizon, paymentError } from '../src/recipient/horizon';
 import { buildMovePayment, validateMove } from '../src/recipient/move';
+import { startOnline } from '../src/recipient/online';
 import type { CashOutPort } from '../src/recipient/ports';
 import { findQr, type Pixels } from '../src/recipient/qr-scan';
 import { nextRestore, type RestoreState } from '../src/recipient/restore';
@@ -152,11 +153,11 @@ describe('Horizon', () => {
 
 describe('Move', () => {
   const draft = { source, destination, amount: '2.125', memo: 'hello', availableUsdc: 51_234_567n, spendableXlm: 100n,
-    target: { canReceive: true, receiveCapacity: 51_234_567n } };
+    target: { canReceive: true, receiveCapacity: 51_234_567n, spendableXlm: 0n } };
   it.each([
     [{ destination: 'bad' }, 'address'], [{ destination: source }, 'self'], [{ target: null }, 'missing'],
-    [{ target: { canReceive: false, receiveCapacity: 100_000_000n } }, 'noTrust'],
-    [{ target: { canReceive: true, receiveCapacity: 1n } }, 'capacity'],
+    [{ target: { ...draft.target, canReceive: false } }, 'noTrust'],
+    [{ target: { ...draft.target, receiveCapacity: 1n } }, 'capacity'],
     [{ amount: '6' }, 'balance'], [{ amount: '0' }, 'amount'], [{ amount: '-1' }, 'amount'],
     [{ amount: '0.00000001' }, 'amount'], [{ spendableXlm: 99n }, 'fee'], [{ memo: 'é'.repeat(15) }, 'memo'],
   ] as const)('rejects %o as %s', (patch, error) => {
@@ -164,13 +165,13 @@ describe('Move', () => {
   });
 
   it('accepts Max, a 28-byte memo, and exactly the minimum fee', () => {
-    expect(validateMove({ ...draft, amount: '5.1234567', memo: 'é'.repeat(14) })).toBeNull();
+    expect(validateMove({ ...draft, amount: '5.1234567', memo: 'é'.repeat(14) })).toEqual({ shareFees: false });
   });
 
   it('round-trips an unsigned one-operation payment with a 120-second time bound', () => {
     const sequence = '9007199254740994';
     const before = Math.floor(Date.now() / 1000);
-    const tx = buildMovePayment({ ...draft, sequence, usdc: asset, networkPassphrase: TESTNET.networkPassphrase });
+    const tx = buildMovePayment({ ...draft, sequence, shareFees: false, usdc: asset, networkPassphrase: TESTNET.networkPassphrase });
     const parsed = TransactionBuilder.fromXDR(tx.toXDR(), TESTNET.networkPassphrase);
     expect(parsed).toMatchObject({ source, sequence: '9007199254740995', fee: '100', signatures: [], memo: { type: 'text' }, operations: [
       { type: 'payment', destination, amount: '2.1250000', asset },
@@ -180,11 +181,220 @@ describe('Move', () => {
     expect(Number(tx.timeBounds?.maxTime)).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 120);
   });
 
+  it.each([
+    [49_999n, 300_200n, true], [50_000n, 300_200n, false],
+    [0n, 300_199n, false], [0n, 100_200n, false],
+  ])('plans sharing for %s target stroops and %s source stroops: %s', (targetXlm, spendableXlm, shareFees) => {
+    expect(validateMove({ ...draft, spendableXlm, target: { ...draft.target, spendableXlm: targetXlm } }))
+      .toEqual({ shareFees });
+  });
+
+  it('round-trips one USDC payment and one native XLM payment to the same address', () => {
+    const payment = { ...draft, sequence: '12', shareFees: true };
+    const tx = buildMovePayment({ ...payment, usdc: asset, networkPassphrase: TESTNET.networkPassphrase });
+    const parsed = TransactionBuilder.fromXDR(tx.toXDR(), TESTNET.networkPassphrase);
+    expect(parsed.fee).toBe('200');
+    expect(parsed.operations).toMatchObject([
+      { type: 'payment', destination, amount: '2.1250000', asset },
+      { type: 'payment', destination, amount: '0.0100000' },
+    ]);
+    const share = parsed.operations[1];
+    expect(share?.type === 'payment' && share.asset.isNative()).toBe(true);
+  });
+
   it.each([['id', '18446744073709551615'], ['hash', 'ab'.repeat(32)]] as const)('builds an anchor %s memo', (type, value) => {
-    const tx = buildMovePayment({ ...draft, memo: { type, value }, sequence: '12', usdc: asset, networkPassphrase: TESTNET.networkPassphrase });
+    const tx = buildMovePayment({ ...draft, memo: { type, value }, sequence: '12', shareFees: false, usdc: asset, networkPassphrase: TESTNET.networkPassphrase });
     const parsed = TransactionBuilder.fromXDR(tx.toXDR(), TESTNET.networkPassphrase);
     expect(parsed).toMatchObject({ memo: { type } });
     expect(type === 'id' ? tx.memo.value?.toString() : Buffer.from(tx.memo.value as Uint8Array).toString('hex')).toBe(value);
+  });
+});
+
+class TestElement extends EventTarget {
+  type = '';
+  value = '';
+  disabled = false;
+  textContent = '';
+  private parent?: TestElement;
+  private children: (TestElement | string)[] = [];
+
+  constructor(readonly tag: string) { super(); }
+  get childElementCount() { return this.children.filter((child) => typeof child !== 'string').length; }
+  get text(): string { return [this.textContent, ...this.children.map((child) => typeof child === 'string' ? child : child.text)].join('\n'); }
+  append(...children: (TestElement | string)[]) { this.insertAt(this.children.length, children); }
+  prepend(...children: (TestElement | string)[]) { this.insertAt(0, children); }
+  before(...children: (TestElement | string)[]) { this.parent?.insertAt(this.parent.children.indexOf(this), children); }
+  replaceChildren(...children: TestElement[]) { this.children = []; this.append(...children); }
+  setAttribute() {}
+  focus() {}
+  find(predicate: (node: TestElement) => boolean): TestElement | undefined {
+    if (predicate(this)) return this;
+    for (const child of this.children) {
+      const match = typeof child !== 'string' && child.find(predicate);
+      if (match) return match;
+    }
+  }
+
+  private insertAt(index: number, children: (TestElement | string)[]) {
+    for (const child of children) if (typeof child !== 'string') child.parent = this;
+    this.children.splice(index, 0, ...children);
+  }
+}
+
+async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: CashOutPort) {
+  const root = new TestElement('main');
+  const nativeBalances = new Map([[source, sourceBalance], [destination, targetBalance]]);
+  const submitted: string[] = [];
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/transactions') {
+      submitted.push(new URLSearchParams(String(init?.body)).get('tx')!);
+      return Response.json({ hash });
+    }
+    if (path.endsWith('/payments')) return Response.json({ _embedded: { records: [] } });
+    const id = path.slice('/accounts/'.length);
+    const balance = nativeBalances.get(id);
+    if (!balance) throw new Error(`Unexpected request ${path}`);
+    const body = accountBody(id);
+    body.balances[0] = { asset_type: 'native', balance, selling_liabilities: '0' };
+    return Response.json(body);
+  });
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => new TestElement(tag),
+    createElementNS: (_namespace: string, tag: string) => new TestElement(tag),
+    addEventListener: () => {},
+  });
+  vi.stubGlobal('window', {
+    localStorage: { getItem: () => JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: true }) },
+    addEventListener: () => {}, setTimeout, clearTimeout,
+  });
+  const config = readOnlineConfig({ horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer, anchorHomeDomain: 'anchor.example' });
+  startOnline(root as unknown as HTMLElement, config, port);
+  const find = (tag: string, text?: string) => root.find((node) => node.tag === tag && (text === undefined || node.textContent === text))!;
+  const click = (label: string) => find('button', label).dispatchEvent(new Event('click'));
+  const submit = () => find('form').dispatchEvent(new Event('submit', { cancelable: true }));
+  const input = (label: string) => find('label', label).find((node) => node.tag === 'input')!;
+  const changeDestination = (address: string) => {
+    const field = input(copy.destination);
+    field.value = address;
+    field.dispatchEvent(new Event('input'));
+  };
+  const reviewMove = async () => {
+    click(copy.move);
+    changeDestination(destination);
+    input('Amount (USDC)').value = '2.125';
+    submit();
+    await vi.waitFor(() => expect(find('h1', copy.moveConfirm)).toBeDefined());
+  };
+  await vi.waitFor(() => expect(find('button', copy.move)).toBeDefined());
+  return { root, find, click, submit, input, changeDestination, reviewMove, submitted, nativeBalances };
+}
+
+describe('online Move fee share', () => {
+  const feeShareLine = 'Includes 0.01 XLM so the other wallet can pay its own fees. This is not aid money.';
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['1.6', '1.5049999', true], ['1.6', '1.505', false],
+    ['1.53002', '1.5', true], ['1.5300199', '1.5', false], ['1.51002', '1.5', false],
+  ] as const)('moves USDC with source %s XLM and destination %s XLM (share: %s)', async (sourceXlm, targetXlm, shareFees) => {
+    const page = await openOnline(sourceXlm, targetXlm);
+    await page.reviewMove();
+    expect(page.root.find((node) => node.tag === 'input' && node.type === 'checkbox')).toBeUndefined();
+    expect(Boolean(page.find('p', feeShareLine))).toBe(shareFees);
+    expect(page.root.text).toContain(shareFees ? 'Network fee: 0.00002 XLM' : 'Network fee: 0.00001 XLM');
+
+    page.click(copy.moveSend);
+    await vi.waitFor(() => expect(page.find('h1', copy.moveSuccess)).toBeDefined());
+    expect(Boolean(page.find('p', feeShareLine))).toBe(shareFees);
+    const parsed = TransactionBuilder.fromXDR(page.submitted[0]!, TESTNET.networkPassphrase);
+    expect(parsed).toMatchObject({ fee: shareFees ? '200' : '100', signatures: [expect.anything()] });
+    expect(parsed.operations[0]).toMatchObject({ type: 'payment', destination, amount: '2.1250000', asset });
+    expect(parsed.operations).toHaveLength(shareFees ? 2 : 1);
+    if (shareFees) {
+      const share = parsed.operations[1];
+      expect(share).toMatchObject({ type: 'payment', destination, amount: '0.0100000' });
+      expect(share?.type === 'payment' && share.asset.isNative()).toBe(true);
+    }
+  });
+
+  it('offers no fee-share control on the entry form and funds the same wallet only once', async () => {
+    const page = await openOnline();
+    page.click(copy.move);
+    expect(page.root.find((node) => node.tag === 'input' && node.type === 'checkbox')).toBeUndefined();
+    expect(page.root.text).not.toContain(feeShareLine);
+    page.changeDestination(destination);
+    page.input('Amount (USDC)').value = '2.125';
+    page.submit();
+    await vi.waitFor(() => expect(page.find('p', feeShareLine)).toBeDefined());
+    page.click(copy.moveSend);
+    await vi.waitFor(() => expect(page.find('h1', copy.moveSuccess)).toBeDefined());
+
+    page.nativeBalances.set(destination, '1.51');
+    page.click(copy.backToAccount);
+    await vi.waitFor(() => expect(page.find('button', copy.move)).toBeDefined());
+    await page.reviewMove();
+    expect(page.find('p', feeShareLine)).toBeUndefined();
+    page.click(copy.moveSend);
+    await vi.waitFor(() => expect(page.find('h1', copy.moveSuccess)).toBeDefined());
+    expect(page.find('p', feeShareLine)).toBeUndefined();
+    const operations = page.submitted.map((envelope) => TransactionBuilder.fromXDR(envelope, TESTNET.networkPassphrase).operations.length);
+    expect(operations).toEqual([2, 1]);
+  });
+
+  it.each(['source', 'destination'] as const)('drops the share and still moves USDC if the %s balance changes before signing', async (accountChanged) => {
+    const page = await openOnline();
+    await page.reviewMove();
+    expect(page.find('p', feeShareLine)).toBeDefined();
+    if (accountChanged === 'source') page.nativeBalances.set(source, '1.5300199');
+    else page.nativeBalances.set(destination, '1.505');
+    page.click(copy.moveSend);
+    await vi.waitFor(() => expect(page.find('h1', copy.moveSuccess)).toBeDefined());
+    expect(page.find('p', feeShareLine)).toBeUndefined();
+    const parsed = TransactionBuilder.fromXDR(page.submitted[0]!, TESTNET.networkPassphrase);
+    expect(parsed).toMatchObject({ fee: '100', operations: [{ type: 'payment', destination, amount: '2.1250000', asset }] });
+  });
+
+  it('shows an updated confirmation before adding a share when the destination balance falls', async () => {
+    const page = await openOnline('1.6', '1.505');
+    await page.reviewMove();
+    expect(page.find('p', feeShareLine)).toBeUndefined();
+    page.nativeBalances.set(destination, '1.5049999');
+    page.click(copy.moveSend);
+    await vi.waitFor(() => expect(page.find('h1', copy.moveConfirm)).toBeDefined());
+    expect(page.find('p', feeShareLine)).toBeDefined();
+    expect(page.submitted).toHaveLength(0);
+    page.click(copy.moveSend);
+    await vi.waitFor(() => expect(page.find('h1', copy.moveSuccess)).toBeDefined());
+    expect(page.find('p', feeShareLine)).toBeDefined();
+  });
+
+  it('keeps Cash out at one USDC payment with the original fee and anchor memo', async () => {
+    vi.useFakeTimers();
+    const port: CashOutPort = {
+      start: vi.fn(async () => ({ id: 'withdrawal', interactiveUrl: 'https://anchor.example/withdrawal' })),
+      status: vi.fn<CashOutPort['status']>(async () => ({
+        status: 'pending_user_transfer_start', payment: { destination, amount: '2', memo: '123', memoType: 'id' },
+      })),
+    };
+    const page = await openOnline('1.6', '1.5', port);
+    page.click(copy.cashOut);
+    page.input('Amount (USDC)').value = '2';
+    page.submit();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(page.root.text).toContain('Network fee: 0.00001 XLM');
+    expect(page.root.text).not.toContain(feeShareLine);
+    page.click(copy.moveSend);
+    await vi.waitFor(() => expect(page.submitted).toHaveLength(1));
+    const parsed = TransactionBuilder.fromXDR(page.submitted[0]!, TESTNET.networkPassphrase);
+    expect(parsed).toMatchObject({ fee: '100', memo: { type: 'id', value: '123' }, operations: [
+      { type: 'payment', destination, amount: '2.0000000', asset },
+    ] });
   });
 });
 

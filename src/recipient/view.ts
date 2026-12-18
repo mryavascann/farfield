@@ -1,5 +1,5 @@
 import { addressCode } from '../core/address-code';
-import { normalizeMnemonic } from '../core/mnemonic';
+import { keypairFromMnemonic, normalizeMnemonic } from '../core/mnemonic';
 import { backupPng } from './backup-image';
 import { createBackupQr, createRegistrationQr, QR_MARGIN_MODULES } from './backup';
 import type { RecipientConfig } from './registration';
@@ -93,25 +93,36 @@ function image(src: string, alt: string): HTMLImageElement {
 export function backupCard(mnemonic: string, code: string): HTMLElement {
   const words = normalizeMnemonic(mnemonic).split(' ');
   const qr = createBackupQr(mnemonic);
+  const secret = keypairFromMnemonic(mnemonic).secret();
+  const keyLines = [secret.slice(0, 28), secret.slice(28)] as const;
   const card = element('div');
   card.className = 'backup-card';
   const contents = element('div');
   const list = element('ol');
   list.className = 'backup-words';
   for (const word of words) list.append(element('li', word));
+  const key = element('div');
+  key.className = 'backup-secret';
+  key.append(element('h3', copy.backupSecretKey), ...keyLines.map((line) => element('code', line)));
   const cell = 4;
   contents.append(
     element('h2', copy.backupCard),
     image(qr.createDataURL(cell, QR_MARGIN_MODULES * cell), copy.backupQr),
-    list, element('p', fill(copy.addressCode, { code })), element('p', copy.backupWarning),
+    list, element('p', fill(copy.addressCode, { code })), key, element('p', copy.backupWarning),
   );
-  try {
-    card.append(image(backupPng(qr, words, code), copy.backupImage));
-    contents.className = 'visually-hidden';
-  } catch {
-    card.append(element('p', copy.backupImageError));
-  }
   card.append(contents);
+  void backupPng(qr, words, code, keyLines).then((png) => {
+    if (!card.isConnected) return;
+    const url = URL.createObjectURL(png);
+    const removal = new MutationObserver(() => {
+      if (card.isConnected) return;
+      URL.revokeObjectURL(url);
+      removal.disconnect();
+    });
+    removal.observe(document, { childList: true, subtree: true });
+    card.prepend(image(url, copy.backupImage));
+    contents.className = 'visually-hidden';
+  }).catch(() => card.prepend(element('p', copy.backupImageError)));
   return card;
 }
 

@@ -2,6 +2,7 @@ import jsQR from 'jsqr';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installNetworkGuard, qrToRgba } from '../scripts/insecure-context/checks';
 import { addressCode } from '../src/core/address-code';
+import { keypairFromMnemonic } from '../src/core/mnemonic';
 import { LEDGERS_PER_DAY, TESTNET, USDC } from '../src/core/network';
 import { decodeRegistrationToken, describeToken } from '../src/core/token';
 import { summarizeAuthEntry } from '../src/core/trust-auth';
@@ -10,6 +11,7 @@ import { createAidKey, createRegistration } from '../src/recipient/registration'
 import { initialState, transition } from '../src/recipient/state';
 import { createRecipientStorage, STORAGE_KEY } from '../src/recipient/storage';
 import { strings } from '../src/recipient/strings';
+import { backupCard } from '../src/recipient/view';
 
 const phrase = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const config = {
@@ -113,7 +115,96 @@ describe('backup and registration codes', () => {
     const { data, width, height } = qrToRgba(createBackupQr(phrase));
     const scanned = jsQR(data, width, height);
     expect(scanned?.chunks.map(({ type }) => type)).toEqual(['alphanumeric']);
+    expect(scanned?.data).toBe(`FFB1:${phrase.toUpperCase()}`);
     expect(decodeBackup(scanned!.data)).toBe(phrase);
+  });
+
+  it('shows the full derived secret in two lines on the HTML and saved cards', async () => {
+    class Node {
+      children: Node[] = [];
+      textContent = '';
+      src = '';
+      isConnected = true;
+      constructor(readonly tag: string) {}
+      append(...children: Node[]) { this.children.push(...children); }
+      prepend(...children: Node[]) { this.children.unshift(...children); }
+      descendants(): Node[] { return [this, ...this.children.flatMap((child) => child.descendants())]; }
+    }
+
+    const drawn: { text: string; x: number; y: number; font: string }[] = [];
+    const rectangles: { color: string; x: number; y: number; w: number; h: number }[] = [];
+    const context = {
+      font: '', fillStyle: '', scale() {}, strokeRect() {},
+      measureText: (text: string) => ({ width: text.length * 9 }),
+      fillText(text: string, x: number, y: number) { drawn.push({ text, x, y, font: this.font }); },
+      fillRect(x: number, y: number, w: number, h: number) { rectangles.push({ color: this.fillStyle, x, y, w, h }); },
+    };
+    const canvas = {
+      width: 0, height: 0, getContext: () => context,
+      toBlob: (callback: BlobCallback, type: string) => callback(new Blob([], { type })),
+    };
+    let cardRemoved!: () => void;
+    vi.stubGlobal('document', { createElement: (tag: string) => tag === 'canvas' ? canvas : new Node(tag) });
+    vi.stubGlobal('MutationObserver', class {
+      constructor(callback: () => void) { cardRemoved = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const guard = installNetworkGuard();
+    try {
+      const card = backupCard(phrase, addressCode(keypairFromMnemonic(phrase).publicKey())) as unknown as Node;
+      const secret = keypairFromMnemonic(phrase).secret();
+      const label = 'Secret key (for wallet apps)';
+      const warning = 'Keep this private. Anyone with this card can take the money.';
+      const nodes = card.descendants();
+      const titleAt = nodes.findIndex((node) => node.textContent === label);
+      const lines = nodes.slice(titleAt + 1, titleAt + 3);
+      expect(titleAt).toBeGreaterThan(nodes.findIndex((node) => node.textContent === 'about'));
+      expect(lines.map((node) => node.textContent.length)).toEqual([28, 28]);
+      expect(lines.map((node) => node.textContent).join('')).toBe(secret);
+      expect(nodes[titleAt + 3]?.textContent).toBe(warning);
+
+      const labelAt = drawn.findIndex(({ text }) => text === label);
+      const keyRows = drawn.slice(labelAt + 1, labelAt + 3);
+      expect(labelAt).toBeGreaterThan(drawn.findIndex(({ text }) => text === 'about'));
+      expect(keyRows.map(({ text }) => text)).toEqual([secret.slice(0, 28), secret.slice(28)]);
+      for (const row of keyRows) {
+        expect(row.font).toContain('monospace');
+        expect(row.x + context.measureText(row.text).width).toBeLessThan(canvas.width / 2);
+      }
+      expect(keyRows[1]!.y).toBeGreaterThan(keyRows[0]!.y);
+      expect(drawn.slice(labelAt + 3).map(({ text }) => text).join(' ')).toBe(warning);
+      expect(canvas.height / 2).toBeGreaterThan(drawn.at(-1)!.y);
+
+      const qr = createBackupQr(phrase);
+      const cell = 4;
+      const side = qr.getModuleCount();
+      const qrLeft = (360 - side * cell) / 2;
+      const expectedModules = [];
+      for (let row = 0; row < side; row++) {
+        for (let col = 0; col < side; col++) {
+          if (qr.isDark(row, col)) expectedModules.push({ color: '#111', x: qrLeft + col * cell, y: 64 + row * cell, w: cell, h: cell });
+        }
+      }
+      expect(rectangles[0]).toEqual({ color: '#fff', x: 0, y: 0, w: 360, h: canvas.height / 2 });
+      expect(rectangles[1]).toMatchObject({ y: 0, h: 44 });
+      expect(rectangles.filter(({ color }) => color === '#111')).toEqual(expectedModules);
+
+      await vi.waitFor(() => expect(card.children[0]?.src).toMatch(/^blob:/));
+      const url = card.children[0]!.src;
+      expect(url).not.toContain(secret);
+      expect(guard.attempts).toEqual([]);
+      const revoke = vi.spyOn(URL, 'revokeObjectURL');
+      try {
+        card.isConnected = false;
+        cardRemoved();
+        expect(revoke).toHaveBeenCalledExactlyOnceWith(url);
+      } finally {
+        revoke.mockRestore();
+      }
+    } finally {
+      guard.restore();
+    }
   });
 
   it('generates and scans a token for only USDC trust without subtle or network access', async () => {

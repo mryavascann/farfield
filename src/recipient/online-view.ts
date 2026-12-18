@@ -2,7 +2,7 @@ import { fromStroops } from '../core/network';
 import type { CashOutState } from './cash-out';
 import type { OnlineConfig } from './config';
 import type { AccountBalance, Payment } from './horizon';
-import { MOVE_FEE } from './move';
+import { FEE_SHARE_XLM, moveFee } from './move';
 import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy, fill } from './strings';
@@ -15,9 +15,10 @@ export type AccountView =
 
 export interface MoveFields { destination: string; amount: string; memo: string }
 type MoveView =
-  | { step: 'entry' | 'checking'; fields: MoveFields; error?: string }
-  | { step: 'confirm' | 'sending'; fields: MoveFields }
-  | { step: 'sent'; hash: string }
+  | { step: 'entry'; fields: MoveFields; error?: string }
+  | { step: 'checking'; fields: MoveFields }
+  | { step: 'confirm' | 'sending'; fields: MoveFields; shareFees: boolean }
+  | { step: 'sent'; hash: string; shareFees: boolean }
   | { step: 'failed'; error: string };
 
 export type Screen =
@@ -274,9 +275,9 @@ function drawSecret(section: HTMLElement, secret: NonNullable<Extract<Screen, { 
   }
 }
 
-function paymentDetails(section: HTMLElement, destination: string): void {
+function paymentDetails(section: HTMLElement, destination: string, fee = moveFee()): void {
   const short = `${destination.slice(0, 6)}…${destination.slice(-6)}`;
-  section.append(paragraph(fill(copy.moveTarget, { address: short })), paragraph(fill(copy.moveFee, { value: displayAmount(MOVE_FEE) })));
+  section.append(paragraph(fill(copy.moveTarget, { address: short })), paragraph(fill(copy.moveFee, { value: displayAmount(fee) })));
 }
 
 function drawMove(section: HTMLElement, move: MoveView, model: ViewModel, dispatch: Dispatch): void {
@@ -286,27 +287,34 @@ function drawMove(section: HTMLElement, move: MoveView, model: ViewModel, dispat
     const amount = element('input');
     const memo = element('input');
     const busy = move.step === 'checking';
-    const { form, submitButton } = submitForm(copy.reviewPayment, () => dispatch({ type: 'move-review', fields: {
-      destination: destination.value.trim(), amount: amount.value.trim(), memo: memo.value,
-    } }), busy);
+    const { form, submitButton } = submitForm(copy.reviewPayment, () => dispatch({
+      type: 'move-review', fields: {
+        destination: destination.value.trim(), amount: amount.value.trim(), memo: memo.value,
+      },
+    }), busy);
     destination.disabled = amount.disabled = memo.disabled = busy;
     const max = button(copy.max, () => {
       if (account.step === 'ready') amount.value = displayAmount(account.balance.availableUsdc);
     });
     max.disabled = busy;
-    submitButton.before(field(copy.destination, destination, move.fields.destination), amountField(config, amount, move.fields.amount), max, field(copy.memo, memo, move.fields.memo));
+    submitButton.before(
+      field(copy.destination, destination, move.fields.destination), amountField(config, amount, move.fields.amount),
+      max, field(copy.memo, memo, move.fields.memo),
+    );
     section.append(form);
-    if (move.error) section.append(paragraph(move.error, 'alert'));
+    if (move.step === 'entry' && move.error) section.append(paragraph(move.error, 'alert'));
     if (busy) section.append(loading(copy.checkingPayment));
   } else if (move.step === 'confirm' || move.step === 'sending') {
     section.append(paragraph(fill(copy.balance, { value: move.fields.amount, asset: config.usdcAssetCode })));
-    paymentDetails(section, move.fields.destination);
+    paymentDetails(section, move.fields.destination, moveFee(move.shareFees));
+    if (move.shareFees) section.append(paragraph(fill(copy.moveShareAmount, { value: FEE_SHARE_XLM })));
     const send = actionButton(copy.moveSend, dispatch, 'move-send', true);
     send.disabled = move.step === 'sending';
     section.append(send);
     if (send.disabled) section.append(loading(copy.submitting));
   } else if (move.step === 'sent') {
     section.prepend(successMark());
+    if (move.shareFees) section.append(paragraph(fill(copy.moveShareAmount, { value: FEE_SHARE_XLM })));
     appendTransaction(section, config, move.hash);
   } else if (move.step === 'failed') {
     section.append(paragraph(move.error, 'alert'));

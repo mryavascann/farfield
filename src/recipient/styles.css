@@ -321,6 +321,9 @@ img { display: block; max-width: 100%; height: auto; }
 .backup-card > div:not(.visually-hidden) img { width: 100%; max-width: 20rem; image-rendering: pixelated; }
 .backup-card h2 { margin-top: 0; }
 .backup-words { columns: 2; margin: var(--s4) 0; padding-left: 2rem; font-weight: 600; }
+.backup-secret { container-type: inline-size; margin: var(--s4) 0; }
+.backup-secret h3 { margin: 0 0 var(--s1); font-size: 0.9375rem; }
+.backup-secret code { display: block; font-size: min(0.875rem, 5cqi); white-space: nowrap; }
 .backup-card > p { margin: var(--s3); }
 
 /* ---------------------------------------------------------------- states */

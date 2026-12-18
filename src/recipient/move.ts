@@ -3,6 +3,9 @@ import { fromStroops, toStroops } from '../core/network';
 
 export const MOVE_FEE = 100n;
 export const MAX_STROOPS = 9_223_372_036_854_775_807n;
+export const FEE_SHARE_THRESHOLD_XLM = '0.005';
+export const FEE_SHARE_XLM = '0.01';
+export const MIN_KEEP_XLM = '0.02';
 
 export interface ClassicAsset { code: string; issuer: string }
 export type PaymentMemo = string | { type: 'text' | 'id' | 'hash'; value: string };
@@ -15,6 +18,10 @@ interface MoveDraft {
 }
 
 export type MoveError = 'address' | 'self' | 'amount' | 'balance' | 'memo' | 'fee' | 'missing' | 'noTrust' | 'capacity';
+
+export function moveFee(shareFees = false): bigint {
+  return MOVE_FEE * (shareFees ? 2n : 1n);
+}
 
 function buildMemo(memo: PaymentMemo | undefined): Memo {
   if (!memo) return Memo.none();
@@ -33,8 +40,8 @@ function buildMemo(memo: PaymentMemo | undefined): Memo {
 export function validateMove(draft: MoveDraft & {
   availableUsdc: bigint;
   spendableXlm: bigint;
-  target?: { canReceive: boolean; receiveCapacity: bigint } | null;
-}): MoveError | null {
+  target?: { canReceive: boolean; receiveCapacity: bigint; spendableXlm: bigint } | null;
+}, kind: 'move' | 'cash' = 'move'): MoveError | { shareFees: boolean } {
   if (!StrKey.isValidEd25519PublicKey(draft.destination)) return 'address';
   if (draft.source === draft.destination) return 'self';
   let amount: bigint;
@@ -46,17 +53,21 @@ export function validateMove(draft: MoveDraft & {
   if (draft.target === null) return 'missing';
   if (draft.target && !draft.target.canReceive) return 'noTrust';
   if (draft.target && amount > draft.target.receiveCapacity) return 'capacity';
-  return null;
+  const shareFees = kind === 'move' && draft.target !== undefined
+    && draft.target.spendableXlm < toStroops(FEE_SHARE_THRESHOLD_XLM)
+    && draft.spendableXlm - toStroops(FEE_SHARE_XLM) - moveFee(true) >= toStroops(MIN_KEEP_XLM);
+  return { shareFees };
 }
 
-export function buildMovePayment({ source, sequence, destination, amount, memo, usdc, networkPassphrase }: MoveDraft & {
+export function buildMovePayment({ source, sequence, destination, amount, memo, shareFees, usdc, networkPassphrase }: MoveDraft & {
   sequence: string;
+  shareFees: boolean;
   usdc: ClassicAsset;
   networkPassphrase: string;
 }) {
-  return new TransactionBuilder(new Account(source, sequence), { fee: MOVE_FEE.toString(), networkPassphrase })
-    .addOperation(Operation.payment({ destination, amount: fromStroops(toStroops(amount)), asset: new Asset(usdc.code, usdc.issuer) }))
-    .addMemo(buildMemo(memo))
-    .setTimeout(120)
-    .build();
+  // TransactionBuilder takes a per-operation fee and totals it when building the envelope.
+  const tx = new TransactionBuilder(new Account(source, sequence), { fee: MOVE_FEE.toString(), networkPassphrase })
+    .addOperation(Operation.payment({ destination, amount: fromStroops(toStroops(amount)), asset: new Asset(usdc.code, usdc.issuer) }));
+  if (shareFees) tx.addOperation(Operation.payment({ destination, amount: FEE_SHARE_XLM, asset: Asset.native() }));
+  return tx.addMemo(buildMemo(memo)).setTimeout(120).build();
 }

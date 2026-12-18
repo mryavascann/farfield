@@ -23,6 +23,9 @@ const moveErrors: Record<MoveError, string> = {
   balance: copy.moveBalance, fee: copy.moveNoFee, memo: copy.moveMemo,
 };
 
+type PaymentDraft = Parameters<typeof buildMovePayment>[0];
+type PaymentSigner = ReturnType<typeof keypairFromMnemonic>;
+
 export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort): void {
   const storage = createRecipientStorage(() => window.localStorage);
   const usdc = config.usdcIssuer ? { code: config.usdcAssetCode, issuer: config.usdcIssuer } : undefined;
@@ -217,37 +220,50 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (!record || !horizon || account.step !== 'ready' || screen.step !== 'move' || screen.move.step !== 'entry') return;
     const draft = { ...fields, source: record.recipient, ...account.balance };
     const invalid = validateMove(draft);
-    if (invalid) {
+    if (typeof invalid === 'string') {
       show({ step: 'move', move: { step: 'entry', fields, error: moveErrors[invalid] } }, false);
       return;
     }
     const pending: Screen = { step: 'move', move: { step: 'checking', fields } };
     show(pending, false);
     let error: string | undefined;
+    let shareFees = false;
     try {
       const target = await horizon.account(fields.destination);
-      const failure = validateMove({ ...draft, target });
-      if (failure) error = moveErrors[failure];
+      const plan = validateMove({ ...draft, target });
+      if (typeof plan === 'string') error = moveErrors[plan];
+      else shareFees = plan.shareFees;
     } catch {
       error = copy.networkError;
     }
     if (screen !== pending) return;
-    show({ step: 'move', move: error ? { step: 'entry', fields, error } : { step: 'confirm', fields: { ...fields, amount: fromStroops(toStroops(fields.amount)) } } });
+    show({ step: 'move', move: error ? { step: 'entry', fields, error }
+      : { step: 'confirm', shareFees, fields: { ...fields, amount: fromStroops(toStroops(fields.amount)) } } });
   }
 
-  async function sendPayment(current: RecipientRecord, payment: { destination: string; amount: string; memo?: PaymentMemo }, expiresAt?: number): Promise<{ hash: string } | { error: string }> {
+  async function preparePayment(current: RecipientRecord, payment: { destination: string; amount: string; memo?: PaymentMemo }, kind: 'move' | 'cash'):
+    Promise<{ draft: PaymentDraft; signer: PaymentSigner } | { error: string }> {
     if (!horizon || !usdc) return { error: copy.networkError };
-    let signer: ReturnType<typeof recipientKey>;
+    let signer: PaymentSigner;
     try { signer = recipientKey(current); } catch { return { error: copy.secretError }; }
-    let envelope: string;
     try {
       const source = current.recipient;
       const [sourceAccount, target] = await Promise.all([horizon.account(source), horizon.account(payment.destination)]);
       if (!sourceAccount) return { error: copy.accountNotOpen };
       const draft = { ...sourceAccount, ...payment, source };
-      const invalid = validateMove({ ...draft, target });
-      if (invalid) return { error: moveErrors[invalid] };
-      const tx = buildMovePayment({ ...draft, usdc, networkPassphrase: config.networkPassphrase });
+      const plan = validateMove({ ...draft, target }, kind);
+      if (typeof plan === 'string') return { error: moveErrors[plan] };
+      return { draft: { ...draft, ...plan, usdc, networkPassphrase: config.networkPassphrase }, signer };
+    } catch {
+      return { error: copy.networkError };
+    }
+  }
+
+  async function sendPayment(draft: PaymentDraft, signer: PaymentSigner, expiresAt?: number): Promise<{ hash: string } | { error: string }> {
+    if (!horizon) return { error: copy.networkError };
+    let envelope: string;
+    try {
+      const tx = buildMovePayment(draft);
       tx.sign(signer);
       envelope = tx.toXDR();
     } catch {
@@ -263,10 +279,23 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
 
   async function sendMove(): Promise<void> {
     if (screen.step !== 'move' || screen.move.step !== 'confirm' || !record) return;
-    const { fields } = screen.move;
-    show({ step: 'move', move: { step: 'sending', fields } }, false);
-    const result = await sendPayment(record, fields);
-    show({ step: 'move', move: 'hash' in result ? { step: 'sent', hash: result.hash } : { step: 'failed', error: result.error } });
+    const { fields, shareFees } = screen.move;
+    show({ step: 'move', move: { step: 'sending', fields, shareFees } }, false);
+    const prepared = await preparePayment(record, fields, 'move');
+    if ('error' in prepared) {
+      show({ step: 'move', move: { step: 'failed', error: prepared.error } });
+      void refresh();
+      return;
+    }
+    const willShare = prepared.draft.shareFees;
+    if (willShare && !shareFees) {
+      show({ step: 'move', move: { step: 'confirm', fields, shareFees: true } });
+      return;
+    }
+    if (shareFees !== willShare) show({ step: 'move', move: { step: 'sending', fields, shareFees: willShare } }, false);
+    const result = await sendPayment(prepared.draft, prepared.signer);
+    show({ step: 'move', move: 'hash' in result ? { step: 'sent', hash: result.hash, shareFees: willShare }
+      : { step: 'failed', error: result.error } });
     void refresh();
   }
 
@@ -280,9 +309,10 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   async function cashEffect(cash: CashOutState, current: RecipientRecord): Promise<void> {
     if (cash.step === 'sending') {
       const { destination, amount, memo, memoType } = cash.payment;
-      const result = await sendPayment(current, {
+      const prepared = await preparePayment(current, {
         destination, amount, memo: memo === undefined ? undefined : { type: memoType ?? 'text', value: memo },
-      }, cash.deadline);
+      }, 'cash');
+      const result = 'error' in prepared ? prepared : await sendPayment(prepared.draft, prepared.signer, cash.deadline);
       if (screen.step !== 'cash' || screen.cash !== cash) return;
       cashAction('hash' in result ? { type: 'submitted', hash: result.hash, now: Date.now() } : { type: 'payment-failed', message: result.error });
       void refresh();
