@@ -1,0 +1,756 @@
+/**
+ * Organisation panel DOM. Draws the whole page from the state and the in-memory UI model;
+ * every input has a stable id so focus and typing survive a redraw.
+ */
+import { PRODUCT_NAME } from '../core/brand';
+import type { Claim } from '../core/disburser';
+import { MAX_OPENINGS_PER_TX } from '../core/limits';
+import { toStroops } from '../core/network';
+import { SETUP_STEPS, SETUP_STEP_SECONDS, remainingSetupSeconds, type SetupStepId } from '../core/org-setup';
+import { explorerContractUrl, type PanelConfig } from './config';
+import type { Counters, LedgerReference } from './chain';
+import {
+  byStatus,
+  displayUsdc,
+  ledgerTime,
+  openingCapacity,
+  setupComplete,
+  shortAddress,
+  shortHash,
+  type OrgState,
+  type Registration,
+} from './model';
+import { copy, fill } from './strings';
+
+export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+export type Notice = { text: string; kind: 'status' | 'alert' };
+
+export interface ResultRow {
+  code: string;
+  text: string;
+  ok: boolean;
+}
+
+export interface ResultBlock {
+  title: string;
+  hash?: string;
+  rows: ResultRow[];
+  error?: string;
+  checking?: boolean;
+}
+
+export interface Ui {
+  view: 'officer' | 'manager';
+  setupRunning: boolean;
+  stepStatus: Partial<Record<SetupStepId, StepStatus>>;
+  resetPending: boolean;
+  officerNotice?: Notice;
+  inboxError: boolean;
+  camera: { state: 'off' | 'starting' | 'on'; video?: HTMLVideoElement; error?: string };
+  refDrafts: Record<string, string>;
+  refErrors: Record<string, string>;
+  counters: { state: 'idle' | 'loading' | 'ready' | 'error'; data?: Counters; error?: string; at?: Date };
+  amountDrafts: Record<string, string>;
+  amountErrors: Record<string, string>;
+  selected: Set<string>;
+  sending: boolean;
+  selectionError?: string;
+  results: ResultBlock[];
+  claims: Record<string, Claim | null>;
+  trancheDrafts: Record<string, string>;
+  rowBusy: Record<string, boolean>;
+  rowMessages: Record<string, Notice & { hash?: string }>;
+  unbindPending: Set<string>;
+  compareTarget?: string;
+  compareBusy: 'today' | 'farfield' | null;
+  compareResult?: { recipient: string; hash: string; text: string; ok: boolean };
+  compareError?: string;
+  ledgerRef?: LedgerReference;
+}
+
+export function initialUi(): Ui {
+  return {
+    view: location.hash === '#manager' ? 'manager' : 'officer',
+    setupRunning: false,
+    stepStatus: {},
+    resetPending: false,
+    inboxError: false,
+    camera: { state: 'off' },
+    refDrafts: {},
+    refErrors: {},
+    counters: { state: 'idle' },
+    amountDrafts: {},
+    amountErrors: {},
+    selected: new Set(),
+    sending: false,
+    results: [],
+    claims: {},
+    trancheDrafts: {},
+    rowBusy: {},
+    rowMessages: {},
+    unbindPending: new Set(),
+    compareBusy: null,
+  };
+}
+
+export interface Handlers {
+  startSetup(): void;
+  requestReset(): void;
+  cancelReset(): void;
+  confirmReset(): void;
+  showView(view: Ui['view']): void;
+  paste(text: string): void;
+  startCamera(): void;
+  stopCamera(): void;
+  refDraft(recipient: string, value: string): void;
+  attest(recipient: string): void;
+  refresh(): void;
+  defaultAmount(value: string): void;
+  amountDraft(recipient: string, value: string): void;
+  toggle(recipient: string, on: boolean): void;
+  toggleAll(on: boolean): void;
+  sendSelected(): void;
+  trancheDraft(recipient: string, value: string): void;
+  payTranche(recipient: string): void;
+  requestUnbind(recipient: string): void;
+  cancelUnbind(recipient: string): void;
+  confirmUnbind(recipient: string): void;
+  compareTarget(recipient: string): void;
+  compareToday(): void;
+  compareFarfield(): void;
+}
+
+export interface ViewModel {
+  config: PanelConfig;
+  state: OrgState | null;
+  ui: Ui;
+  storageOk: boolean;
+}
+
+// ---------------------------------------------------------------- helpers
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  if (className) n.className = className;
+  return n;
+}
+
+function btn(text: string, onClick: () => void, opts: { primary?: boolean; disabled?: boolean; id?: string; danger?: boolean } = {}): HTMLButtonElement {
+  const b = el('button', text);
+  b.type = 'button';
+  if (opts.primary) b.classList.add('primary');
+  if (opts.danger) b.classList.add('danger');
+  if (opts.id) b.id = opts.id;
+  b.disabled = !!opts.disabled;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+function para(text: string, role?: 'status' | 'alert', className?: string): HTMLParagraphElement {
+  const p = el('p', text, className);
+  if (role) p.setAttribute('role', role);
+  return p;
+}
+
+function notice(n: Notice | undefined): HTMLParagraphElement | null {
+  if (!n) return null;
+  return para(n.text, n.kind, n.kind === 'alert' ? 'notice error' : 'notice');
+}
+
+function link(text: string, href: string): HTMLAnchorElement {
+  const a = el('a', text);
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  return a;
+}
+
+function txLink(config: PanelConfig, hash: string, text = shortHash(hash)): HTMLAnchorElement {
+  const a = link(text, config.explorerTxUrl + hash);
+  a.className = 'hash';
+  a.title = hash;
+  return a;
+}
+
+/** Safe id fragment for a G... address. */
+const idFor = (prefix: string, recipient: string) => `${prefix}-${recipient}`;
+
+function field(id: string, label: string, input: HTMLInputElement | HTMLTextAreaElement, hint?: string): HTMLDivElement {
+  const wrap = el('div', undefined, 'field');
+  const l = el('label', label);
+  l.htmlFor = id;
+  input.id = id;
+  wrap.append(l);
+  if (hint) {
+    const h = para(hint, undefined, 'hint');
+    h.id = `${id}-hint`;
+    input.setAttribute('aria-describedby', h.id);
+    wrap.append(h);
+  }
+  wrap.append(input);
+  return wrap;
+}
+
+function textInput(value: string, onInput: (v: string) => void, opts: { decimal?: boolean; invalid?: boolean } = {}): HTMLInputElement {
+  const i = el('input');
+  i.type = 'text';
+  i.value = value;
+  i.autocomplete = 'off';
+  i.spellcheck = false;
+  if (opts.decimal) i.inputMode = 'decimal';
+  if (opts.invalid) i.setAttribute('aria-invalid', 'true');
+  i.addEventListener('input', () => onInput(i.value));
+  return i;
+}
+
+function errorFor(input: HTMLElement, id: string, text: string | undefined): HTMLParagraphElement | null {
+  if (!text) return null;
+  const p = para(text, undefined, 'field-error');
+  p.id = `${id}-error`;
+  const prev = input.getAttribute('aria-describedby');
+  input.setAttribute('aria-describedby', prev ? `${prev} ${p.id}` : p.id);
+  return p;
+}
+
+function estimateDate(ledger: number, ref: LedgerReference | undefined): string {
+  if (!ref) return '…';
+  return ledgerTime(ledger, ref).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+// ---------------------------------------------------------------- page
+
+export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
+  const active = document.activeElement as HTMLInputElement | null;
+  const focusId = active?.id;
+  const selection = active && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
+
+  const header = el('header', undefined, 'panel-header');
+  const title = el('h1');
+  title.append(`${PRODUCT_NAME} · ${copy.heading} `);
+  title.append(el('span', copy.testnet, 'badge'));
+  header.append(title, para(copy.keysNote, undefined, 'keys-note'));
+
+  const main = el('div', undefined, 'panel-body');
+  if (!vm.storageOk) main.append(para(copy.storageError, 'alert', 'notice error'));
+  main.append(drawSetup(vm, h));
+  if (vm.state && setupComplete(vm.state)) {
+    main.append(drawViews(vm, h));
+  }
+  root.replaceChildren(header, main);
+
+  if (focusId) {
+    const again = document.getElementById(focusId) as HTMLInputElement | null;
+    if (again && again !== document.activeElement) {
+      again.focus();
+      if (selection && 'setSelectionRange' in again && typeof selection[0] === 'number') {
+        try {
+          again.setSelectionRange(selection[0], selection[1] ?? selection[0]);
+        } catch {
+          /* not a text field */
+        }
+      }
+    }
+  }
+}
+
+function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
+  const { state, ui, config } = vm;
+  const section = el('section', undefined, 'setup');
+  section.setAttribute('aria-labelledby', 'setup-title');
+  const complete = setupComplete(state);
+  const heading = el('h2', complete ? copy.contract : copy.setupTitle);
+  heading.id = 'setup-title';
+  section.append(heading);
+
+  if (!complete) section.append(para(copy.setupIntro));
+
+  const done = state?.setup.done ?? [];
+  const started = !!state;
+  if (started && !complete) {
+    const list = el('ol', undefined, 'steps');
+    for (const step of SETUP_STEPS) {
+      const status: StepStatus = ui.stepStatus[step] ?? (done.includes(step) ? 'done' : state?.setup.error?.step === step ? 'failed' : 'pending');
+      const li = el('li', undefined, `step step-${status}`);
+      li.append(el('span', copy.steps[step], 'step-label'), ' ');
+      const statusText = {
+        pending: copy.stepPending, running: copy.stepRunning, done: copy.stepDone, failed: copy.stepFailed, skipped: copy.stepSkipped,
+      }[status];
+      li.append(el('span', `${statusText}${status === 'pending' || status === 'running' ? ` · ${fill(copy.stepSeconds, { seconds: SETUP_STEP_SECONDS[step] })}` : ''}`, 'step-status'));
+      list.append(li);
+    }
+    section.append(list);
+    const live = para(ui.setupRunning ? fill(copy.setupRunning, { seconds: remainingSetupSeconds(done) }) : '', 'status');
+    section.append(live);
+  }
+  if (state) {
+    const txs = Object.entries(state.setup.txs);
+    if (txs.length) {
+      const list = el('ul', undefined, 'tx-list');
+      for (const [name, hash] of txs) {
+        const li = el('li', `${name}: `);
+        li.append(txLink(config, hash));
+        list.append(li);
+      }
+      const details = el('details');
+      details.open = !complete;
+      details.append(el('summary', `${copy.txLink}s (${txs.length})`), list);
+      section.append(details);
+    }
+  }
+  if (state?.setup.error && !ui.setupRunning) {
+    section.append(
+      para(fill(copy.setupFailed, { step: copy.steps[state.setup.error.step], message: state.setup.error.message }), 'alert', 'notice error'),
+      btn(copy.setupRetry, h.startSetup, { primary: true, id: 'setup-retry' }),
+      para(copy.setupRetryNote, undefined, 'hint'),
+    );
+  } else if (!started) {
+    section.append(btn(copy.setupStart, h.startSetup, { primary: true, id: 'setup-start', disabled: ui.setupRunning }));
+  }
+
+  if (complete && state?.setup.contractId) {
+    const c = state.setup.contractId;
+    const p = el('p', undefined, 'contract-id');
+    p.append(el('code', c), ' ');
+    p.append(link(copy.contractLink, explorerContractUrl(config, c)));
+    section.append(para(copy.setupDone, 'status'), p);
+  }
+  if (state && !ui.setupRunning) {
+    if (ui.resetPending) {
+      const box = el('div', undefined, 'confirm');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', copy.reset);
+      box.append(para(copy.resetWarning), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm' }), btn(copy.cancel, h.cancelReset, { id: 'reset-cancel' }));
+      section.append(box);
+    } else {
+      section.append(btn(copy.reset, h.requestReset, { id: 'reset' }));
+    }
+  }
+  return section;
+}
+
+function drawViews(vm: ViewModel, h: Handlers): HTMLElement {
+  const wrap = el('div', undefined, 'views');
+  const nav = el('nav');
+  nav.setAttribute('aria-label', copy.viewsLabel);
+  const officer = btn(copy.officerTab, () => h.showView('officer'), { id: 'tab-officer' });
+  const manager = btn(copy.managerTab, () => h.showView('manager'), { id: 'tab-manager' });
+  officer.setAttribute('aria-pressed', String(vm.ui.view === 'officer'));
+  manager.setAttribute('aria-pressed', String(vm.ui.view === 'manager'));
+  nav.append(officer, manager);
+  wrap.append(nav, para(copy.sharedNote, undefined, 'shared-note'));
+  wrap.append(vm.ui.view === 'officer' ? drawOfficer(vm, h) : drawManager(vm, h));
+  return wrap;
+}
+
+// ---------------------------------------------------------------- officer
+
+function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
+  const { state, ui, config } = vm;
+  const s = state!;
+  const section = el('section', undefined, 'officer');
+  section.setAttribute('aria-labelledby', 'officer-title');
+  const heading = el('h2', copy.officerTitle);
+  heading.id = 'officer-title';
+  heading.tabIndex = -1;
+  section.append(heading);
+  section.append(para(config.served === 'kiosk' ? copy.inboxKiosk : copy.inboxHosted, undefined, 'hint'));
+  if (ui.inboxError) section.append(para(copy.inboxKioskError, 'status', 'notice'));
+
+  // intake
+  const intake = el('div', undefined, 'intake');
+  const form = el('form');
+  const area = el('textarea');
+  area.rows = 3;
+  area.spellcheck = false;
+  area.autocomplete = 'off';
+  area.setAttribute('autocapitalize', 'none');
+  const submit = el('button', copy.pasteAdd);
+  submit.type = 'submit';
+  form.append(field('paste-token', copy.pasteLabel, area), submit);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    h.paste(area.value);
+  });
+  intake.append(form);
+  const cam = el('div', undefined, 'camera');
+  if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start' }));
+  else {
+    if (ui.camera.video) cam.append(ui.camera.video);
+    cam.append(para(ui.camera.state === 'starting' ? copy.scanStarting : copy.scanHint, 'status'), btn(copy.scanStop, h.stopCamera, { id: 'scan-stop' }));
+  }
+  if (ui.camera.error) cam.append(para(ui.camera.error, 'alert', 'notice error'));
+  intake.append(cam);
+  section.append(intake);
+  const live = notice(ui.officerNotice);
+  if (live) section.append(live);
+
+  // new registrations
+  const received = byStatus(s, 'received');
+  section.append(el('h3', `${copy.newTitle} (${received.length})`));
+  if (!received.length) section.append(para(copy.noNew, undefined, 'empty'));
+  const list = el('ul', undefined, 'cards');
+  for (const r of received) list.append(drawReceived(r, vm, h));
+  if (received.length) section.append(list);
+
+  const attested = byStatus(s, 'attested');
+  section.append(el('h3', `${copy.attestedTitle} (${attested.length})`));
+  if (!attested.length) section.append(para(copy.noAttested, undefined, 'empty'));
+  else {
+    const ul = el('ul', undefined, 'plain');
+    for (const r of attested) ul.append(el('li', fill(copy.attestedLine, { code: r.addressCode, ref: r.ref ?? '' })));
+    section.append(ul);
+  }
+  return section;
+}
+
+function drawReceived(r: Registration, vm: ViewModel, h: Handlers): HTMLLIElement {
+  const { ui } = vm;
+  const li = el('li', undefined, 'card');
+  const ask = el('p', undefined, 'ask-code');
+  const text = fill(copy.askCode, { code: r.addressCode });
+  const at = text.indexOf(r.addressCode);
+  ask.append(text.slice(0, at), el('strong', r.addressCode, 'code'), text.slice(at + r.addressCode.length));
+  li.append(ask);
+  const meta = el('p', undefined, 'meta');
+  meta.append(fill(copy.address, { address: shortAddress(r.recipient) }), ' · ', copy.source[r.source]);
+  meta.title = r.recipient;
+  li.append(meta);
+  li.append(para(fill(copy.validUntil, { ledger: r.validUntilLedger, date: estimateDate(r.validUntilLedger, ui.ledgerRef) }), undefined, 'meta'));
+
+  const inspector = el('div', undefined, 'inspector');
+  inspector.append(el('h4', copy.inspectorTitle));
+  const lines = el('ul', undefined, 'plain');
+  for (const t of [copy.signedTrust, copy.signedAmount, copy.signedSender, copy.signedOrg]) lines.append(el('li', t));
+  inspector.append(lines);
+  const raw = el('details');
+  const token = el('p', r.token, 'token');
+  raw.append(el('summary', copy.rawToken), token);
+  inspector.append(raw);
+  li.append(inspector);
+
+  const form = el('form', undefined, 'attest');
+  const id = idFor('ref', r.recipient);
+  const input = textInput(ui.refDrafts[r.recipient] ?? '', (v) => h.refDraft(r.recipient, v), { invalid: !!ui.refErrors[r.recipient] });
+  const f = field(id, copy.refLabel, input, copy.refHint);
+  const err = errorFor(input, id, ui.refErrors[r.recipient]);
+  if (err) f.append(err);
+  const hashLine = el('p', undefined, 'claim-hash');
+  hashLine.id = idFor('hash', r.recipient);
+  hashLine.setAttribute('aria-live', 'polite');
+  const submit = el('button', copy.attest);
+  submit.type = 'submit';
+  submit.className = 'primary';
+  submit.id = idFor('attest', r.recipient);
+  form.append(f, hashLine, submit);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    h.attest(r.recipient);
+  });
+  li.append(form);
+  return li;
+}
+
+/** Fill the claim-hash line of a card without a redraw (called while typing). */
+export function showClaimHash(recipient: string, hash: string | null): void {
+  const line = document.getElementById(idFor('hash', recipient));
+  if (!line) return;
+  line.replaceChildren();
+  if (!hash) return;
+  line.append(fill(copy.claimHash, { hash: shortHash(hash) }), ' — ', el('span', copy.hashNote, 'hint'));
+}
+
+// ---------------------------------------------------------------- manager
+
+function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
+  const { ui } = vm;
+  const section = el('section', undefined, 'counters');
+  section.setAttribute('aria-labelledby', 'counters-title');
+  const heading = el('h3', copy.countersTitle);
+  heading.id = 'counters-title';
+  section.append(heading);
+  const data = ui.counters.data;
+  const dl = el('dl', undefined, 'stats');
+  const add = (label: string, value: string) => {
+    const d = el('div');
+    d.append(el('dt', label), el('dd', value));
+    dl.append(d);
+  };
+  add(copy.accountsOpened, data ? String(data.stats.accountsOpened) : '…');
+  add(copy.totalPaid, data ? displayUsdc(data.stats.totalPaid) : '…');
+  add(copy.contractXlm, data ? displayUsdc(data.xlm) : '…');
+  add(copy.contractUsdc, data ? displayUsdc(data.usdc) : '…');
+  add(copy.capacity, data ? String(openingCapacity(data.xlm, data.config.openingXlm)) : '…');
+  section.append(dl);
+  const status = para(
+    ui.counters.state === 'loading' ? copy.refreshing : ui.counters.state === 'error' ? fill(copy.countersError, { message: ui.counters.error ?? '' }) : ui.counters.at ? fill(copy.updated, { time: ui.counters.at.toLocaleTimeString('en') }) : '',
+    ui.counters.state === 'error' ? 'alert' : 'status',
+    'hint',
+  );
+  section.append(status, btn(copy.refresh, h.refresh, { id: 'refresh', disabled: ui.counters.state === 'loading' }));
+  return section;
+}
+
+function drawManager(vm: ViewModel, h: Handlers): HTMLElement {
+  const { state, ui } = vm;
+  const s = state!;
+  const section = el('section', undefined, 'manager');
+  section.setAttribute('aria-labelledby', 'manager-title');
+  const heading = el('h2', copy.managerTitle);
+  heading.id = 'manager-title';
+  heading.tabIndex = -1;
+  section.append(heading, drawCounters(vm, h));
+
+  const cap = ui.counters.data?.config.firstTrancheCap;
+  const defaults = el('div', undefined, 'defaults');
+  const def = textInput(s.defaultAmount, h.defaultAmount, { decimal: true });
+  defaults.append(field('default-amount', copy.defaultAmount, def, cap !== undefined ? fill(copy.capNote, { cap: displayUsdc(cap) }) : undefined));
+  section.append(defaults);
+
+  section.append(drawReady(vm, h), drawCompare(vm, h), drawPaid(vm, h));
+  return section;
+}
+
+function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
+  const { state, ui } = vm;
+  const s = state!;
+  const section = el('section', undefined, 'ready');
+  section.setAttribute('aria-labelledby', 'ready-title');
+  const ready = byStatus(s, 'attested');
+  const heading = el('h3', `${copy.readyTitle} (${ready.length})`);
+  heading.id = 'ready-title';
+  section.append(heading);
+  if (!ready.length) section.append(para(copy.noReady, undefined, 'empty'));
+  else {
+    section.append(para(fill(copy.batchNote, { max: MAX_OPENINGS_PER_TX }), undefined, 'hint'));
+    const all = el('input');
+    all.type = 'checkbox';
+    all.id = 'select-all';
+    all.checked = ready.every((r) => ui.selected.has(r.recipient));
+    all.disabled = ui.sending;
+    all.addEventListener('change', () => h.toggleAll(all.checked));
+    const allLabel = el('label', undefined, 'check');
+    allLabel.append(all, ` ${copy.selectAll}`);
+    section.append(allLabel);
+
+    const table = el('table', undefined, 'ready-table');
+    const head = el('thead');
+    const hr = el('tr');
+    for (const t of ['', ...copy.columns]) {
+      const th = el('th', t);
+      th.scope = 'col';
+      if (!t) th.append(el('span', copy.selectAll, 'visually-hidden'));
+      hr.append(th);
+    }
+    head.append(hr);
+    const body = el('tbody');
+    for (const r of ready) {
+      const tr = el('tr');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.id = idFor('sel', r.recipient);
+      box.checked = ui.selected.has(r.recipient);
+      box.disabled = ui.sending;
+      box.setAttribute('aria-label', fill(copy.select, { code: r.addressCode }));
+      box.addEventListener('change', () => h.toggle(r.recipient, box.checked));
+      const c1 = el('td');
+      c1.append(box);
+      const amount = textInput(ui.amountDrafts[r.recipient] ?? s.defaultAmount, (v) => h.amountDraft(r.recipient, v), {
+        decimal: true,
+        invalid: !!ui.amountErrors[r.recipient],
+      });
+      amount.id = idFor('amt', r.recipient);
+      amount.disabled = ui.sending;
+      amount.setAttribute('aria-label', fill(copy.amountFor, { code: r.addressCode }));
+      const c5 = el('td');
+      c5.append(amount);
+      const e = errorFor(amount, amount.id, ui.amountErrors[r.recipient]);
+      if (e) c5.append(e);
+      const addr = el('td', shortAddress(r.recipient));
+      addr.title = r.recipient;
+      tr.append(c1, el('td', r.addressCode, 'code-cell'), el('td', r.ref ?? ''), addr, c5);
+      body.append(tr);
+    }
+    table.append(head, body);
+    const scroll = el('div', undefined, 'table-scroll');
+    scroll.append(table);
+    section.append(scroll);
+    if (ui.selectionError) section.append(para(ui.selectionError, 'alert', 'notice error'));
+    section.append(btn(copy.sendSelected, h.sendSelected, { primary: true, id: 'send-selected', disabled: ui.sending || ui.selected.size === 0 }));
+    if (ui.sending) section.append(para(copy.sending, 'status'));
+  }
+
+  if (ui.results.length) {
+    const res = el('div', undefined, 'results');
+    res.setAttribute('aria-live', 'polite');
+    res.append(el('h4', copy.resultsTitle));
+    for (const b of ui.results) {
+      const block = el('div', undefined, 'result');
+      const t = el('p', b.title, b.error ? 'notice error' : undefined);
+      if (b.hash) t.append(' · ', txLink(vm.config, b.hash));
+      block.append(t);
+      if (b.error) block.append(para(b.error, 'alert', 'notice error'));
+      if (b.checking) block.append(para(copy.effectsChecking, 'status', 'hint'));
+      if (b.rows.length) {
+        const ul = el('ul', undefined, 'plain');
+        for (const row of b.rows) ul.append(el('li', `${row.code}: ${row.text}`, row.ok ? 'ok' : 'warn'));
+        block.append(ul);
+      }
+      res.append(block);
+    }
+    section.append(res);
+  }
+  return section;
+}
+
+function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
+  const { state, ui, config } = vm;
+  const s = state!;
+  const section = el('section', undefined, 'compare');
+  section.setAttribute('aria-labelledby', 'compare-title');
+  const heading = el('h3', copy.compareTitle);
+  heading.id = 'compare-title';
+  section.append(heading, para(copy.compareIntro, undefined, 'hint'));
+  const candidates = s.registrations.filter((r) => r.status === 'attested' || r.recipient === ui.compareTarget);
+  if (!candidates.length) {
+    section.append(para(copy.compareNone, undefined, 'empty'));
+    return section;
+  }
+  const target = candidates.find((r) => r.recipient === ui.compareTarget) ?? candidates[0]!;
+  const select = el('select');
+  select.id = 'compare-target';
+  select.disabled = ui.compareBusy !== null;
+  for (const r of candidates) {
+    const o = el('option', `${r.addressCode} · ${r.ref ?? ''} · ${shortAddress(r.recipient)}`);
+    o.value = r.recipient;
+    o.selected = r.recipient === target.recipient;
+    select.append(o);
+  }
+  select.addEventListener('change', () => h.compareTarget(select.value));
+  const wrap = el('div', undefined, 'field');
+  const label = el('label', copy.compareChoose);
+  label.htmlFor = select.id;
+  wrap.append(label, select);
+  section.append(wrap);
+
+  const cards = el('div', undefined, 'compare-cards');
+  const left = el('article', undefined, 'compare-card');
+  left.append(el('h4', copy.todayTitle));
+  const c = target.comparison;
+  if (c) {
+    const p = para(fill(copy.todayFailed, { code: c.resultCode }), undefined, c.ledgerFailed ? 'failed' : undefined);
+    left.append(p);
+    const lp = el('p');
+    lp.append(txLink(config, c.classicHash, `${copy.txLink} ${shortHash(c.classicHash)}`));
+    left.append(lp);
+  } else {
+    left.append(btn(copy.todaySend, h.compareToday, { id: 'compare-today', disabled: ui.compareBusy !== null || target.status !== 'attested' }));
+  }
+  if (ui.compareBusy === 'today') left.append(para(copy.working, 'status'));
+  left.append(para(copy.todayNote, undefined, 'hint'));
+
+  const right = el('article', undefined, 'compare-card');
+  right.append(el('h4', PRODUCT_NAME));
+  const opened = target.payments.find((p) => p.kind === 'opening');
+  if (opened) {
+    const res = ui.compareResult?.recipient === target.recipient ? ui.compareResult : undefined;
+    right.append(para(res ? res.text : `${displayUsdc(toStroops(opened.amount))} USDC`, undefined, res && !res.ok ? 'warn' : 'ok'));
+    const lp = el('p');
+    lp.append(txLink(config, opened.hash, `${copy.txLink} ${shortHash(opened.hash)}`));
+    right.append(lp);
+  } else {
+    right.append(
+      btn(copy.farfieldSend, h.compareFarfield, { primary: true, id: 'compare-farfield', disabled: !c || ui.compareBusy !== null || ui.sending }),
+    );
+    if (!c) right.append(para(copy.farfieldFirst, undefined, 'hint'));
+  }
+  if (ui.compareBusy === 'farfield') right.append(para(copy.working, 'status'));
+  cards.append(left, right);
+  section.append(cards);
+  if (ui.compareError) section.append(para(ui.compareError, 'alert', 'notice error'));
+  return section;
+}
+
+function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
+  const { state, ui, config } = vm;
+  const s = state!;
+  const section = el('section', undefined, 'paid');
+  section.setAttribute('aria-labelledby', 'paid-title');
+  const paid = byStatus(s, 'paid');
+  const heading = el('h3', `${copy.paidTitle} (${paid.length})`);
+  heading.id = 'paid-title';
+  section.append(heading);
+  if (!paid.length) section.append(para(copy.noPaid, undefined, 'empty'));
+  const list = el('ul', undefined, 'cards');
+  for (const r of paid) {
+    const li = el('li', undefined, 'card');
+    const line = el('p', fill(copy.paidRow, { code: r.addressCode, ref: r.ref ?? '', address: shortAddress(r.recipient) }), 'paid-line');
+    line.title = r.recipient;
+    li.append(line);
+    const claim = ui.claims[r.recipient];
+    li.append(
+      para(
+        claim ? fill(copy.paidTotals, { tranches: claim.tranchesPaid, total: displayUsdc(claim.totalPaid) }) : fill(copy.paidTotalsLocal, { tranches: r.payments.length }),
+        undefined,
+        'meta',
+      ),
+    );
+    const last = r.payments[r.payments.length - 1];
+    if (last) {
+      const lp = el('p', undefined, 'meta');
+      lp.append(last.kind === 'opening' ? copy.lastOpening : fill(copy.lastTranche, { tranche: last.tranche }), txLink(config, last.hash));
+      li.append(lp);
+    }
+    const busy = !!ui.rowBusy[r.recipient];
+    const form = el('form', undefined, 'tranche');
+    const id = idFor('tranche', r.recipient);
+    const input = textInput(ui.trancheDrafts[r.recipient] ?? s.defaultAmount, (v) => h.trancheDraft(r.recipient, v), { decimal: true });
+    input.disabled = busy;
+    const f = field(id, fill(copy.nextAmount, { code: r.addressCode }), input, copy.noRecipientSignature);
+    const submit = el('button', copy.nextTranche);
+    submit.type = 'submit';
+    submit.id = idFor('pay', r.recipient);
+    submit.disabled = busy;
+    form.append(f, submit);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      h.payTranche(r.recipient);
+    });
+    li.append(form);
+    const msg = ui.rowMessages[r.recipient];
+    if (msg) {
+      const p = para(msg.text, msg.kind, msg.kind === 'alert' ? 'notice error' : 'notice');
+      if (msg.hash) p.append(' ', txLink(config, msg.hash));
+      li.append(p);
+    }
+    if (ui.unbindPending.has(r.recipient)) {
+      const box = el('div', undefined, 'confirm');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', copy.unbind);
+      box.append(
+        para(copy.unbindWarning),
+        btn(copy.unbindConfirm, () => h.confirmUnbind(r.recipient), { danger: true, id: idFor('unbind-confirm', r.recipient), disabled: busy }),
+        btn(copy.cancel, () => h.cancelUnbind(r.recipient), { id: idFor('unbind-cancel', r.recipient), disabled: busy }),
+      );
+      li.append(box);
+    } else {
+      li.append(btn(copy.unbind, () => h.requestUnbind(r.recipient), { id: idFor('unbind', r.recipient), disabled: busy }));
+    }
+    list.append(li);
+  }
+  if (paid.length) section.append(list);
+
+  const unbound = byStatus(s, 'unbound');
+  if (unbound.length) {
+    section.append(el('h4', `${copy.unboundTitle} (${unbound.length})`));
+    const ul = el('ul', undefined, 'plain');
+    for (const r of unbound) {
+      const li = el('li', `${r.addressCode} · ${r.ref ?? ''} · ${shortAddress(r.recipient)}`);
+      const hash = ui.rowMessages[r.recipient]?.hash;
+      if (hash) li.append(' · ', txLink(config, hash));
+      ul.append(li);
+    }
+    section.append(ul);
+  }
+  return section;
+}

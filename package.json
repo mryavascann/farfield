@@ -16,7 +16,9 @@
     "evidence": "tsx scripts/evidence.ts",
     "measure:batch": "tsx scripts/measure-batch.ts",
     "build:recipient": "tsx scripts/build-recipient.ts",
-    "kiosk": "npm run build:recipient && tsx server/kiosk.ts",
+    "build:org": "tsx scripts/build-org.ts",
+    "build:site": "tsx scripts/build-site.ts",
+    "kiosk": "npm run build:recipient && npm run build:org && tsx server/kiosk.ts",
     "m0:insecure": "tsx scripts/insecure-context/serve.ts"
   },
   "dependencies": {

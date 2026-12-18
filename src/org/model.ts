@@ -1,0 +1,413 @@
+/**
+ * Organisation panel state and rules. Pure: no DOM, no network, no clock (callers pass `now`).
+ * The state is what the panel keeps in localStorage under `farfield-org/v1`.
+ */
+import { StrKey } from '@stellar/stellar-sdk/base';
+import { addressCode } from '../core/address-code';
+import { fromStroops, toStroops } from '../core/network';
+import { SETUP_STEPS, type SetupStepId } from '../core/org-setup';
+import { decodeRegistrationToken, TokenError, type DecodedRegistrationToken } from '../core/token';
+
+export const STORAGE_KEY = 'farfield-org/v1';
+export const DEFAULT_AMOUNT = '37.42';
+/** Beneficiary references are short labels such as `HH-0042`. */
+export const MAX_REF_LENGTH = 64;
+const SECONDS_PER_LEDGER = 5;
+
+export type RegistrationSource = 'kiosk' | 'paste' | 'scan' | 'tab';
+export type RegistrationStatus = 'received' | 'attested' | 'paid' | 'unbound';
+
+export interface PaymentRecord {
+  kind: 'opening' | 'tranche';
+  hash: string;
+  /** 7-decimal USDC amount. */
+  amount: string;
+  tranche: number;
+  at: string;
+}
+
+export interface Comparison {
+  classicHash: string;
+  resultCode: string;
+  ledgerFailed: boolean;
+}
+
+export interface Registration {
+  token: string;
+  recipient: string;
+  addressCode: string;
+  validUntilLedger: number;
+  receivedAt: string;
+  source: RegistrationSource;
+  status: RegistrationStatus;
+  /** Beneficiary reference typed by the officer (stays in this browser). */
+  ref?: string;
+  /** sha256(programSalt, ref), hex: the only part of the reference that goes on chain. */
+  claimId?: string;
+  /** Officer's Ed25519 signature over the contract's attestation payload, hex. */
+  attestation?: string;
+  attestedAt?: string;
+  payments: PaymentRecord[];
+  comparison?: Comparison;
+}
+
+export interface StoredKeys {
+  admin: string;
+  sender: string;
+  officer: string;
+}
+
+export interface SetupProgress {
+  done: SetupStepId[];
+  txs: Record<string, string>;
+  contractId?: string;
+  error?: { step: SetupStepId; message: string };
+}
+
+export interface OrgState {
+  version: 1;
+  network: 'testnet';
+  createdAt: string;
+  /** TESTNET secret keys made in this browser. */
+  keys: StoredKeys;
+  programSalt: string;
+  setup: SetupProgress;
+  registrations: Registration[];
+  defaultAmount: string;
+}
+
+export function newOrgState(keys: StoredKeys, programSalt: string, now: string): OrgState {
+  return {
+    version: 1,
+    network: 'testnet',
+    createdAt: now,
+    keys,
+    programSalt,
+    setup: { done: [], txs: {} },
+    registrations: [],
+    defaultAmount: DEFAULT_AMOUNT,
+  };
+}
+
+export function setupComplete(state: OrgState | null): boolean {
+  return !!state && SETUP_STEPS.every((s) => state.setup.done.includes(s)) && !!state.setup.contractId;
+}
+
+// ---------------------------------------------------------------- persistence
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isString = (v: unknown): v is string => typeof v === 'string';
+const STATUSES: readonly RegistrationStatus[] = ['received', 'attested', 'paid', 'unbound'];
+const SOURCES: readonly RegistrationSource[] = ['kiosk', 'paste', 'scan', 'tab'];
+
+function readPayment(v: unknown): PaymentRecord | null {
+  if (!isObject(v)) return null;
+  if ((v.kind !== 'opening' && v.kind !== 'tranche') || !isString(v.hash) || !isString(v.amount) || !isString(v.at)) return null;
+  if (!Number.isInteger(v.tranche)) return null;
+  return { kind: v.kind, hash: v.hash, amount: v.amount, tranche: v.tranche as number, at: v.at };
+}
+
+function readRegistration(v: unknown): Registration | null {
+  if (!isObject(v)) return null;
+  if (!isString(v.token) || !isString(v.recipient) || !StrKey.isValidEd25519PublicKey(v.recipient)) return null;
+  if (!isString(v.addressCode) || !Number.isInteger(v.validUntilLedger) || !isString(v.receivedAt)) return null;
+  if (!STATUSES.includes(v.status as RegistrationStatus) || !SOURCES.includes(v.source as RegistrationSource)) return null;
+  const r: Registration = {
+    token: v.token,
+    recipient: v.recipient,
+    addressCode: v.addressCode,
+    validUntilLedger: v.validUntilLedger as number,
+    receivedAt: v.receivedAt,
+    source: v.source as RegistrationSource,
+    status: v.status as RegistrationStatus,
+    payments: Array.isArray(v.payments) ? v.payments.map(readPayment).filter((p): p is PaymentRecord => p !== null) : [],
+  };
+  if (isString(v.ref)) r.ref = v.ref;
+  if (isString(v.claimId) && /^[0-9a-f]{64}$/.test(v.claimId)) r.claimId = v.claimId;
+  if (isString(v.attestation) && /^[0-9a-f]{128}$/.test(v.attestation)) r.attestation = v.attestation;
+  if (isString(v.attestedAt)) r.attestedAt = v.attestedAt;
+  if (isObject(v.comparison) && isString(v.comparison.classicHash) && isString(v.comparison.resultCode)) {
+    r.comparison = { classicHash: v.comparison.classicHash, resultCode: v.comparison.resultCode, ledgerFailed: v.comparison.ledgerFailed === true };
+  }
+  if ((r.status === 'attested' || r.status === 'paid') && (!r.claimId || !r.attestation || !r.ref)) return null;
+  return r;
+}
+
+/** Saved state, or null when there is none or it cannot be trusted. */
+export function parseOrgState(text: string | null): OrgState | null {
+  if (!text) return null;
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(v) || v.version !== 1 || v.network !== 'testnet' || !isString(v.createdAt) || !isString(v.programSalt)) return null;
+  const k = v.keys;
+  if (!isObject(k) || ![k.admin, k.sender, k.officer].every((s) => isString(s) && StrKey.isValidEd25519SecretSeed(s))) return null;
+  const s = v.setup;
+  if (!isObject(s) || !Array.isArray(s.done) || !isObject(s.txs)) return null;
+  const done = s.done.filter((d): d is SetupStepId => SETUP_STEPS.includes(d as SetupStepId));
+  const txs: Record<string, string> = {};
+  for (const [name, hash] of Object.entries(s.txs)) if (isString(hash)) txs[name] = hash;
+  const setup: SetupProgress = { done, txs };
+  if (isString(s.contractId) && StrKey.isValidContract(s.contractId)) setup.contractId = s.contractId;
+  if (isObject(s.error) && SETUP_STEPS.includes(s.error.step as SetupStepId) && isString(s.error.message)) {
+    setup.error = { step: s.error.step as SetupStepId, message: s.error.message };
+  }
+  const registrations = Array.isArray(v.registrations)
+    ? v.registrations.map(readRegistration).filter((r): r is Registration => r !== null)
+    : [];
+  return {
+    version: 1,
+    network: 'testnet',
+    createdAt: v.createdAt,
+    keys: { admin: k.admin as string, sender: k.sender as string, officer: k.officer as string },
+    programSalt: v.programSalt,
+    setup,
+    registrations,
+    defaultAmount: isString(v.defaultAmount) && parseAmount(v.defaultAmount).ok ? v.defaultAmount : DEFAULT_AMOUNT,
+  };
+}
+
+// ---------------------------------------------------------------- registrations
+
+export type TokenProblem =
+  | { kind: 'invalid'; code: string }
+  | { kind: 'wrong-contract' }
+  | { kind: 'expired'; validUntilLedger: number }
+  | { kind: 'duplicate'; registration: Registration };
+
+export interface TokenCheck {
+  networkPassphrase: string;
+  usdcSac: string;
+  /** Latest ledger known to the panel; tokens at or below it are refused. */
+  currentLedger?: number;
+}
+
+export function checkToken(text: string, c: TokenCheck): { decoded: DecodedRegistrationToken } | { problem: TokenProblem } {
+  let decoded: DecodedRegistrationToken;
+  try {
+    decoded = decodeRegistrationToken(text, c.networkPassphrase);
+  } catch (e) {
+    return { problem: { kind: 'invalid', code: e instanceof TokenError ? e.code : 'BAD_TOKEN' } };
+  }
+  if (decoded.usdcSac !== c.usdcSac) return { problem: { kind: 'wrong-contract' } };
+  if (c.currentLedger !== undefined && decoded.validUntilLedger <= c.currentLedger) {
+    return { problem: { kind: 'expired', validUntilLedger: decoded.validUntilLedger } };
+  }
+  return { decoded };
+}
+
+export interface AddResult {
+  state: OrgState;
+  registration?: Registration;
+  problem?: TokenProblem;
+  /** True when the state changed. */
+  changed: boolean;
+}
+
+/**
+ * Add a token. The same recipient arriving again replaces its token only while nothing
+ * was done with it yet; afterwards it is reported as a duplicate.
+ */
+export function addRegistration(state: OrgState, text: string, source: RegistrationSource, now: string, c: TokenCheck): AddResult {
+  const checked = checkToken(text, c);
+  if ('problem' in checked) return { state, problem: checked.problem, changed: false };
+  const { decoded } = checked;
+  const token = text.trim();
+  const existing = state.registrations.find((r) => r.recipient === decoded.recipient);
+  if (existing) {
+    if (existing.token === token || existing.status !== 'received') {
+      return { state, registration: existing, problem: { kind: 'duplicate', registration: existing }, changed: false };
+    }
+    const replaced: Registration = { ...existing, token, validUntilLedger: decoded.validUntilLedger, receivedAt: now, source };
+    return { state: withRegistration(state, replaced), registration: replaced, changed: true };
+  }
+  const registration: Registration = {
+    token,
+    recipient: decoded.recipient,
+    addressCode: addressCode(decoded.recipient),
+    validUntilLedger: decoded.validUntilLedger,
+    receivedAt: now,
+    source,
+    status: 'received',
+    payments: [],
+  };
+  return { state: { ...state, registrations: [...state.registrations, registration] }, registration, changed: true };
+}
+
+export function withRegistration(state: OrgState, r: Registration): OrgState {
+  return { ...state, registrations: state.registrations.map((x) => (x.recipient === r.recipient ? r : x)) };
+}
+
+export function findRegistration(state: OrgState, recipient: string): Registration | undefined {
+  return state.registrations.find((r) => r.recipient === recipient);
+}
+
+export type RefProblem = 'empty' | 'too-long' | 'in-use';
+
+export function normalizeRef(ref: string): string {
+  return ref.trim().replace(/\s+/g, ' ');
+}
+
+/** A reference is taken while another registration holds it and has not been unbound. */
+export function checkRef(state: OrgState, ref: string, recipient: string): RefProblem | null {
+  const n = normalizeRef(ref);
+  if (n.length === 0) return 'empty';
+  if (n.length > MAX_REF_LENGTH) return 'too-long';
+  const holder = state.registrations.find((r) => r.recipient !== recipient && r.ref === n && r.status !== 'unbound' && r.status !== 'received');
+  return holder ? 'in-use' : null;
+}
+
+export function attestRegistration(
+  state: OrgState,
+  recipient: string,
+  a: { ref: string; claimId: string; attestation: string; now: string },
+): OrgState {
+  const r = findRegistration(state, recipient);
+  if (!r || r.status !== 'received') throw new Error('only a new registration can be attested');
+  const problem = checkRef(state, a.ref, recipient);
+  if (problem) throw new Error(`beneficiary number ${problem}`);
+  return withRegistration(state, { ...r, status: 'attested', ref: normalizeRef(a.ref), claimId: a.claimId, attestation: a.attestation, attestedAt: a.now });
+}
+
+export function recordPayment(state: OrgState, recipient: string, p: PaymentRecord): OrgState {
+  const r = findRegistration(state, recipient);
+  if (!r) return state;
+  return withRegistration(state, { ...r, status: 'paid', payments: [...r.payments, p] });
+}
+
+export function recordUnbind(state: OrgState, recipient: string): OrgState {
+  const r = findRegistration(state, recipient);
+  if (!r || r.status !== 'paid') return state;
+  return withRegistration(state, { ...r, status: 'unbound' });
+}
+
+export function recordComparison(state: OrgState, recipient: string, c: Comparison): OrgState {
+  const r = findRegistration(state, recipient);
+  if (!r) return state;
+  return withRegistration(state, { ...r, comparison: c });
+}
+
+export const byStatus = (state: OrgState, status: RegistrationStatus) => state.registrations.filter((r) => r.status === status);
+
+// ---------------------------------------------------------------- amounts and batches
+
+export type AmountProblem = 'format' | 'zero' | 'cap';
+
+export function parseAmount(text: string): { ok: true; stroops: bigint } | { ok: false; problem: AmountProblem } {
+  let stroops: bigint;
+  try {
+    stroops = toStroops(text.trim());
+  } catch {
+    return { ok: false, problem: 'format' };
+  }
+  if (stroops <= 0n) return { ok: false, problem: 'zero' };
+  return { ok: true, stroops };
+}
+
+export interface Funds {
+  /** Contract USDC and XLM balances, in stroops. */
+  usdc: bigint;
+  xlm: bigint;
+  firstTrancheCap: bigint;
+  openingXlm: bigint;
+}
+
+export interface SelectionCheck {
+  ok: boolean;
+  /** Per recipient, the problem with its amount. */
+  problems: Record<string, AmountProblem>;
+  total: bigint;
+  /** A problem with the selection as a whole. */
+  overall?: 'empty' | 'usdc' | 'xlm';
+}
+
+/** Openings the contract's XLM still pays for. */
+export function openingCapacity(xlm: bigint, openingXlm: bigint): number {
+  if (openingXlm <= 0n || xlm <= 0n) return 0;
+  return Number(xlm / openingXlm);
+}
+
+/**
+ * Check every selected amount before anything is sent: a positive amount with at most 7
+ * decimals, not above the first-tranche cap; then the total against the contract's USDC and
+ * the number of openings against its XLM.
+ */
+export function checkSelection(items: ReadonlyArray<{ recipient: string; amount: string }>, funds: Funds): SelectionCheck {
+  const problems: Record<string, AmountProblem> = {};
+  let total = 0n;
+  for (const it of items) {
+    const a = parseAmount(it.amount);
+    if (!a.ok) problems[it.recipient] = a.problem;
+    else if (a.stroops > funds.firstTrancheCap) problems[it.recipient] = 'cap';
+    else total += a.stroops;
+  }
+  const out: SelectionCheck = { ok: false, problems, total };
+  if (items.length === 0) out.overall = 'empty';
+  else if (Object.keys(problems).length === 0) {
+    if (total > funds.usdc) out.overall = 'usdc';
+    else if (items.length > openingCapacity(funds.xlm, funds.openingXlm)) out.overall = 'xlm';
+  }
+  out.ok = !out.overall && Object.keys(problems).length === 0;
+  return out;
+}
+
+/** Check one tranche amount against the contract's USDC (no first-tranche cap after the first). */
+export function checkTrancheAmount(text: string, usdc: bigint): AmountProblem | 'usdc' | null {
+  const a = parseAmount(text);
+  if (!a.ok) return a.problem;
+  return a.stroops > usdc ? 'usdc' : null;
+}
+
+// ---------------------------------------------------------------- display helpers
+
+export function shortAddress(a: string): string {
+  return a.length <= 12 ? a : `${a.slice(0, 4)}…${a.slice(-4)}`;
+}
+
+export function shortHash(h: string): string {
+  return h.length <= 16 ? h : `${h.slice(0, 8)}…${h.slice(-8)}`;
+}
+
+/** USDC amount without trailing zeros: 37.4200000 -> 37.42. */
+export function displayUsdc(stroops: bigint): string {
+  return fromStroops(stroops).replace(/\.?0+$/, '');
+}
+
+/** Approximate wall-clock time of a ledger, from a known ledger and its close time. */
+export function ledgerTime(ledger: number, ref: { ledger: number; unixSeconds: number }): Date {
+  return new Date((ref.unixSeconds + (ledger - ref.ledger) * SECONDS_PER_LEDGER) * 1000);
+}
+
+export function toHex(b: Uint8Array): string {
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+export function fromHex(h: string): Uint8Array {
+  if (!/^(?:[0-9a-f]{2})*$/i.test(h)) throw new Error('invalid hex');
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+/** Merge the kiosk inbox: new recipients are added, nothing already known is changed. */
+export function mergeInbox(
+  state: OrgState,
+  records: ReadonlyArray<{ token: string }>,
+  now: string,
+  c: TokenCheck,
+): { state: OrgState; added: number } {
+  let next = state;
+  let added = 0;
+  for (const rec of records) {
+    if (typeof rec?.token !== 'string') continue;
+    const res = addRegistration(next, rec.token, 'kiosk', now, c);
+    if (res.changed) {
+      next = res.state;
+      added++;
+    }
+  }
+  return { state: next, added };
+}

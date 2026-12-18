@@ -19,6 +19,21 @@ export const TESTNET_TX_LIMITS = {
 
 export type LimitName = keyof typeof TESTNET_TX_LIMITS;
 
+/**
+ * Largest number of openings that fit in one `open_and_pay` on testnet, measured with
+ * `npm run measure:batch` (docs/measurements/batch.md, `largestPassingN`). The contract
+ * events limit is reached first. Callers split larger selections with `splitBatches`.
+ */
+export const MAX_OPENINGS_PER_TX = 29;
+
+/** Split `items` into consecutive groups of at most `size`, keeping their order. */
+export function splitBatches<T>(items: readonly T[], size: number = MAX_OPENINGS_PER_TX): T[][] {
+  if (!Number.isInteger(size) || size < 1) throw new Error('batch size must be a positive integer');
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
 export interface TxMetrics {
   instructions: number;
   readOnlyEntries: number;

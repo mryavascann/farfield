@@ -6,6 +6,7 @@ import { MOVE_FEE } from './move';
 import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy, fill } from './strings';
+import { createRegistrationQr, QR_MARGIN_MODULES } from './backup';
 import { backupCard, button, element } from './view';
 
 export type AccountView =
@@ -29,7 +30,12 @@ export type Screen =
 
 type ButtonAction = 'create' | 'backup-saved' | 'restore' | 'replace-review' | 'replace-confirm' | 'back' | 'camera' | 'stop-camera'
   | 'refresh' | 'show-secret' | 'review-secret' | 'confirm-secret' | 'hide-secret' | 'move' | 'move-send'
-  | 'cash' | 'cash-send' | 'cash-cancel';
+  | 'cash' | 'cash-send' | 'cash-cancel' | 'send-panel' | 'retry-registration';
+
+/** The registration shown while the account is not open yet (online face). */
+export type RegistrationPanel =
+  | { step: 'preparing' | 'error' }
+  | { step: 'ready'; token: string; code: string; handoff: 'idle' | 'sending' | 'received' | 'rejected' | 'silent'; panelCode?: string };
 
 export type OnlineAction =
   | { type: ButtonAction }
@@ -45,6 +51,40 @@ interface ViewModel {
   persistent: boolean;
   cashEnabled: boolean;
   config: OnlineConfig;
+  registration?: RegistrationPanel;
+}
+
+function drawRegistration(section: HTMLElement, registration: RegistrationPanel, dispatch: Dispatch): void {
+  section.append(element('h2', copy.registrationOnlineTitle));
+  if (registration.step !== 'ready') {
+    if (registration.step === 'preparing') section.append(paragraph(copy.preparing, 'status'));
+    else section.append(paragraph(copy.preparationError, 'alert'), actionButton(copy.tryAgain, dispatch, 'retry-registration'));
+    return;
+  }
+  section.append(paragraph(copy.registrationOnlineIntro));
+  const cell = 5;
+  const qr = createRegistrationQr(registration.token);
+  const image = element('img');
+  image.src = qr.createDataURL(cell, QR_MARGIN_MODULES * cell);
+  image.alt = copy.registrationQr;
+  image.className = 'registration-qr';
+  const code = element('p');
+  const text = fill(copy.showCode, { code: registration.code });
+  const at = text.lastIndexOf(registration.code);
+  code.append(text.slice(0, at), element('strong', registration.code), text.slice(at + registration.code.length));
+  code.className = 'address-code';
+  const details = element('details');
+  const token = paragraph(registration.token);
+  token.className = 'token';
+  token.setAttribute('aria-label', copy.tokenLabel);
+  details.append(element('summary', copy.tokenLabel), token);
+  const send = actionButton(copy.sendToPanel, dispatch, 'send-panel', true);
+  send.disabled = registration.handoff === 'sending';
+  const status = paragraph({
+    idle: '', sending: copy.panelSending, received: fill(copy.panelReceived, { code: registration.panelCode ?? registration.code }),
+    rejected: copy.panelRejected, silent: copy.panelSilent,
+  }[registration.handoff], registration.handoff === 'rejected' || registration.handoff === 'silent' ? 'alert' : 'status');
+  section.append(image, code, details, send, status);
 }
 
 type Dispatch = (action: OnlineAction) => void;
@@ -153,6 +193,7 @@ function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch)
   const { account, config, code, record, cashEnabled } = model;
   if (account.step === 'unopened') {
     section.append(paragraph(copy.accountNotOpen), paragraph(fill(copy.askCode, { code: code ?? '' })));
+    if (model.registration) drawRegistration(section, model.registration, dispatch);
   } else if (account.step === 'loading') {
     section.append(paragraph(copy.accountLoading, 'status'));
   } else if (account.step === 'error') {

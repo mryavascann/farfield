@@ -137,6 +137,13 @@ export const strings = {
     secretWords: 'Recovery words',
     secretError: 'Could not open the saved key. Check your backup card.',
     hide: 'Hide',
+    registrationOnlineTitle: 'Your registration',
+    registrationOnlineIntro: 'Show this code and QR to the field officer, or send the registration to the organisation panel open in this browser.',
+    sendToPanel: 'Send to the organisation panel in this browser',
+    panelSending: 'Sending to the panel…',
+    panelReceived: 'The organisation panel has your registration ✓ (code {code})',
+    panelRejected: 'The organisation panel could not accept this registration.',
+    panelSilent: 'No organisation panel answered. Open the panel in another tab of this browser and try again.',
     backToAccount: 'Back to account',
   },
 } as const;

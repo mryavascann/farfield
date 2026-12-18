@@ -7,6 +7,17 @@ import { decodeRegistrationToken, TokenError } from '../src/core/token';
 import type { RecipientConfig } from '../src/recipient/registration';
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+
+/**
+ * Content Security Policy for one request. Pages reach the local network with `connect-src 'self'`
+ * only. Requests from this machine (loopback) get the organisation panel and the recipient's
+ * online face, which must call the test network: their `connect-src` adds exactly `sources`.
+ */
+export function contentSecurityPolicy(loopback: boolean, sources: readonly string[] = []): string {
+  if (!loopback || sources.length === 0) return CSP;
+  return CSP.replace("connect-src 'self'", `connect-src 'self' ${sources.join(' ')}`);
+}
+
 const BODY_LIMIT = 2048;
 const CONFIG_SCRIPT = /(<script type="application\/json" id="farfield-config">)[\s\S]*?(<\/script>)/;
 
@@ -22,6 +33,15 @@ export interface KioskOptions {
   usdcSac: string;
   programName: string;
   onlineUrl?: string;
+  /** Online face of the recipient page (used when it is opened on this machine). */
+  online?: Pick<RecipientConfig, 'horizonUrl' | 'usdcIssuer' | 'explorerTxUrl' | 'anchorHomeDomain'>;
+  /** Organisation panel, served at /org to loopback only, with `orgConfig` embedded. */
+  orgHtml?: string;
+  orgConfig?: unknown;
+  /** Contract bytes for the panel's setup, served at /disburser.wasm to loopback only. */
+  wasm?: Uint8Array;
+  /** Test-network origins that pages opened on this machine may call (CSP `connect-src`). */
+  connectSources?: readonly string[];
   fetchLatestLedger: () => Promise<LedgerReference>;
   getRemoteAddress?: (request: IncomingMessage) => string | undefined;
 }
@@ -89,8 +109,14 @@ async function loadInbox(path: string): Promise<Map<string, Registration>> {
   }
 }
 
+/** Put `config` into the page's `farfield-config` script, safe against `</script>`. */
+export function embedConfig(html: string, config: unknown): string {
+  if (!CONFIG_SCRIPT.test(html)) throw new Error('HTML has no farfield-config script');
+  const json = JSON.stringify(config).replace(/</g, '\\u003c');
+  return html.replace(CONFIG_SCRIPT, (_match, open: string, close: string) => open + json + close);
+}
+
 function configuredHtml(options: KioskOptions, reference: LedgerReference): string {
-  if (!CONFIG_SCRIPT.test(options.html)) throw new Error('Recipient HTML has no farfield-config script');
   const config: RecipientConfig = {
     networkPassphrase: options.networkPassphrase,
     usdcSac: options.usdcSac,
@@ -98,10 +124,10 @@ function configuredHtml(options: KioskOptions, reference: LedgerReference): stri
     referenceUnixSeconds: reference.unixSeconds,
     programName: options.programName,
     onlineUrl: options.onlineUrl,
+    ...options.online,
     served: 'kiosk',
   };
-  const json = JSON.stringify(config).replace(/</g, '\\u003c');
-  return options.html.replace(CONFIG_SCRIPT, (_match, open: string, close: string) => open + json + close);
+  return embedConfig(options.html, config);
 }
 
 function reply(res: ServerResponse, status: number, value: unknown): void {
@@ -140,6 +166,7 @@ function isLoopback(address: string | undefined): boolean {
 export function createKioskServer(options: KioskOptions) {
   const inboxPath = join(options.stateDir, 'inbox.json');
   const remoteAddress = options.getRemoteAddress ?? ((req) => req.socket.remoteAddress);
+  const orgHtml = options.orgHtml === undefined ? undefined : embedConfig(options.orgHtml, options.orgConfig ?? null);
   const startup = (async () => {
     await mkdir(options.stateDir, { recursive: true });
     const reference = await loadReference(options);
@@ -151,6 +178,19 @@ export function createKioskServer(options: KioskOptions) {
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const path = req.url?.split('?', 1)[0];
     if (req.method === 'GET' && path === '/healthz') return reply(res, 200, { ok: true });
+    if (req.method === 'GET' && (path === '/org' || path === '/disburser.wasm')) {
+      if (!isLoopback(remoteAddress(req))) return reply(res, 403, { error: 'FORBIDDEN' });
+      if (path === '/org' && orgHtml !== undefined) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(orgHtml);
+        return;
+      }
+      if (path === '/disburser.wasm' && options.wasm) {
+        res.writeHead(200, { 'Content-Type': 'application/wasm', 'Content-Length': options.wasm.byteLength, 'Cache-Control': 'no-store' });
+        res.end(options.wasm);
+        return;
+      }
+    }
     if (req.method === 'GET' && path === '/') {
       const { html } = await startup;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -185,7 +225,7 @@ export function createKioskServer(options: KioskOptions) {
   }
 
   const server = createServer((req, res) => {
-    res.setHeader('Content-Security-Policy', CSP);
+    res.setHeader('Content-Security-Policy', contentSecurityPolicy(isLoopback(remoteAddress(req)), options.connectSources));
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     void handle(req, res).catch((error: unknown) => {
