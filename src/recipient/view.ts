@@ -44,6 +44,45 @@ export function button(text: string, action: () => void, primary = false): HTMLB
   return node;
 }
 
+/** Decorative check mark for finished states; the heading carries the meaning. */
+export function successMark(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('class', 'success-mark');
+  const circle = document.createElementNS(ns, 'circle');
+  circle.setAttribute('cx', '24');
+  circle.setAttribute('cy', '24');
+  circle.setAttribute('r', '22');
+  circle.setAttribute('fill', 'currentColor');
+  const tick = document.createElementNS(ns, 'path');
+  tick.setAttribute('d', 'M14 25l7 7 13-15');
+  tick.setAttribute('fill', 'none');
+  tick.setAttribute('stroke', '#fff');
+  tick.setAttribute('stroke-width', '4.5');
+  tick.setAttribute('stroke-linecap', 'round');
+  tick.setAttribute('stroke-linejoin', 'round');
+  svg.append(circle, tick);
+  return svg;
+}
+
+const STEPS: RecipientState['step'][] = ['welcome', 'backup', 'registration', 'done'];
+
+function progress(step: RecipientState['step']): HTMLElement {
+  const bar = element('div');
+  bar.className = 'progress';
+  bar.setAttribute('aria-hidden', 'true');
+  const at = STEPS.indexOf(step);
+  STEPS.forEach((_, index) => {
+    const segment = element('span');
+    if (index <= at) segment.className = 'on';
+    bar.append(segment);
+  });
+  return bar;
+}
+
 function image(src: string, alt: string): HTMLImageElement {
   const node = element('img');
   node.src = src;
@@ -112,15 +151,18 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
   }[state.step];
   const heading = element('h1', title);
   heading.tabIndex = -1;
+  if (!state.resetPending) section.append(progress(state.step));
   section.append(heading);
   let deliveryLine: HTMLElement | undefined;
   let retry: HTMLButtonElement | undefined;
   let done: HTMLButtonElement | undefined;
 
   if (state.resetPending) {
+    const erase = button(copy.confirmReset, () => actions.dispatch({ type: 'confirm-reset' }), true);
+    erase.classList.add('danger');
     section.append(
       element('p', copy.resetWarning),
-      button(copy.confirmReset, () => actions.dispatch({ type: 'confirm-reset' }), true),
+      erase,
       button(copy.cancel, () => actions.dispatch({ type: 'cancel-reset' })),
     );
   } else if (state.step === 'welcome') {
@@ -130,6 +172,7 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
     checkbox.type = 'checkbox';
     checkbox.checked = state.backupAcknowledged;
     const label = element('label');
+    label.className = 'confirm-check';
     label.append(checkbox, copy.backupSaved);
     const next = button(copy.continue, () => actions.dispatch({ type: 'continue' }), true);
     next.disabled = !checkbox.checked;
@@ -153,10 +196,12 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
       section.append(button(copy.tryAgain, actions.retryPreparation, true));
     } else if (!model.error) {
       const preparing = element('p', copy.preparing);
+      preparing.className = 'loading';
       preparing.setAttribute('role', 'status');
       section.append(preparing);
     }
   } else if (state.step === 'done') {
+    heading.before(successMark());
     section.append(element('p', copy.done));
     if (config.onlineUrl) section.append(element('p', fill(copy.online, { url: config.onlineUrl })));
   }
@@ -177,6 +222,7 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
   function updateDelivery(delivery: Delivery): void {
     if (!deliveryLine || !retry || !done) return;
     deliveryLine.textContent = delivery === 'idle' ? '' : deliveryCopy[delivery];
+    deliveryLine.className = `delivery delivery-${delivery}`;
     retry.hidden = delivery !== 'failed' && delivery !== 'mismatch';
     done.disabled = delivery === 'sending';
   }

@@ -7,7 +7,7 @@ import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy, fill } from './strings';
 import { createRegistrationQr, QR_MARGIN_MODULES } from './backup';
-import { backupCard, button, element } from './view';
+import { backupCard, button, element, successMark } from './view';
 
 export type AccountView =
   | { step: 'unavailable' | 'loading' | 'unopened' | 'error' }
@@ -57,7 +57,7 @@ interface ViewModel {
 function drawRegistration(section: HTMLElement, registration: RegistrationPanel, dispatch: Dispatch): void {
   section.append(element('h2', copy.registrationOnlineTitle));
   if (registration.step !== 'ready') {
-    if (registration.step === 'preparing') section.append(paragraph(copy.preparing, 'status'));
+    if (registration.step === 'preparing') section.append(loading(copy.preparing));
     else section.append(paragraph(copy.preparationError, 'alert'), actionButton(copy.tryAgain, dispatch, 'retry-registration'));
     return;
   }
@@ -98,6 +98,24 @@ export function displayAmount(stroops: bigint): string { return fromStroops(stro
 function paragraph(text: string, role?: 'status' | 'alert'): HTMLParagraphElement {
   const node = element('p', text);
   if (role) node.setAttribute('role', role);
+  return node;
+}
+
+/** A status line for work in progress; the spinner is drawn by CSS. */
+function loading(text: string): HTMLParagraphElement {
+  const node = paragraph(text, 'status');
+  node.className = 'loading';
+  return node;
+}
+
+/** A sentence with the four-digit address code set in the shared code style. */
+function codeParagraph(text: string, code: string, className: string, role?: 'status'): HTMLParagraphElement {
+  const node = element('p');
+  if (role) node.setAttribute('role', role);
+  node.className = className;
+  const at = code ? text.lastIndexOf(code) : -1;
+  if (at < 0) node.textContent = text;
+  else node.append(text.slice(0, at), element('strong', code), text.slice(at + code.length));
   return node;
 }
 
@@ -152,8 +170,8 @@ function submitForm(label: string, submit: () => void, submitting = false) {
 function drawRestore(section: HTMLElement, screen: Extract<Screen, { step: 'restore' }>, dispatch: Dispatch): ((text: string) => void) | undefined {
   const state = screen.restore;
   if (state.step === 'restored') {
-    const code = paragraph(fill(copy.restoreCode, { code: state.code }), 'status');
-    code.className = 'restore-code';
+    const code = codeParagraph(fill(copy.restoreCode, { code: state.code }), state.code, 'restore-code', 'status');
+    section.prepend(successMark());
     section.append(code, actionButton(copy.openAccount, dispatch, 'back', true));
     return;
   }
@@ -192,10 +210,10 @@ function drawRestore(section: HTMLElement, screen: Extract<Screen, { step: 'rest
 function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch): void {
   const { account, config, code, record, cashEnabled } = model;
   if (account.step === 'unopened') {
-    section.append(paragraph(copy.accountNotOpen), paragraph(fill(copy.askCode, { code: code ?? '' })));
+    section.append(paragraph(copy.accountNotOpen), codeParagraph(fill(copy.askCode, { code: code ?? '' }), code ?? '', 'ask-code'));
     if (model.registration) drawRegistration(section, model.registration, dispatch);
   } else if (account.step === 'loading') {
-    section.append(paragraph(copy.accountLoading, 'status'));
+    section.append(loading(copy.accountLoading));
   } else if (account.step === 'error') {
     section.append(paragraph(copy.networkError, 'alert'), actionButton(copy.tryAgain, dispatch, 'refresh', true));
   } else if (account.step === 'ready') {
@@ -207,11 +225,15 @@ function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch)
     if (cashEnabled) section.append(actionButton(copy.cashOut, dispatch, 'cash'));
     section.append(element('h2', copy.payments));
     const list = element('ul');
+    list.className = 'payments';
     for (const payment of account.payments) {
       const text = fill(payment.direction === 'received' ? copy.paymentReceived : copy.paymentSent, {
         value: payment.amount, asset: config.usdcAssetCode,
       });
-      const item = element('li', text);
+      const item = element('li');
+      const amount = element('span', text);
+      amount.className = 'payment-amount';
+      item.append(amount);
       const date = element('time', new Date(payment.date).toLocaleString('en'));
       date.dateTime = payment.date;
       item.append(' · ', date);
@@ -219,7 +241,9 @@ function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch)
       if (explorer) item.append(' · ', explorer);
       list.append(item);
     }
-    section.append(list.childElementCount ? list : paragraph(copy.noPayments));
+    const none = paragraph(copy.noPayments);
+    none.className = 'empty';
+    section.append(list.childElementCount ? list : none);
   }
   if (account.step !== 'unavailable' && account.step !== 'error') {
     const refresh = actionButton(copy.refresh, dispatch, 'refresh');
@@ -273,15 +297,16 @@ function drawMove(section: HTMLElement, move: MoveView, model: ViewModel, dispat
     submitButton.before(field(copy.destination, destination, move.fields.destination), amountField(config, amount, move.fields.amount), max, field(copy.memo, memo, move.fields.memo));
     section.append(form);
     if (move.error) section.append(paragraph(move.error, 'alert'));
-    if (busy) section.append(paragraph(copy.checkingPayment, 'status'));
+    if (busy) section.append(loading(copy.checkingPayment));
   } else if (move.step === 'confirm' || move.step === 'sending') {
     section.append(paragraph(fill(copy.balance, { value: move.fields.amount, asset: config.usdcAssetCode })));
     paymentDetails(section, move.fields.destination);
     const send = actionButton(copy.moveSend, dispatch, 'move-send', true);
     send.disabled = move.step === 'sending';
     section.append(send);
-    if (send.disabled) section.append(paragraph(copy.submitting, 'status'));
+    if (send.disabled) section.append(loading(copy.submitting));
   } else if (move.step === 'sent') {
+    section.prepend(successMark());
     appendTransaction(section, config, move.hash);
   } else if (move.step === 'failed') {
     section.append(paragraph(move.error, 'alert'));
@@ -304,9 +329,9 @@ function drawCash(section: HTMLElement, cash: CashOutState, config: OnlineConfig
       section.append(paragraph(fill(copy.cashRange, { minimum: displayAmount(minimum), maximum: displayAmount(maximum), asset: config.usdcAssetCode }), cash.invalid ? 'alert' : undefined), form);
       break;
     }
-    case 'starting': section.append(paragraph(copy.cashStarting, 'status')); break;
+    case 'starting': section.append(loading(copy.cashStarting)); break;
     case 'waiting': case 'polling':
-      section.append(paragraph(cash.hash ? copy.cashTracking : copy.cashWaiting, 'status'));
+      section.append(loading(cash.hash ? copy.cashTracking : copy.cashWaiting));
       if (cash.retrying) section.append(paragraph(copy.cashRetrying, 'status'));
       if (!cash.hash) section.append(link(copy.cashOpenAnchor, cash.interactiveUrl));
       break;
@@ -316,10 +341,11 @@ function drawCash(section: HTMLElement, cash: CashOutState, config: OnlineConfig
       const send = actionButton(copy.moveSend, dispatch, 'cash-send', true);
       send.disabled = cash.step === 'sending';
       section.append(send);
-      if (send.disabled) section.append(paragraph(copy.submitting, 'status'));
+      if (send.disabled) section.append(loading(copy.submitting));
       break;
     }
     case 'completed':
+      section.prepend(successMark());
       if (cash.amountOut) section.append(paragraph(fill(copy.cashAmountOut, { value: cash.amountOut })));
       break;
     case 'failed': section.append(paragraph(cash.message ?? cashErrors[cash.error], 'alert')); break;
@@ -353,6 +379,7 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
       const checkbox = element('input');
       checkbox.type = 'checkbox';
       const label = element('label');
+      label.className = 'confirm-check';
       label.append(checkbox, copy.backupSaved);
       const next = actionButton(copy.continue, dispatch, 'backup-saved', true);
       next.disabled = true;

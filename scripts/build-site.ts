@@ -54,23 +54,49 @@ function indexHtml(): string {
     <link rel="icon" href="data:,">
     <title>${escape(PRODUCT_NAME)}</title>
     <style>
-      :root { font: 100%/1.5 system-ui, sans-serif; color: #171717; background: #fff; }
-      main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
-      .badge { display: inline-block; padding: 0.1rem 0.5rem; border: 2px solid #8a4b00; border-radius: 0.25rem; color: #8a4b00; font-size: 0.8rem; letter-spacing: 0.08em; }
-      ul { padding-left: 1.25rem; }
-      li { margin: 0.5rem 0; }
-      a { display: inline-block; min-height: 44px; line-height: 44px; }
+      :root {
+        --c1: #f5f3ee; --c2: #12393d; --c3: #f28c28;
+        --muted: #3f5e60; --line: #c3cac7; --band-muted: #c3cac7;
+        --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+        --font-head: "Avenir Next Condensed", "Bahnschrift SemiCondensed", "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", system-ui, sans-serif;
+        --font-code: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+        --gutter: max(1.25rem, calc((100% - 52rem) / 2));
+        font: 100%/1.5 var(--font-body); color: var(--c2); background: var(--c1);
+      }
+      @supports (color: color-mix(in oklab, red, blue)) {
+        :root {
+          --muted: color-mix(in oklab, var(--c2) 80%, var(--c1));
+          --line: color-mix(in oklab, var(--c2) 22%, var(--c1));
+          --band-muted: color-mix(in oklab, var(--c1) 78%, var(--c2));
+        }
+      }
+      *, *::before, *::after { box-sizing: border-box; }
+      body { margin: 0; }
+      header { padding: clamp(3rem, 12vh, 7rem) var(--gutter) clamp(2rem, 6vh, 3.5rem); background: var(--c2); color: var(--c1); }
+      h1 { margin: 0; font: 700 clamp(3.5rem, 13vw, 7rem)/0.95 var(--font-head); font-stretch: condensed; letter-spacing: -0.01em; }
+      header p { max-width: 34rem; margin: 1rem 0 0; color: var(--band-muted); font-size: clamp(1.1875rem, 3.2vw, 1.5rem); line-height: 1.35; }
+      main { padding: 2.5rem var(--gutter) 4rem; }
+      ul { list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--c2); }
+      li { border-bottom: 1px solid var(--line); }
+      a { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.5rem; padding: 0.75rem 0; color: var(--c2); font: 700 clamp(1.25rem, 3.6vw, 1.625rem)/1.2 var(--font-body); text-decoration: none; }
+      a span { flex: none; display: inline-grid; place-items: center; width: 3rem; height: 3rem; border: 2px solid var(--c2); border-radius: 4px; background: var(--c3); font-size: 1.375rem; }
+      a:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+      a:focus-visible { outline: 3px solid var(--c2); outline-offset: 3px; }
+      .note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 2rem 0 0; color: var(--muted); }
+      .badge { display: inline-block; padding: 0.3rem 0.5rem 0.25rem 0.6rem; border: 2px solid var(--c2); border-radius: 4px; color: var(--c2); font: 700 0.8125rem/1 var(--font-code); letter-spacing: 0.14em; }
     </style>
   </head>
   <body>
-    <main>
+    <header>
       <h1>${escape(PRODUCT_NAME)}</h1>
       <p>${escape(PRODUCT_TAGLINE)}</p>
+    </header>
+    <main>
       <ul>
-        <li><a href="org.html">Organisation panel</a></li>
-        <li><a href="recipient.html">Recipient page</a></li>
+        <li><a href="org.html">Organisation panel <span aria-hidden="true">&rarr;</span></a></li>
+        <li><a href="recipient.html">Recipient page <span aria-hidden="true">&rarr;</span></a></li>
       </ul>
-      <p><span class="badge">TESTNET</span> Stellar test network only. Keys are made in your browser; no real money.</p>
+      <p class="note"><span class="badge">TESTNET</span> Stellar test network only. Keys are made in your browser; no real money.</p>
     </main>
   </body>
 </html>

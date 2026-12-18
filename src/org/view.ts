@@ -158,6 +158,13 @@ function notice(n: Notice | undefined): HTMLParagraphElement | null {
   return para(n.text, n.kind, n.kind === 'alert' ? 'notice error' : 'notice');
 }
 
+/** Append `text` to `node`, with the first `code` in it set in the shared code style. */
+function withCode(node: HTMLElement, text: string, code: string): void {
+  const at = text.indexOf(code);
+  if (at < 0) node.append(text);
+  else node.append(text.slice(0, at), el('strong', code, 'code'), text.slice(at + code.length));
+}
+
 function link(text: string, href: string): HTMLAnchorElement {
   const a = el('a', text);
   a.href = href;
@@ -256,9 +263,9 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
 
 function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui, config } = vm;
-  const section = el('section', undefined, 'setup');
-  section.setAttribute('aria-labelledby', 'setup-title');
   const complete = setupComplete(state);
+  const section = el('section', undefined, complete ? 'setup setup-complete' : 'setup');
+  section.setAttribute('aria-labelledby', 'setup-title');
   const heading = el('h2', complete ? copy.contract : copy.setupTitle);
   heading.id = 'setup-title';
   section.append(heading);
@@ -269,8 +276,10 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
   const started = !!state;
   if (started && !complete) {
     const list = el('ol', undefined, 'steps');
+    let finished = 0;
     for (const step of SETUP_STEPS) {
       const status: StepStatus = ui.stepStatus[step] ?? (done.includes(step) ? 'done' : state?.setup.error?.step === step ? 'failed' : 'pending');
+      if (status === 'done' || status === 'skipped') finished++;
       const li = el('li', undefined, `step step-${status}`);
       li.append(el('span', copy.steps[step], 'step-label'), ' ');
       const statusText = {
@@ -279,8 +288,13 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
       li.append(el('span', `${statusText}${status === 'pending' || status === 'running' ? ` · ${fill(copy.stepSeconds, { seconds: SETUP_STEP_SECONDS[step] })}` : ''}`, 'step-status'));
       list.append(li);
     }
-    section.append(list);
-    const live = para(ui.setupRunning ? fill(copy.setupRunning, { seconds: remainingSetupSeconds(done) }) : '', 'status');
+    const bar = el('div', undefined, 'setup-progress');
+    bar.setAttribute('aria-hidden', 'true');
+    const fillBar = el('span');
+    fillBar.style.width = `${Math.round((finished / SETUP_STEPS.length) * 100)}%`;
+    bar.append(fillBar);
+    section.append(bar, list);
+    const live = para(ui.setupRunning ? fill(copy.setupRunning, { seconds: remainingSetupSeconds(done) }) : '', 'status', ui.setupRunning ? 'loading' : undefined);
     section.append(live);
   }
   if (state) {
@@ -377,7 +391,7 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start' }));
   else {
     if (ui.camera.video) cam.append(ui.camera.video);
-    cam.append(para(ui.camera.state === 'starting' ? copy.scanStarting : copy.scanHint, 'status'), btn(copy.scanStop, h.stopCamera, { id: 'scan-stop' }));
+    cam.append(para(ui.camera.state === 'starting' ? copy.scanStarting : copy.scanHint, 'status', ui.camera.state === 'starting' ? 'loading' : 'hint'), btn(copy.scanStop, h.stopCamera, { id: 'scan-stop' }));
   }
   if (ui.camera.error) cam.append(para(ui.camera.error, 'alert', 'notice error'));
   intake.append(cam);
@@ -485,7 +499,7 @@ function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
   const status = para(
     ui.counters.state === 'loading' ? copy.refreshing : ui.counters.state === 'error' ? fill(copy.countersError, { message: ui.counters.error ?? '' }) : ui.counters.at ? fill(copy.updated, { time: ui.counters.at.toLocaleTimeString('en') }) : '',
     ui.counters.state === 'error' ? 'alert' : 'status',
-    'hint',
+    ui.counters.state === 'loading' ? 'hint loading' : 'hint',
   );
   section.append(status, btn(copy.refresh, h.refresh, { id: 'refresh', disabled: ui.counters.state === 'loading' }));
   return section;
@@ -568,7 +582,9 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
       if (e) c5.append(e);
       const addr = el('td', shortAddress(r.recipient));
       addr.title = r.recipient;
-      tr.append(c1, el('td', r.addressCode, 'code-cell'), el('td', r.ref ?? ''), addr, c5);
+      const codeCell = el('td', undefined, 'code-cell');
+      codeCell.append(el('span', r.addressCode, 'code'));
+      tr.append(c1, codeCell, el('td', r.ref ?? ''), addr, c5);
       body.append(tr);
     }
     table.append(head, body);
@@ -577,7 +593,7 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
     section.append(scroll);
     if (ui.selectionError) section.append(para(ui.selectionError, 'alert', 'notice error'));
     section.append(btn(copy.sendSelected, h.sendSelected, { primary: true, id: 'send-selected', disabled: ui.sending || ui.selected.size === 0 }));
-    if (ui.sending) section.append(para(copy.sending, 'status'));
+    if (ui.sending) section.append(para(copy.sending, 'status', 'loading'));
   }
 
   if (ui.results.length) {
@@ -590,10 +606,14 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
       if (b.hash) t.append(' · ', txLink(vm.config, b.hash));
       block.append(t);
       if (b.error) block.append(para(b.error, 'alert', 'notice error'));
-      if (b.checking) block.append(para(copy.effectsChecking, 'status', 'hint'));
+      if (b.checking) block.append(para(copy.effectsChecking, 'status', 'hint loading'));
       if (b.rows.length) {
         const ul = el('ul', undefined, 'plain');
-        for (const row of b.rows) ul.append(el('li', `${row.code}: ${row.text}`, row.ok ? 'ok' : 'warn'));
+        for (const row of b.rows) {
+          const li = el('li', undefined, row.ok ? 'ok' : 'warn');
+          li.append(el('span', row.code, 'code'), `: ${row.text}`);
+          ul.append(li);
+        }
         block.append(ul);
       }
       res.append(block);
@@ -634,11 +654,11 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   section.append(wrap);
 
   const cards = el('div', undefined, 'compare-cards');
-  const left = el('article', undefined, 'compare-card');
+  const left = el('article', undefined, 'compare-card compare-today');
   left.append(el('h4', copy.todayTitle));
   const c = target.comparison;
   if (c) {
-    const p = para(fill(copy.todayFailed, { code: c.resultCode }), undefined, c.ledgerFailed ? 'failed' : undefined);
+    const p = para(fill(copy.todayFailed, { code: c.resultCode }), undefined, c.ledgerFailed ? 'outcome failed' : 'outcome');
     left.append(p);
     const lp = el('p');
     lp.append(txLink(config, c.classicHash, `${copy.txLink} ${shortHash(c.classicHash)}`));
@@ -646,15 +666,15 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   } else {
     left.append(btn(copy.todaySend, h.compareToday, { id: 'compare-today', disabled: ui.compareBusy !== null || target.status !== 'attested' }));
   }
-  if (ui.compareBusy === 'today') left.append(para(copy.working, 'status'));
+  if (ui.compareBusy === 'today') left.append(para(copy.working, 'status', 'loading'));
   left.append(para(copy.todayNote, undefined, 'hint'));
 
-  const right = el('article', undefined, 'compare-card');
+  const right = el('article', undefined, 'compare-card compare-farfield');
   right.append(el('h4', PRODUCT_NAME));
   const opened = target.payments.find((p) => p.kind === 'opening');
   if (opened) {
     const res = ui.compareResult?.recipient === target.recipient ? ui.compareResult : undefined;
-    right.append(para(res ? res.text : `${displayUsdc(toStroops(opened.amount))} USDC`, undefined, res && !res.ok ? 'warn' : 'ok'));
+    right.append(para(res ? res.text : `${displayUsdc(toStroops(opened.amount))} USDC`, undefined, res && !res.ok ? 'outcome warn' : 'outcome ok'));
     const lp = el('p');
     lp.append(txLink(config, opened.hash, `${copy.txLink} ${shortHash(opened.hash)}`));
     right.append(lp);
@@ -664,7 +684,7 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
     );
     if (!c) right.append(para(copy.farfieldFirst, undefined, 'hint'));
   }
-  if (ui.compareBusy === 'farfield') right.append(para(copy.working, 'status'));
+  if (ui.compareBusy === 'farfield') right.append(para(copy.working, 'status', 'loading'));
   cards.append(left, right);
   section.append(cards);
   if (ui.compareError) section.append(para(ui.compareError, 'alert', 'notice error'));
@@ -684,7 +704,8 @@ function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
   const list = el('ul', undefined, 'cards');
   for (const r of paid) {
     const li = el('li', undefined, 'card');
-    const line = el('p', fill(copy.paidRow, { code: r.addressCode, ref: r.ref ?? '', address: shortAddress(r.recipient) }), 'paid-line');
+    const line = el('p', undefined, 'paid-line');
+    withCode(line, fill(copy.paidRow, { code: r.addressCode, ref: r.ref ?? '', address: shortAddress(r.recipient) }), r.addressCode);
     line.title = r.recipient;
     li.append(line);
     const claim = ui.claims[r.recipient];
