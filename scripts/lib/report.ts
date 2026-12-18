@@ -1,4 +1,5 @@
 /** Flow results for the demo: one record per flow, printed and saved as JSON. */
+import { describeError } from '../../src/core/disburser';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { explorerTxUrl } from '../../src/core/network';
@@ -62,7 +63,7 @@ export class FlowRecorder {
   }
 
   fail(e: unknown): void {
-    this.error = e instanceof Error ? e.message : String(e);
+    this.error = describeError(e);
     this.problems.push(`error: ${this.error}`);
   }
 

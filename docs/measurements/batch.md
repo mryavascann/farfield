@@ -1,27 +1,27 @@
 # Batch opening: how many accounts fit in one transaction
 
-Measured on Stellar testnet on 2026-12-18 with `npm run measure:batch`. Each item opens a new account (1.6 XLM), adds its USDC trustline with the recipient's offline `trust` signature, and pays 0.01 USDC, all inside one `open_and_pay` call. Contract: `CDS4YOIGVM5UN7GETJS74MPDUH54BFOUJFYGGRK46NKTLLIKQBMUTSSU`.
+Measured on Stellar testnet on 2026-12-18 with `npm run measure:batch`. Each item opens a new account (1.6 XLM), adds its USDC trustline with the recipient's offline `trust` signature, and pays 0.01 USDC, all inside one `open_and_pay` call. Contract: `CCYCVPM6JI7JMHRJOUJ3XNJGFPMKBL2Y7FPUOR4FCZLKOBYCKO724STA`.
 
 **Largest n that fits: 29.** First limit reached: **contract events size (16,384 bytes)** (n = 30 needs 16,804 against 16,384).
 
-Real transaction with n = 29: [99f81ee4426d8fb048072908427b0289e7e34f1b2233a10096a58acf864f1804](https://stellar.expert/explorer/testnet/tx/99f81ee4426d8fb048072908427b0289e7e34f1b2233a10096a58acf864f1804), 29 `account_created` effects on Horizon, fee 114,815,622 stroops.
+Real transaction with n = 29: [d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730](https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730), 29 `account_created` effects on Horizon, fee 48,905,274 stroops.
 
-Boundary check with n = 30: FAILED ([dc2af30cc7bc5a0031e4eddd28747deb7a0c174504b129350953b1476da9f315](https://stellar.expert/explorer/testnet/tx/dc2af30cc7bc5a0031e4eddd28747deb7a0c174504b129350953b1476da9f315); transaction FAILED op_resource_limit_exceeded).
+Boundary check with n = 30: FAILED ([443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2](https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2); transaction FAILED op_resource_limit_exceeded).
 
 ## Per-n simulation
 
 | n | Result | Instructions | Read entries | Write entries | Disk-read entries | Write bytes | Tx bytes | Event bytes | Resource fee (stroops) |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| 5 | pass | 13,672,327 | 6 | 25 | 12 | 4,364 | 7,688 | 2,804 | 22,785,710 |
-| 10 | pass | 26,210,518 | 6 | 45 | 22 | 7,544 | 14,008 | 5,604 | 45,538,603 |
-| 20 | pass | 52,997,867 | 6 | 85 | 42 | 13,904 | 26,648 | 11,204 | 91,044,900 |
-| 25 | pass | 67,195,575 | 6 | 105 | 52 | 17,084 | 32,968 | 14,004 | 113,799,302 |
-| 27 | pass | 73,039,386 | 6 | 113 | 56 | 18,356 | 35,496 | 15,124 | 122,900,709 |
-| 28 | pass | 75,988,747 | 6 | 117 | 58 | 18,992 | 36,760 | 15,684 | 127,451,419 |
-| 29 | pass | 78,962,743 | 6 | 121 | 60 | 19,628 | 38,024 | 16,244 | 132,002,137 |
-| 30 | over: contractEventsBytes | 81,957,461 | 6 | 125 | 62 | 20,264 | 39,288 | 16,804 | 136,552,354 |
-| 40 | over: contractEventsBytes | 113,082,077 | 6 | 165 | 82 | 26,624 | 51,928 | 22,404 | 182,059,954 |
-| 50 | over: writeEntries, contractEventsBytes | 146,360,104 | 6 | 205 | 102 | 32,984 | 64,568 | 28,004 | 227,568,200 |
+| 5 | pass | 13,672,003 | 6 | 25 | 12 | 4,364 | 7,688 | 2,804 | 9,711,536 |
+| 10 | pass | 26,201,150 | 6 | 45 | 22 | 7,544 | 14,008 | 5,604 | 19,397,309 |
+| 20 | pass | 52,969,733 | 6 | 85 | 42 | 13,904 | 26,648 | 11,204 | 38,769,368 |
+| 25 | pass | 67,165,132 | 6 | 105 | 52 | 17,084 | 32,968 | 14,004 | 48,456,120 |
+| 27 | pass | 73,002,166 | 6 | 113 | 56 | 18,356 | 35,496 | 15,124 | 52,330,676 |
+| 28 | pass | 75,941,497 | 6 | 117 | 58 | 18,992 | 36,760 | 15,684 | 54,267,958 |
+| 29 | pass | 78,916,203 | 6 | 121 | 60 | 19,628 | 38,024 | 16,244 | 56,205,760 |
+| 30 | over: contractEventsBytes | 81,919,752 | 6 | 125 | 62 | 20,264 | 39,288 | 16,804 | 58,142,080 |
+| 40 | over: contractEventsBytes | 113,036,744 | 6 | 165 | 82 | 26,624 | 51,928 | 22,404 | 77,515,907 |
+| 50 | over: writeEntries, contractEventsBytes | 146,223,596 | 6 | 205 | 102 | 32,984 | 64,568 | 28,004 | 96,889,882 |
 
 ## Projection per limit
 
@@ -33,7 +33,7 @@ Least-squares line over the simulated points: value = fixed + per-item × n.
 | write entries (200) | 4 | 5 | 48 |
 | disk read entries (200) | 2 | 2 | 99 |
 | transaction size (132,096 bytes) | 1,264 | 1,368 | 103 |
-| CPU instructions (400,000,000) | 2,934,091 | -4,513,333 | 137 |
+| CPU instructions (400,000,000) | 2,931,609 | -4,489,671 | 137 |
 | write bytes (132,096) | 636 | 1,184 | 205 |
 
 ## Contract events per item

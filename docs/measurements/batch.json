@@ -1,8 +1,8 @@
 {
   "network": "testnet",
-  "measuredAt": "2026-12-18T12:36:56.737Z",
-  "contractId": "CDS4YOIGVM5UN7GETJS74MPDUH54BFOUJFYGGRK46NKTLLIKQBMUTSSU",
-  "wasmSha256": "60cac5e8f3a8d95b8305750df54130b3f125563d3a11b1741e7e81c08d900176",
+  "measuredAt": "2026-12-18T13:17:41.811Z",
+  "contractId": "CCYCVPM6JI7JMHRJOUJ3XNJGFPMKBL2Y7FPUOR4FCZLKOBYCKO724STA",
+  "wasmSha256": "6ebece87626dc8eaa7b09942dcbc60fce36f639ada6fde85065c1b45fe748618",
   "amountPerItemUsdc": "0.0100000",
   "openingXlm": "1.6000000",
   "limits": {
@@ -26,7 +26,7 @@
       "simulated": true,
       "pass": true,
       "metrics": {
-        "instructions": 13672327,
+        "instructions": 13672003,
         "readOnlyEntries": 6,
         "readWriteEntries": 25,
         "diskReadEntries": 12,
@@ -34,7 +34,7 @@
         "writeBytes": 4364,
         "txSizeBytes": 7688,
         "contractEventsBytes": 2804,
-        "resourceFee": "22785710"
+        "resourceFee": "9711536"
       },
       "exceeded": [],
       "eventsByName": {
@@ -53,7 +53,7 @@
       "simulated": true,
       "pass": true,
       "metrics": {
-        "instructions": 26210518,
+        "instructions": 26201150,
         "readOnlyEntries": 6,
         "readWriteEntries": 45,
         "diskReadEntries": 22,
@@ -61,7 +61,7 @@
         "writeBytes": 7544,
         "txSizeBytes": 14008,
         "contractEventsBytes": 5604,
-        "resourceFee": "45538603"
+        "resourceFee": "19397309"
       },
       "exceeded": [],
       "eventsByName": {
@@ -80,7 +80,7 @@
       "simulated": true,
       "pass": true,
       "metrics": {
-        "instructions": 52997867,
+        "instructions": 52969733,
         "readOnlyEntries": 6,
         "readWriteEntries": 85,
         "diskReadEntries": 42,
@@ -88,7 +88,7 @@
         "writeBytes": 13904,
         "txSizeBytes": 26648,
         "contractEventsBytes": 11204,
-        "resourceFee": "91044900"
+        "resourceFee": "38769368"
       },
       "exceeded": [],
       "eventsByName": {
@@ -107,7 +107,7 @@
       "simulated": true,
       "pass": true,
       "metrics": {
-        "instructions": 67195575,
+        "instructions": 67165132,
         "readOnlyEntries": 6,
         "readWriteEntries": 105,
         "diskReadEntries": 52,
@@ -115,7 +115,7 @@
         "writeBytes": 17084,
         "txSizeBytes": 32968,
         "contractEventsBytes": 14004,
-        "resourceFee": "113799302"
+        "resourceFee": "48456120"
       },
       "exceeded": [],
       "eventsByName": {
@@ -134,7 +134,7 @@
       "simulated": true,
       "pass": true,
       "metrics": {
-        "instructions": 73039386,
+        "instructions": 73002166,
         "readOnlyEntries": 6,
         "readWriteEntries": 113,
         "diskReadEntries": 56,
@@ -142,7 +142,7 @@
         "writeBytes": 18356,
         "txSizeBytes": 35496,
         "contractEventsBytes": 15124,
-        "resourceFee": "122900709"
+        "resourceFee": "52330676"
       },
       "exceeded": [],
       "eventsByName": {
@@ -161,7 +161,7 @@
       "simulated": true,
       "pass": true,
       "metrics": {
-        "instructions": 75988747,
+        "instructions": 75941497,
         "readOnlyEntries": 6,
         "readWriteEntries": 117,
         "diskReadEntries": 58,
@@ -169,7 +169,7 @@
         "writeBytes": 18992,
         "txSizeBytes": 36760,
         "contractEventsBytes": 15684,
-        "resourceFee": "127451419"
+        "resourceFee": "54267958"
       },
       "exceeded": [],
       "eventsByName": {
@@ -188,7 +188,7 @@
       "simulated": true,
       "pass": true,
       "metrics": {
-        "instructions": 78962743,
+        "instructions": 78916203,
         "readOnlyEntries": 6,
         "readWriteEntries": 121,
         "diskReadEntries": 60,
@@ -196,7 +196,7 @@
         "writeBytes": 19628,
         "txSizeBytes": 38024,
         "contractEventsBytes": 16244,
-        "resourceFee": "132002137"
+        "resourceFee": "56205760"
       },
       "exceeded": [],
       "eventsByName": {
@@ -215,7 +215,7 @@
       "simulated": true,
       "pass": false,
       "metrics": {
-        "instructions": 81957461,
+        "instructions": 81919752,
         "readOnlyEntries": 6,
         "readWriteEntries": 125,
         "diskReadEntries": 62,
@@ -223,7 +223,7 @@
         "writeBytes": 20264,
         "txSizeBytes": 39288,
         "contractEventsBytes": 16804,
-        "resourceFee": "136552354"
+        "resourceFee": "58142080"
       },
       "exceeded": [
         {
@@ -248,7 +248,7 @@
       "simulated": true,
       "pass": false,
       "metrics": {
-        "instructions": 113082077,
+        "instructions": 113036744,
         "readOnlyEntries": 6,
         "readWriteEntries": 165,
         "diskReadEntries": 82,
@@ -256,7 +256,7 @@
         "writeBytes": 26624,
         "txSizeBytes": 51928,
         "contractEventsBytes": 22404,
-        "resourceFee": "182059954"
+        "resourceFee": "77515907"
       },
       "exceeded": [
         {
@@ -281,7 +281,7 @@
       "simulated": true,
       "pass": false,
       "metrics": {
-        "instructions": 146360104,
+        "instructions": 146223596,
         "readOnlyEntries": 6,
         "readWriteEntries": 205,
         "diskReadEntries": 102,
@@ -289,7 +289,7 @@
         "writeBytes": 32984,
         "txSizeBytes": 64568,
         "contractEventsBytes": 28004,
-        "resourceFee": "227568200"
+        "resourceFee": "96889882"
       },
       "exceeded": [
         {
@@ -319,8 +319,8 @@
     {
       "limit": "instructions",
       "max": 400000000,
-      "perItem": 2934091.4187956206,
-      "fixed": -4513332.956204379,
+      "perItem": 2931608.6506777895,
+      "fixed": -4489670.777893638,
       "maxN": 137
     },
     {
@@ -369,16 +369,16 @@
   "real": {
     "n": 29,
     "status": "SUCCESS",
-    "hash": "99f81ee4426d8fb048072908427b0289e7e34f1b2233a10096a58acf864f1804",
-    "url": "https://stellar.expert/explorer/testnet/tx/99f81ee4426d8fb048072908427b0289e7e34f1b2233a10096a58acf864f1804",
-    "feeCharged": "114815622",
+    "hash": "d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730",
+    "url": "https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730",
+    "feeCharged": "48905274",
     "accountCreatedOnHorizon": 29
   },
   "boundary": {
     "n": 30,
     "status": "FAILED",
-    "hash": "dc2af30cc7bc5a0031e4eddd28747deb7a0c174504b129350953b1476da9f315",
-    "url": "https://stellar.expert/explorer/testnet/tx/dc2af30cc7bc5a0031e4eddd28747deb7a0c174504b129350953b1476da9f315",
+    "hash": "443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2",
+    "url": "https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2",
     "error": "transaction FAILED op_resource_limit_exceeded"
   }
 }

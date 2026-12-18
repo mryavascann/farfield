@@ -258,6 +258,20 @@ export interface DeployResult {
 
 const NON_DISK_KEYS = new Set(['contractData', 'contractCode']);
 
+const READ_ATTEMPTS = 3;
+const READ_RETRY_DELAY_MS = 800;
+
+/** A readable message for anything thrown, including the plain objects RPC clients throw. */
+export function describeError(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === 'string') return e;
+  try {
+    return JSON.stringify(e);
+  } catch {
+    return String(e);
+  }
+}
+
 export class Disburser {
   readonly server: rpc.Server;
   readonly networkPassphrase: string;
@@ -323,11 +337,28 @@ export class Disburser {
       .setTimeout(0)
       .addOperation(Operation.invokeContractFunction({ contract: this.contractId, function: fn, args }))
       .build();
-    const sim = await this.server.simulateTransaction(tx);
+    const sim = await this.simulateWithRetry(tx);
     if (rpc.Api.isSimulationError(sim)) throw new SimulationFailed('read', sim.error);
     const retval = (sim as rpc.Api.SimulateTransactionSuccessResponse).result?.retval;
     if (!retval) throw new Error(`${fn} returned no value`);
     return retval;
+  }
+
+  /**
+   * Reads are idempotent, so a transport or RPC hiccup is retried a few times.
+   * A simulation that the contract itself rejects is returned, not retried.
+   */
+  private async simulateWithRetry(tx: Parameters<rpc.Server['simulateTransaction']>[0]): Promise<rpc.Api.SimulateTransactionResponse> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+      try {
+        return await this.server.simulateTransaction(tx);
+      } catch (e) {
+        lastError = e;
+        await new Promise((resolve) => setTimeout(resolve, READ_RETRY_DELAY_MS * (attempt + 1)));
+      }
+    }
+    throw new Error(`contract read failed after ${READ_ATTEMPTS} attempts: ${describeError(lastError)}`);
   }
 
   async claim(claimId: Uint8Array): Promise<Claim | null> {
