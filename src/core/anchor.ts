@@ -13,12 +13,16 @@
  */
 import { Account, Asset, Keypair, Memo, Operation, Transaction, TransactionBuilder, StrKey } from '@stellar/stellar-sdk/base';
 
+import { TEST_ANCHOR, fromStroops, toStroops } from './network';
+
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface AnchorOptions {
   fetch?: FetchLike;
   /** Per-request timeout. */
   timeoutMs?: number;
+  /** Additional trusted anchor hostnames, including their subdomains. */
+  allowedDomains?: readonly string[];
 }
 
 export interface AnchorConfig {
@@ -49,16 +53,51 @@ export class AnchorError extends Error {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+const MAX_CHALLENGE_SECONDS = 3600;
+const MAX_PAYMENT_STROOPS = (1n << 63n) - 1n;
+
+export function anchorServiceUrl(value: string, homeDomain: string, allowedDomains: readonly string[] = []): URL {
+  const domains = [homeDomain, ...allowedDomains];
+  if (homeDomain === TEST_ANCHOR.homeDomain) {
+    domains.push(new URL(TEST_ANCHOR.referenceServer).hostname, new URL(TEST_ANCHOR.interactiveUi).hostname);
+  }
+  let url: URL;
+  try { url = new URL(value); } catch { throw new AnchorError('Invalid anchor service URL'); }
+  const trusted = domains.some((entry) => {
+    const domain = entry.toLowerCase();
+    return /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(domain)
+      && (url.hostname === domain || url.hostname.endsWith('.' + domain));
+  });
+  if (url.protocol !== 'https:' || url.username || url.password || !trusted) {
+    throw new AnchorError('Anchor service URL must use HTTPS on a trusted domain');
+  }
+  return url;
+}
+
+function endpoint(value: string, homeDomain: string, opts: AnchorOptions): string {
+  const url = anchorServiceUrl(value, homeDomain, opts.allowedDomains);
+  if (url.search || url.hash) throw new AnchorError('Anchor endpoint cannot include a query or fragment');
+  return url.href.replace(/\/+$/, '');
+}
+
+function safeMessage(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  return value
+    .replace(/\b(Bearer\s+|(?:access[_-]?token|session[_-]?id|jwt|token)\s*[:=]\s*["']?)[^\s"'&,;]+/gi, '$1[redacted]')
+    .replace(/\beyJ[A-Za-z0-9_=-]+\.[A-Za-z0-9_=-]+(?:\.[A-Za-z0-9_=-]*)?/g, '[redacted]')
+    .replace(/[A-Za-z0-9_+\/=-]{24,}/g, '[redacted]')
+    .replace(/\s+/g, ' ').trim().slice(0, 160) || undefined;
+}
 
 async function anchorFetch(url: string, init: RequestInit, opts: AnchorOptions = {}): Promise<Response> {
   const f = opts.fetch ?? ((u: string, i?: RequestInit) => globalThis.fetch(u, i));
   let res: Response;
   try {
-    res = await f(url, { ...init, signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) });
-  } catch (e) {
-    const what = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-    throw new AnchorUnreachableError(`${new URL(url).host} unreachable (${what})`);
+    res = await f(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS) });
+  } catch {
+    throw new AnchorUnreachableError(`${new URL(url).host} unreachable`);
   }
+  if (res.redirected || (res.status >= 300 && res.status < 400)) throw new AnchorError('Anchor redirects are refused', res.status);
   if (res.status >= 500) throw new AnchorUnreachableError(`${new URL(url).host} answered HTTP ${res.status}`);
   return res;
 }
@@ -71,10 +110,10 @@ async function readJson(res: Response, what: string): Promise<Record<string, unk
     throw new AnchorError(`${what}: response is not JSON (HTTP ${res.status})`, res.status);
   }
   if (!res.ok) {
-    const err = (body as { error?: unknown })?.error;
-    throw new AnchorError(`${what}: HTTP ${res.status}${err ? ` ${String(err)}` : ''}`, res.status);
+    const err = safeMessage((body as { error?: unknown })?.error);
+    throw new AnchorError(`${what}: HTTP ${res.status}${err ? ` ${err}` : ''}`, res.status);
   }
-  if (typeof body !== 'object' || body === null) throw new AnchorError(`${what}: expected a JSON object`, res.status);
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new AnchorError(`${what}: expected a JSON object`, res.status);
   return body as Record<string, unknown>;
 }
 
@@ -91,7 +130,9 @@ export function parseStellarToml(text: string): Record<string, string> {
 }
 
 export async function fetchAnchorConfig(homeDomain: string, opts: AnchorOptions = {}): Promise<AnchorConfig> {
-  const res = await anchorFetch(`https://${homeDomain}/.well-known/stellar.toml`, { method: 'GET' }, opts);
+  const domain = homeDomain.toLowerCase();
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain)) throw new AnchorError('Invalid anchor home domain');
+  const res = await anchorFetch(`https://${domain}/.well-known/stellar.toml`, { method: 'GET' }, opts);
   if (!res.ok) throw new AnchorError(`stellar.toml: HTTP ${res.status}`, res.status);
   const toml = parseStellarToml(await res.text());
   const webAuthEndpoint = toml.WEB_AUTH_ENDPOINT;
@@ -101,10 +142,13 @@ export async function fetchAnchorConfig(homeDomain: string, opts: AnchorOptions 
     throw new AnchorError('stellar.toml lacks WEB_AUTH_ENDPOINT, TRANSFER_SERVER_SEP0024 or SIGNING_KEY');
   }
   if (!StrKey.isValidEd25519PublicKey(signingKey)) throw new AnchorError('stellar.toml SIGNING_KEY is not a G... key');
-  return { homeDomain, webAuthEndpoint: trimSlash(webAuthEndpoint), transferServerSep24: trimSlash(transferServerSep24), signingKey };
+  return {
+    homeDomain: domain,
+    webAuthEndpoint: endpoint(webAuthEndpoint, domain, opts),
+    transferServerSep24: endpoint(transferServerSep24, domain, opts),
+    signingKey,
+  };
 }
-
-const trimSlash = (u: string) => u.replace(/\/+$/, '');
 
 export interface ChallengeExpectations {
   serverKey: string;
@@ -115,6 +159,8 @@ export interface ChallengeExpectations {
   networkPassphrase: string;
   /** Unix seconds; defaults to the local clock. */
   nowSeconds?: number;
+  /** Memo ID requested for a shared account. */
+  memo?: string;
 }
 
 /**
@@ -139,7 +185,15 @@ export function verifyChallenge(challengeXdr: string, e: ChallengeExpectations):
   const tb = tx.timeBounds;
   if (!tb) fail('no time bounds');
   const grace = 300;
-  if (Number(tb!.minTime) - grace > now || (Number(tb!.maxTime) !== 0 && Number(tb!.maxTime) + grace < now)) fail('outside its time bounds');
+  const min = Number(tb!.minTime);
+  const max = Number(tb!.maxTime);
+  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min <= 0
+    || max <= min || max - min > MAX_CHALLENGE_SECONDS) fail('invalid time bounds');
+  if (min - grace > now || max + grace < now) fail('outside its time bounds');
+  if (e.memo === undefined ? tx.memo.type !== 'none'
+    : tx.memo.type !== 'id' || tx.memo.value !== e.memo || !StrKey.isValidEd25519PublicKey(e.clientAccount)) {
+    fail('memo does not match the requested account');
+  }
   const ops = tx.operations;
   if (ops.length === 0) fail('no operations');
   const first = ops[0]!;
@@ -147,15 +201,21 @@ export function verifyChallenge(challengeXdr: string, e: ChallengeExpectations):
   const firstOp = first as Operation.ManageData;
   if (firstOp.source !== e.clientAccount) fail('first operation is not for this account');
   if (firstOp.name !== `${e.homeDomain} auth`) fail(`home domain is not ${e.homeDomain}`);
-  if (!firstOp.value || firstOp.value.length !== 64) fail('nonce value must be 64 bytes');
+  const nonce = firstOp.value ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(firstOp.value) : '';
+  if (!/^[A-Za-z0-9+/]{64}$/.test(nonce) || atob(nonce).length !== 48) fail('nonce must be Base64 for 48 bytes');
+  let hasWebAuthDomain = false;
   for (const op of ops.slice(1)) {
     if (op.type !== 'manageData') fail('non-manageData operation');
     const md = op as Operation.ManageData;
     if (md.source !== e.serverKey) fail('extra operation not from the anchor');
-    if (md.name === 'web_auth_domain' && (md.value ? new TextDecoder().decode(md.value) : '') !== e.webAuthDomain) {
-      fail('web_auth_domain mismatch');
+    if (md.name === 'web_auth_domain') {
+      if (hasWebAuthDomain || !md.value || new TextDecoder('utf-8', { ignoreBOM: true }).decode(md.value) !== e.webAuthDomain) {
+        fail('web_auth_domain mismatch');
+      }
+      hasWebAuthDomain = true;
     }
   }
+  if (!hasWebAuthDomain) fail('missing web_auth_domain');
   const server = Keypair.fromPublicKey(e.serverKey);
   const hash = tx.hash();
   const signed = tx.signatures.some((s) => {
@@ -192,9 +252,10 @@ export async function sep10Login(
   networkPassphrase: string,
   opts: AnchorOptions = {},
 ): Promise<Sep10Session> {
+  const authEndpoint = endpoint(config.webAuthEndpoint, config.homeDomain, opts);
   const account = keypair.publicKey();
   const q = new URLSearchParams({ account, home_domain: config.homeDomain });
-  const ch = await readJson(await anchorFetch(`${config.webAuthEndpoint}?${q}`, { method: 'GET' }, opts), 'SEP-10 challenge');
+  const ch = await readJson(await anchorFetch(`${authEndpoint}?${q}`, { method: 'GET' }, opts), 'SEP-10 challenge');
   if (typeof ch.transaction !== 'string') throw new AnchorError('SEP-10 challenge: no transaction');
   if (typeof ch.network_passphrase === 'string' && ch.network_passphrase !== networkPassphrase) {
     throw new AnchorError('SEP-10 challenge is for another network');
@@ -203,19 +264,20 @@ export async function sep10Login(
     serverKey: config.signingKey,
     clientAccount: account,
     homeDomain: config.homeDomain,
-    webAuthDomain: new URL(config.webAuthEndpoint).host,
+    webAuthDomain: new URL(authEndpoint).host,
     networkPassphrase,
   });
   tx.sign(keypair);
   const res = await anchorFetch(
-    config.webAuthEndpoint,
+    authEndpoint,
     { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ transaction: tx.toXDR() }) },
     opts,
   );
   const body = await readJson(res, 'SEP-10 token');
   if (typeof body.token !== 'string') throw new AnchorError('SEP-10 token: no token');
-  const sub = decodeJwtPayload(body.token).sub;
-  if (typeof sub !== 'string') throw new AnchorError('SEP-10 token: no sub claim');
+  let sub: unknown;
+  try { sub = decodeJwtPayload(body.token).sub; } catch { throw new AnchorError('SEP-10 token: invalid JWT'); }
+  if (sub !== account) throw new AnchorError('SEP-10 token: subject does not match the account');
   return { jwt: body.token, sub };
 }
 
@@ -224,6 +286,12 @@ export interface WithdrawRequest {
   assetIssuer: string;
   account: string;
   amount: string;
+}
+
+export interface WithdrawalIntent extends WithdrawRequest {
+  id: string;
+  kind: 'withdrawal';
+  maximum: bigint;
 }
 
 export interface WithdrawStart {
@@ -235,8 +303,9 @@ export interface WithdrawStart {
 const bearer = (jwt: string) => ({ authorization: `Bearer ${jwt}` });
 
 export async function startWithdraw(config: AnchorConfig, jwt: string, r: WithdrawRequest, opts: AnchorOptions = {}): Promise<WithdrawStart> {
+  const base = endpoint(config.transferServerSep24, config.homeDomain, opts);
   const res = await anchorFetch(
-    `${config.transferServerSep24}/transactions/withdraw/interactive`,
+    `${base}/transactions/withdraw/interactive`,
     {
       method: 'POST',
       headers: { ...bearer(jwt), 'content-type': 'application/json' },
@@ -245,10 +314,11 @@ export async function startWithdraw(config: AnchorConfig, jwt: string, r: Withdr
     opts,
   );
   const body = await readJson(res, 'SEP-24 withdraw');
-  if (body.type !== 'interactive_customer_info_needed' || typeof body.id !== 'string' || typeof body.url !== 'string') {
-    throw new AnchorError(`SEP-24 withdraw: unexpected answer type ${String(body.type)}`);
+  if (body.type !== 'interactive_customer_info_needed' || typeof body.id !== 'string' || !body.id.trim() || typeof body.url !== 'string') {
+    throw new AnchorError('SEP-24 withdraw: unexpected response');
   }
-  return { id: body.id, interactiveUrl: body.url };
+  const interactiveUrl = anchorServiceUrl(body.url, config.homeDomain, opts.allowedDomains);
+  return { id: body.id, interactiveUrl: interactiveUrl.href };
 }
 
 export type MemoType = 'id' | 'text' | 'hash';
@@ -258,6 +328,7 @@ export interface WithdrawStatus {
   kind: string;
   status: string;
   amountIn?: string;
+  amountInAsset?: string;
   amountOut?: string;
   amountFee?: string;
   withdrawAnchorAccount?: string;
@@ -278,13 +349,15 @@ export function parseWithdrawStatus(body: Record<string, unknown>): WithdrawStat
   if (!t || typeof t.id !== 'string' || typeof t.status !== 'string') throw new AnchorError('SEP-24 transaction: missing id or status');
   const memoType = str(t.withdraw_memo_type);
   if (memoType !== undefined && memoType !== 'id' && memoType !== 'text' && memoType !== 'hash') {
-    throw new AnchorError(`SEP-24 transaction: unknown memo type ${memoType}`);
+    throw new AnchorError('SEP-24 transaction: unknown memo type');
   }
-  const out: WithdrawStatus = { id: t.id, kind: String(t.kind ?? 'withdrawal'), status: t.status };
+  if (!/^[a-z][a-z_]{0,39}$/.test(t.status)) throw new AnchorError('SEP-24 transaction: invalid status');
+  const out: WithdrawStatus = { id: t.id, kind: str(t.kind) ?? '', status: t.status };
   const set = <K extends keyof WithdrawStatus>(k: K, v: WithdrawStatus[K] | undefined) => {
     if (v !== undefined) out[k] = v;
   };
   set('amountIn', str(t.amount_in));
+  set('amountInAsset', str(t.amount_in_asset));
   set('amountOut', str(t.amount_out));
   set('amountFee', str(t.amount_fee));
   set('withdrawAnchorAccount', str(t.withdraw_anchor_account));
@@ -292,22 +365,24 @@ export function parseWithdrawStatus(body: Record<string, unknown>): WithdrawStat
   set('withdrawMemoType', memoType as MemoType | undefined);
   set('stellarTransactionId', str(t.stellar_transaction_id));
   set('from', str(t.from));
-  set('message', str(t.message));
+  set('message', safeMessage(t.message));
   return out;
 }
 
 export async function getWithdraw(config: AnchorConfig, jwt: string, id: string, opts: AnchorOptions = {}): Promise<WithdrawStatus> {
   const q = new URLSearchParams({ id });
-  const res = await anchorFetch(`${config.transferServerSep24}/transaction?${q}`, { method: 'GET', headers: bearer(jwt) }, opts);
+  const base = endpoint(config.transferServerSep24, config.homeDomain, opts);
+  const res = await anchorFetch(`${base}/transaction?${q}`, { method: 'GET', headers: bearer(jwt) }, opts);
   return parseWithdrawStatus(await readJson(res, 'SEP-24 transaction'));
 }
 
 /** Memo as the anchor asked for it; `hash` memos arrive base64-encoded (32 bytes). */
 export function anchorMemo(type: MemoType | undefined, value: string | undefined): Memo {
-  if (!type || value === undefined) return Memo.none();
+  if (!type && value === undefined) return Memo.none();
+  if (!type || value === undefined) throw new AnchorError('Anchor memo requires a type and value');
   switch (type) {
     case 'id':
-      if (!/^\d+$/.test(value)) throw new AnchorError(`memo id must be digits: ${value}`);
+      if (!/^\d+$/.test(value)) throw new AnchorError('memo id must be digits');
       return Memo.id(value);
     case 'text':
       return Memo.text(value);
@@ -323,27 +398,56 @@ export interface AnchorPaymentParams {
   /** The recipient's account as loaded from the network (current sequence). */
   source: Account;
   status: WithdrawStatus;
-  asset: { code: string; issuer: string };
+  intent: WithdrawalIntent;
   networkPassphrase: string;
   /** Inclusion fee per operation in stroops, paid by the source. */
   fee?: string;
   timeoutSeconds?: number;
 }
 
-/** Unsigned classic payment of `amount_in` to the anchor's account with its memo. */
-export function buildAnchorPayment(p: AnchorPaymentParams): Transaction {
-  const s = p.status;
-  if (s.status !== 'pending_user_transfer_start') throw new AnchorError(`anchor is not waiting for the payment (status ${s.status})`);
-  if (!s.withdrawAnchorAccount || !StrKey.isValidEd25519PublicKey(s.withdrawAnchorAccount)) {
-    throw new AnchorError('anchor gave no G... withdraw account');
+export function verifyWithdrawalIdentity(s: WithdrawStatus, intent: WithdrawalIntent): void {
+  if (s.id !== intent.id || s.kind !== intent.kind) throw new AnchorError('Anchor transaction does not match the withdrawal');
+}
+
+export function verifyWithdrawalPayment(s: WithdrawStatus, intent: WithdrawalIntent) {
+  verifyWithdrawalIdentity(s, intent);
+  if (s.status !== 'pending_user_transfer_start') throw new AnchorError('Anchor is not waiting for the payment');
+  if (s.from !== intent.account) throw new AnchorError('Anchor payment account does not match the withdrawal');
+  if (s.amountInAsset !== `stellar:${intent.assetCode}:${intent.assetIssuer}`) {
+    throw new AnchorError('Anchor payment asset does not match the withdrawal');
   }
-  if (!s.amountIn) throw new AnchorError('anchor gave no amount_in');
+  if (!s.withdrawAnchorAccount || !StrKey.isValidEd25519PublicKey(s.withdrawAnchorAccount)) {
+    throw new AnchorError('Anchor gave no G... withdraw account');
+  }
+  let amount: bigint;
+  let requested: bigint;
+  try {
+    amount = toStroops(s.amountIn ?? '');
+    requested = toStroops(intent.amount);
+  } catch {
+    throw new AnchorError('Anchor payment amount is invalid');
+  }
+  if (amount !== requested || amount <= 0n || amount > intent.maximum || amount > MAX_PAYMENT_STROOPS) {
+    throw new AnchorError('Anchor payment amount does not match the withdrawal or exceeds its limit');
+  }
+  let memo: Memo;
+  try { memo = anchorMemo(s.withdrawMemoType, s.withdrawMemo); } catch {
+    throw new AnchorError('Anchor payment memo is invalid');
+  }
+  return { amount: fromStroops(amount), destination: s.withdrawAnchorAccount, memo };
+}
+
+/** Unsigned classic payment to the anchor, after verifying the withdrawal instructions. */
+export function buildAnchorPayment(p: AnchorPaymentParams): Transaction {
+  if (p.source.accountId() !== p.intent.account) throw new AnchorError('Payment source does not match the withdrawal');
+  const { amount, destination, memo } = verifyWithdrawalPayment(p.status, p.intent);
+  const asset = new Asset(p.intent.assetCode, p.intent.assetIssuer);
   return new TransactionBuilder(p.source, {
     fee: p.fee ?? '100',
     networkPassphrase: p.networkPassphrase,
-    memo: anchorMemo(s.withdrawMemoType, s.withdrawMemo),
+    memo,
   })
     .setTimeout(p.timeoutSeconds ?? 120)
-    .addOperation(Operation.payment({ destination: s.withdrawAnchorAccount, asset: new Asset(p.asset.code, p.asset.issuer), amount: s.amountIn }))
+    .addOperation(Operation.payment({ destination, asset, amount }))
     .build();
 }

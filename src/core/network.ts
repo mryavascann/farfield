@@ -26,6 +26,8 @@ export const USDC = {
 export const TEST_ANCHOR = {
   homeDomain: 'testanchor.stellar.org',
   referenceServer: 'https://anchor-reference-server-testanchor.stellar.org',
+  /** The anchor's own interactive withdrawal page; SEP-24 returns a URL on this host. */
+  interactiveUi: 'https://anchor-ref-ui-testanchor.stellar.org',
 } as const;
 
 /** Origins a page served on this machine may call: Horizon, RPC, friendbot and the test anchor. */

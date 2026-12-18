@@ -1,6 +1,8 @@
-import { LEDGERS_PER_DAY } from './network';
+import { LEDGERS_PER_DAY, MAX_SIGNATURE_LEDGERS } from './network';
 
 export { LEDGERS_PER_DAY, MAX_SIGNATURE_LEDGERS as MAX_SIGNATURE_LIFETIME_LEDGERS } from './network';
+
+export const MAX_LEDGER = 0xffff_ffff;
 
 interface LedgerEstimate {
   referenceLedger: number;
@@ -17,8 +19,8 @@ interface LedgerExpiry extends LedgerEstimate {
 export function estimateLedger({
   referenceLedger, referenceUnixSeconds, nowUnixSeconds, secondsPerLedger = 5,
 }: LedgerEstimate): number {
-  if (!Number.isSafeInteger(referenceLedger) || referenceLedger < 0) {
-    throw new Error('referenceLedger must be a non-negative integer');
+  if (!Number.isSafeInteger(referenceLedger) || referenceLedger < 0 || referenceLedger > MAX_LEDGER) {
+    throw new Error('referenceLedger must be an unsigned 32-bit integer');
   }
   if (!Number.isFinite(referenceUnixSeconds) || !Number.isFinite(nowUnixSeconds)) {
     throw new Error('Reference and current timestamps must be finite');
@@ -30,7 +32,7 @@ export function estimateLedger({
   const elapsedSeconds = Math.max(0, nowUnixSeconds - referenceUnixSeconds);
   const ledger = referenceLedger + Math.floor(elapsedSeconds / secondsPerLedger);
   if (!Number.isSafeInteger(ledger)) throw new Error('Estimated ledger is out of range');
-  return ledger;
+  return Math.min(ledger, MAX_LEDGER);
 }
 
 /** Estimate the signature expiration ledger, leaving room below the network limit. */
@@ -38,7 +40,9 @@ export function validUntilLedger({ validityDays = 90, ...reference }: LedgerExpi
   if (!Number.isInteger(validityDays) || validityDays < 1 || validityDays > 150) {
     throw new Error('validityDays must be an integer between 1 and 150');
   }
-  const ledger = estimateLedger(reference) + validityDays * LEDGERS_PER_DAY;
-  if (!Number.isSafeInteger(ledger)) throw new Error('Expiration ledger is out of range');
-  return ledger;
+  return Math.min(
+    estimateLedger(reference) + validityDays * LEDGERS_PER_DAY,
+    reference.referenceLedger + MAX_SIGNATURE_LEDGERS,
+    MAX_LEDGER,
+  );
 }

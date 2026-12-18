@@ -4,7 +4,7 @@ import { buildTrustAuthEntry } from '../src/core/trust-auth';
 import { USDC } from '../src/core/network';
 import { renderEvidence } from '../scripts/lib/evidence';
 import { claimKey, nonceKey, officerKey, rootEntry } from '../scripts/lib/force';
-import { FlowRecorder } from '../scripts/lib/report';
+import { FlowRecorder, rejectionEvidenceStatus } from '../scripts/lib/report';
 
 const CONTRACT = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 
@@ -72,9 +72,36 @@ describe('evidence', () => {
     expect(text).toContain(Networks.TESTNET === 'Test SDF Network ; September 2015' ? 'Stellar testnet' : '');
   });
 
+  it('reports local checks separately and formats the fee and fee-share threshold accurately', () => {
+    const first = new FlowRecorder('1', 'Offline registration');
+    const move = new FlowRecorder('5b', 'Move');
+    move.details.paymentFeeStroops = '200';
+    move.details.secondPaymentFeeStroops = '100';
+    const rejection = new FlowRecorder('6', 'Rejections');
+    rejection.details.rejections = [{ id: 'a', what: 'attempt', where: 'simulation only', expected: 'fail', error: 'rejected' }];
+    const text = renderEvidence({ ...base, flows: [first.result(), move.result(), rejection.result()] }, null);
+    expect(text).toContain('1 flow verified locally');
+    expect(text).toContain('0.005 XLM');
+    expect(text).toContain('200 | 0.0000200');
+    expect(text).toContain('100 | 0.0000100');
+    expect(text).toContain('submitted with hand-built resources after the simulation refused them');
+    expect(text).toContain('**FAIL**');
+    expect(text).toContain('SIMULATION_ONLY');
+  });
+
   it('refuses to write a secret key', () => {
     const f = new FlowRecorder('2', 'Single-transaction opening');
     f.check(true, `leaked ${Keypair.random().secret()}`);
     expect(() => renderEvidence({ ...base, flows: [f.result()] }, null)).toThrow(/secret key/);
   });
+});
+
+it('requires failed ledger status and a matching verified hash for rejection evidence', () => {
+  const hash = 'a'.repeat(64);
+  expect(rejectionEvidenceStatus('NOT_SUBMITTED')).toBe('SIMULATION_ONLY');
+  expect(rejectionEvidenceStatus('FAILED', hash)).toBe('SIMULATION_ONLY');
+  expect(rejectionEvidenceStatus('FAILED', hash, { hash: 'b'.repeat(64), successful: false })).toBe('SIMULATION_ONLY');
+  expect(rejectionEvidenceStatus('FAILED', hash, { hash })).toBe('SIMULATION_ONLY');
+  expect(rejectionEvidenceStatus('FAILED', hash, { hash, successful: true })).toBe('UNEXPECTED_SUCCESS');
+  expect(rejectionEvidenceStatus('FAILED', hash, { hash, successful: false })).toBe('FAILED');
 });

@@ -50,3 +50,9 @@ describe('offline signature expiry', () => {
     expect(() => validUntilLedger({ ...inputs, validityDays })).toThrow(/validityDays/i);
   });
 });
+
+it('bounds expiry by the Stellar u32 limit and the reference ledger lifetime', () => {
+  expect(validUntilLedger({ ...REFERENCE, referenceLedger: 0xffff_ffff - 2, nowUnixSeconds: REFERENCE.referenceUnixSeconds })).toBe(0xffff_ffff);
+  expect(validUntilLedger({ ...REFERENCE, nowUnixSeconds: REFERENCE.referenceUnixSeconds + 365 * 86400 }))
+    .toBe(REFERENCE.referenceLedger + MAX_SIGNATURE_LIFETIME_LEDGERS);
+});

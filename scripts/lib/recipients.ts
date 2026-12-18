@@ -76,6 +76,7 @@ export async function signOffline(label: string, lastKnownLedger: number, opts: 
       usdcSac: USDC.sac,
       nonce: randomNonce(),
       validUntilLedger: expiry,
+      referenceLedger: opts.validUntilLedger === undefined ? lastKnownLedger : undefined,
       networkPassphrase: TESTNET.networkPassphrase,
     });
     const token = encodeRegistrationToken(trustAuth, TESTNET.networkPassphrase);

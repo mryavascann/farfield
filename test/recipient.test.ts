@@ -7,9 +7,9 @@ import { LEDGERS_PER_DAY, TESTNET, USDC } from '../src/core/network';
 import { decodeRegistrationToken, describeToken } from '../src/core/token';
 import { summarizeAuthEntry } from '../src/core/trust-auth';
 import { createRegistrationQr, createBackupQr, decodeBackup, encodeBackup } from '../src/recipient/backup';
-import { createAidKey, createRegistration } from '../src/recipient/registration';
+import { createAidKey, createRegistration, readConfig } from '../src/recipient/registration';
 import { initialState, transition } from '../src/recipient/state';
-import { createRecipientStorage, STORAGE_KEY } from '../src/recipient/storage';
+import { createRecipientStorage, CORRUPT_STORAGE_KEY, STORAGE_KEY } from '../src/recipient/storage';
 import { strings } from '../src/recipient/strings';
 import { backupCard } from '../src/recipient/view';
 
@@ -237,5 +237,39 @@ describe('backup and registration codes', () => {
   it('contains a non-empty English string for every label', () => {
     expect(Object.keys(strings.en).length).toBeGreaterThan(20);
     expect(Object.values(strings.en).filter((value) => !value.trim())).toEqual([]);
+  });
+});
+
+describe('saved recipient integrity', () => {
+  it('distinguishes missing and inaccessible storage', () => {
+    expect(storageFixture().storage.status).toBe('missing');
+    expect(createRecipientStorage(() => { throw new Error('denied'); }).status).toBe('unavailable');
+  });
+
+  it('preserves corrupt JSON in a separate slot and refuses creation over it', () => {
+    const { adapter, values } = storageFixture();
+    values.set(STORAGE_KEY, '{broken');
+    const storage = createRecipientStorage(() => adapter);
+    expect(storage.status).toBe('corrupt');
+    expect(storage.save({ ...createAidKey(), backedUp: false })).toBe(false);
+    expect(values.get(STORAGE_KEY)).toBe('{broken');
+    expect(values.get(CORRUPT_STORAGE_KEY)).toBe('{broken');
+  });
+
+  it('rejects valid words for a different address and a token signed by another recipient', async () => {
+    const { adapter, values } = storageFixture();
+    const key = createAidKey();
+    const other = createAidKey();
+    const token = await createRegistration(other, config, config.referenceUnixSeconds);
+    for (const record of [{ ...key, recipient: other.recipient }, { ...key, token }]) {
+      values.set(STORAGE_KEY, JSON.stringify({ ...record, backedUp: true }));
+      const storage = createRecipientStorage(() => adapter);
+      expect(storage.status).toBe('corrupt');
+      expect(storage.load()).toBeNull();
+    }
+  });
+
+  it('rejects an offline configuration for a different network', () => {
+    expect(() => readConfig(JSON.stringify({ ...config, networkPassphrase: 'other' }))).toThrow(/testnet/i);
   });
 });

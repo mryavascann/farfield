@@ -29,6 +29,27 @@ export interface FlowResult {
   skipped?: string;
 }
 
+export const REJECTION_IDS = [...'abcdefghijkl'];
+const TX_HASH = /^[0-9a-f]{64}$/;
+
+export function rejectionEvidenceStatus(
+  status: 'FAILED' | 'SUCCESS' | 'NOT_SUBMITTED',
+  hash?: string,
+  observed?: { hash: string; successful?: boolean },
+): 'FAILED' | 'SIMULATION_ONLY' | 'UNEXPECTED_SUCCESS' {
+  if (status === 'SUCCESS') return 'UNEXPECTED_SUCCESS';
+  if (status === 'NOT_SUBMITTED' || !hash || !TX_HASH.test(hash) || observed?.hash !== hash) return 'SIMULATION_ONLY';
+  if (observed.successful === false) return 'FAILED';
+  return observed.successful === true ? 'UNEXPECTED_SUCCESS' : 'SIMULATION_ONLY';
+}
+
+export function summarizeFlowChecks(flows: readonly FlowResult[]): string {
+  const local = flows.filter((flow) => flow.id === '1' && flow.status === 'PASS').length;
+  const ledger = flows.filter((flow) => flow.id !== '1' && flow.status === 'PASS').length;
+  const skipped = flows.filter((flow) => flow.status === 'SKIPPED').length;
+  return `${local} ${local === 1 ? 'flow' : 'flows'} verified locally, ${ledger} ${ledger === 1 ? 'flow' : 'flows'} passed ledger checks${skipped ? `, ${skipped} skipped` : ''}`;
+}
+
 export class FlowRecorder {
   readonly txs: TxRef[] = [];
   readonly facts: string[] = [];

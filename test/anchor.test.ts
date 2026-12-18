@@ -1,4 +1,5 @@
 import { Account, Keypair, Memo, Networks, Operation, Transaction, TransactionBuilder } from '@stellar/stellar-sdk/base';
+import { WebAuth } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import {
   AnchorError,
@@ -14,6 +15,7 @@ import {
   verifyChallenge,
   type AnchorConfig,
   type FetchLike,
+  type WithdrawalIntent,
   type WithdrawStatus,
 } from '../src/core/anchor';
 
@@ -28,18 +30,19 @@ const config: AnchorConfig = {
   signingKey: server.publicKey(),
 };
 
-function challenge(opts: { home?: string; passphrase?: string; signer?: Keypair; webAuth?: string; client?: string } = {}): string {
+function challenge(opts: { home?: string; passphrase?: string; signer?: Keypair; webAuth?: string; client?: string; infinite?: boolean; nonce?: string; memo?: Memo; omitDomain?: boolean; window?: number } = {}): string {
   const now = Math.floor(Date.now() / 1000);
-  const tx = new TransactionBuilder(new Account(server.publicKey(), '-1'), {
+  const builder = new TransactionBuilder(new Account(server.publicKey(), '-1'), {
     fee: '100',
     networkPassphrase: opts.passphrase ?? PASS,
-    timebounds: { minTime: now - 10, maxTime: now + 900 },
+    timebounds: { minTime: now - 10, maxTime: opts.infinite ? 0 : now + (opts.window ?? 900) },
+    memo: opts.memo,
   })
     .addOperation(
-      Operation.manageData({ name: `${opts.home ?? HOME} auth`, value: 'x'.repeat(64), source: opts.client ?? client.publicKey() }),
+      Operation.manageData({ name: `${opts.home ?? HOME} auth`, value: opts.nonce ?? 'x'.repeat(64), source: opts.client ?? client.publicKey() }),
     )
-    .addOperation(Operation.manageData({ name: 'web_auth_domain', value: opts.webAuth ?? HOME, source: server.publicKey() }))
-    .build();
+  if (!opts.omitDomain) builder.addOperation(Operation.manageData({ name: 'web_auth_domain', value: opts.webAuth ?? HOME, source: server.publicKey() }));
+  const tx = builder.build();
   tx.sign(opts.signer ?? server);
   return tx.toXDR();
 }
@@ -119,6 +122,23 @@ describe('SEP-10 challenge', () => {
     expect(() => verifyChallenge(challenge(), { ...expectations, serverKey: Keypair.random().publicKey() })).toThrow(/source/);
   });
 
+  it.each([
+    ['infinite time bounds', { infinite: true }],
+    ['invalid nonce', { nonce: '!'.repeat(64) }],
+    ['text memo', { memo: Memo.text('unexpected') }],
+  ] as const)('rejects %s just as the SDK does', (_label, input) => {
+    const envelope = challenge(input);
+    expect(() => WebAuth.readChallengeTx(envelope, server.publicKey(), PASS, HOME, HOME)).toThrow();
+    expect(() => verifyChallenge(envelope, expectations)).toThrow(AnchorError);
+  });
+
+  it('requires the auth domain and bounds the challenge lifetime', () => {
+    expect(() => verifyChallenge(challenge({ omitDomain: true }), expectations)).toThrow(/web_auth_domain/);
+    expect(() => verifyChallenge(challenge({ window: 24 * 3600 }), expectations)).toThrow(/time bounds/);
+    expect(() => verifyChallenge(challenge({ memo: Memo.id('17') }), expectations)).toThrow(/memo/);
+    expect(verifyChallenge(challenge({ memo: Memo.id('17') }), { ...expectations, memo: '17' }).memo.value).toBe('17');
+  });
+
   it('logs in: signs the challenge with the client key and returns the JWT subject', async () => {
     let posted: Transaction | undefined;
     const f: FetchLike = async (url, init) => {
@@ -146,10 +166,10 @@ describe('SEP-24 withdraw', () => {
       expect(url).toBe(`https://${HOME}/sep24/transactions/withdraw/interactive`);
       expect((init?.headers as Record<string, string>).authorization).toBe('Bearer jwt');
       expect(JSON.parse(String(init?.body))).toMatchObject({ asset_code: 'USDC', account: client.publicKey(), amount: '5' });
-      return json({ type: 'interactive_customer_info_needed', id: 'tx-1', url: 'https://ui.example/?token=t' });
+      return json({ type: 'interactive_customer_info_needed', id: 'tx-1', url: 'https://ui.anchor.example/?token=t' });
     };
     const r = await startWithdraw(config, 'jwt', { assetCode: 'USDC', assetIssuer: server.publicKey(), account: client.publicKey(), amount: '5' }, { fetch: f });
-    expect(r).toEqual({ id: 'tx-1', interactiveUrl: 'https://ui.example/?token=t' });
+    expect(r).toEqual({ id: 'tx-1', interactiveUrl: 'https://ui.anchor.example/?token=t' });
   });
 
   it('parses the payment instructions', async () => {
@@ -201,19 +221,22 @@ describe('memo and payment', () => {
     expect(() => anchorMemo('id', 'abc')).toThrow(/digits/);
   });
 
+  const intent: WithdrawalIntent = {
+    id: 'tx-1', kind: 'withdrawal', account: client.publicKey(),
+    assetCode: 'USDC', assetIssuer: server.publicKey(), amount: '5', maximum: 100_000_000n,
+  };
   const status: WithdrawStatus = {
     id: 'tx-1',
     kind: 'withdrawal',
     status: 'pending_user_transfer_start',
-    amountIn: '5',
+    amountIn: '5', from: client.publicKey(), amountInAsset: `stellar:USDC:${server.publicKey()}`,
     withdrawAnchorAccount: server.publicKey(),
     withdrawMemo: '42',
     withdrawMemoType: 'id',
   };
-  const usdc = { code: 'USDC', issuer: server.publicKey() };
 
   it('builds a classic payment of amount_in with the memo, from the recipient', () => {
-    const tx = buildAnchorPayment({ source: new Account(client.publicKey(), '10'), status, asset: usdc, networkPassphrase: PASS });
+    const tx = buildAnchorPayment({ source: new Account(client.publicKey(), '10'), status, intent, networkPassphrase: PASS });
     expect(tx.source).toBe(client.publicKey());
     expect(tx.fee).toBe('100');
     expect(tx.memo.type).toBe(Memo.id('42').type);
@@ -226,9 +249,53 @@ describe('memo and payment', () => {
     expect(op.asset.getCode()).toBe('USDC');
   });
 
+  it.each([
+    { id: 'another' }, { kind: 'deposit' }, { amountIn: '6' }, { from: server.publicKey() },
+    { amountInAsset: 'stellar:native' }, { amountInAsset: undefined },
+  ])('refuses mismatched payment details %j', (changes) => {
+    expect(() => buildAnchorPayment({
+      source: new Account(client.publicKey(), '1'), status: { ...status, ...changes },
+      intent, networkPassphrase: PASS,
+    })).toThrow(AnchorError);
+  });
+
+  it('enforces the configured ceiling and source before building a payment', () => {
+    expect(() => buildAnchorPayment({
+      source: new Account(client.publicKey(), '1'), status, intent: { ...intent, maximum: 40_000_000n }, networkPassphrase: PASS,
+    })).toThrow(AnchorError);
+    expect(() => buildAnchorPayment({
+      source: new Account(server.publicKey(), '1'), status, intent, networkPassphrase: PASS,
+    })).toThrow(AnchorError);
+  });
+
   it('refuses to pay when the anchor is not waiting for it', () => {
     expect(() =>
-      buildAnchorPayment({ source: new Account(client.publicKey(), '1'), status: { ...status, status: 'incomplete' }, asset: usdc, networkPassphrase: PASS }),
+      buildAnchorPayment({ source: new Account(client.publicKey(), '1'), status: { ...status, status: 'incomplete' }, intent, networkPassphrase: PASS }),
     ).toThrow(/not waiting/);
+  });
+});
+
+describe('anchor service URLs and errors', () => {
+  const toml = (url: string) => new Response(
+    `WEB_AUTH_ENDPOINT="https://${HOME}/auth"
+TRANSFER_SERVER_SEP0024="${url}"
+SIGNING_KEY="${server.publicKey()}"`,
+  );
+  it.each(['http://anchor.example/sep24', 'https://unlisted.example/sep24'])('rejects service %s', async (url) => {
+    await expect(fetchAnchorConfig(HOME, { fetch: async () => toml(url) })).rejects.toBeInstanceOf(AnchorError);
+  });
+  it('allows subdomains and explicitly trusted service domains', async () => {
+    for (const host of ['api.anchor.example', 'api.trusted.example']) {
+      const url = `https://${host}/sep24`;
+      await expect(fetchAnchorConfig(HOME, { allowedDomains: ['trusted.example'], fetch: async () => toml(url) }))
+        .resolves.toMatchObject({ transferServerSep24: url });
+    }
+  });
+  it('rejects credential redirects and redacts token-like server errors', async () => {
+    const secret = 'eyJ' + 'A'.repeat(30) + '.' + 'B'.repeat(30) + '.' + 'C'.repeat(30);
+    await expect(getWithdraw(config, 'jwt', 'w1', { fetch: async (_url, init) => {
+      expect(init?.redirect).toBe('error');
+      return json({ error: `invalid token ${secret} ${'more '.repeat(80)}` }, 400);
+    } })).rejects.toThrow(/^SEP-24 transaction: HTTP 400 invalid token \[redacted\].{0,180}$/);
   });
 });

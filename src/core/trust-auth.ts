@@ -11,6 +11,8 @@
  */
 import { Address, Keypair, StrKey, authorizeEntry, xdr } from '@stellar/stellar-sdk/base';
 
+import { MAX_LEDGER, MAX_SIGNATURE_LIFETIME_LEDGERS } from './expiry';
+
 export interface TrustAuthParams {
   /** Recipient keypair, freshly generated on the phone. */
   recipient: Keypair;
@@ -20,6 +22,8 @@ export interface TrustAuthParams {
   nonce: bigint;
   /** Last ledger at which the signature is still valid. */
   validUntilLedger: number;
+  /** Latest ledger supplied by the caller when known. */
+  referenceLedger?: number;
   networkPassphrase: string;
 }
 
@@ -64,7 +68,13 @@ export function buildTrustAuthEntry(recipient: string, usdcSac: string, nonce: b
 
 /** Build and sign the `trust` authorization entry. */
 export async function signTrustAuthorization(p: TrustAuthParams): Promise<xdr.SorobanAuthorizationEntry> {
-  if (!Number.isInteger(p.validUntilLedger) || p.validUntilLedger <= 0) throw new Error('validUntilLedger must be a positive integer');
+  if (!Number.isInteger(p.validUntilLedger) || p.validUntilLedger <= 0 || p.validUntilLedger > MAX_LEDGER) {
+    throw new Error('validUntilLedger must be a positive unsigned 32-bit integer');
+  }
+  if (p.referenceLedger !== undefined && (!Number.isInteger(p.referenceLedger) || p.referenceLedger < 0
+    || p.validUntilLedger <= p.referenceLedger || p.validUntilLedger - p.referenceLedger > MAX_SIGNATURE_LIFETIME_LEDGERS)) {
+    throw new Error('Signature expiry is outside the network lifetime for the reference ledger');
+  }
   const unsigned = buildTrustAuthEntry(p.recipient.publicKey(), p.usdcSac, p.nonce);
   return authorizeEntry(unsigned, p.recipient, p.validUntilLedger, p.networkPassphrase);
 }

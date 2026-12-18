@@ -7,9 +7,9 @@
 import { PRODUCT_NAME } from '../../src/core/brand';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { explorerTxUrl } from '../../src/core/network';
-import { FEE_SHARE_XLM } from '../../src/recipient/move';
-import type { FlowResult } from './report';
+import { explorerTxUrl, fromStroops } from '../../src/core/network';
+import { FEE_SHARE_THRESHOLD_XLM, FEE_SHARE_XLM } from '../../src/recipient/move';
+import { REJECTION_IDS, rejectionEvidenceStatus, summarizeFlowChecks, type FlowResult } from './report';
 import { ROOT, STATE_DIR } from './setup';
 
 export const EVIDENCE_FILE = resolve(ROOT, 'docs', 'EVIDENCE.md');
@@ -47,14 +47,14 @@ const PROVES: Record<string, string> = {
   '4': 'Several accounts are opened in one transaction.',
   '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`); ' + PRODUCT_NAME + ' opens and pays it.',
   '5a': "The recipient logs in to a test anchor with its own key (SEP-10), withdraws (SEP-24) and pays the anchor from its own account, fee included.",
-  '5b': "The recipient moves USDC to any other Stellar wallet, paying its own fee, with the recipient page's own builder. If the wallet has no spendable XLM, the same transaction adds a " + FEE_SHARE_XLM + " XLM fee share; once the wallet holds XLM, it does not.",
+  '5b': `The recipient moves USDC to another Stellar wallet and pays its own fee. If the wallet has less than ${FEE_SHARE_THRESHOLD_XLM} XLM spendable and the sender has enough XLM, the same transaction adds a ${FEE_SHARE_XLM} XLM fee share.`,
   '6': 'What must be refused is refused by the network itself.',
 };
 
 const link = (hash: string) => `[\`${hash.slice(0, 10)}…\`](${explorerTxUrl(hash)})`;
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 const num = (s: string | number | bigint | undefined) => (s === undefined ? '?' : BigInt(s).toLocaleString('en-US'));
-const xlm = (stroops: string | number | bigint | undefined) => (stroops === undefined ? '?' : (Number(stroops) / 1e7).toFixed(4));
+const xlm = (stroops: string | number | bigint | undefined) => (stroops === undefined ? '?' : fromStroops(BigInt(stroops)));
 
 function metric(flow: FlowResult | undefined, key: string): string | undefined {
   const m = flow?.details.metrics as Record<string, unknown> | undefined;
@@ -63,9 +63,26 @@ function metric(flow: FlowResult | undefined, key: string): string | undefined {
 }
 
 export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; largestPassingN?: number; firstLimit?: { name: string; detail: string }; real?: { n: number; hash: string; feeCharged: string } } | null): string {
-  const flow = (id: string) => run.flows.find((f) => f.id === id);
-  const passed = run.flows.filter((f) => f.status === 'PASS').length;
-  const skipped = run.flows.filter((f) => f.status === 'SKIPPED').length;
+  const rejection = run.flows.find((f) => f.id === '6');
+  const rows = ((rejection?.details.rejections as Row[] | undefined) ?? []).map((row) => {
+    if (row.where === 'UNEXPECTED_SUCCESS' || row.where === 'UNEXPECTED SUCCESS') return { ...row, where: 'UNEXPECTED_SUCCESS' };
+    if (row.where === 'NOT_RUN' || row.where === 'not run') return { ...row, where: 'NOT_RUN' };
+    const linked = rejection?.txs.find((tx) => tx.hash === row.hash && tx.ledgerStatus === 'FAILED' && tx.label.startsWith(`6${row.id} `));
+    const failed = row.where === 'FAILED' || row.where === 'on-chain FAILED';
+    const status = failed && linked
+      ? rejectionEvidenceStatus('FAILED', row.hash, { hash: linked.hash, successful: false })
+      : 'SIMULATION_ONLY';
+    return { ...row, where: status, hash: status === 'FAILED' ? row.hash : undefined };
+  });
+  const verified = rows.length === REJECTION_IDS.length && REJECTION_IDS.every((id) => rows.some((r) => r.id === id && r.where === 'FAILED'))
+    && new Set(rows.map((r) => r.hash)).size === rows.length;
+  const flows = run.flows.map((f): FlowResult => f.id === '6' && !verified ? {
+    ...f,
+    status: 'FAIL',
+    txs: f.txs.filter((tx) => tx.ledgerStatus !== 'FAILED' || rows.some((row) => row.where === 'FAILED' && row.hash === tx.hash)),
+  } : f);
+  const flow = (id: string) => flows.find((f) => f.id === id);
+  const pass = run.pass && flows.every((f) => f.status !== 'FAIL');
   const out: string[] = [];
   out.push('# Evidence');
   out.push('');
@@ -78,13 +95,13 @@ export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; larg
   out.push(`- Contract: [\`${run.contractId}\`](https://stellar.expert/explorer/testnet/contract/${run.contractId})`);
   out.push(`- Contract wasm sha256: \`${run.wasmSha256}\` (\`contracts/disburser/artifacts/disburser.wasm\`)`);
   out.push(`- Admin \`${run.admin}\`, sender (fee payer) \`${run.sender}\`, officer \`${run.officer}\``);
-  out.push(`- Result: **${run.pass ? 'PASS' : 'FAIL'}**, ${passed} of ${run.flows.length} flows verified on Horizon${skipped ? `, ${skipped} skipped` : ''}`);
+  out.push(`- Result: **${pass ? 'PASS' : 'FAIL'}** ? ${summarizeFlowChecks(flows)}`);
   out.push('');
   out.push('## Flows');
   out.push('');
-  out.push('| # | Flow | What it proves | Result | Transactions | Verified facts |');
+  out.push('| # | Flow | What it checks | Result | Transactions | Verified facts |');
   out.push('|---|---|---|---|---|---|');
-  for (const f of run.flows) {
+  for (const f of flows) {
     const txs = f.txs.map((t) => `${cell(t.label)}: ${link(t.hash)}${t.ledgerStatus === 'FAILED' ? ' (FAILED)' : ''}`).join('<br>') || '-';
     const facts = f.id === '6' ? 'see the table below' : f.facts.map(cell).join('<br>');
     const notes = f.notes.length ? `<br>_${f.notes.map(cell).join('; ')}_` : '';
@@ -101,12 +118,11 @@ export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; larg
     out.push(`\`${t.slice(0, 24)}…${t.slice(-8)}\` (${t.length} characters, address code ${String(f1.details.addressCode)}). Decoded: signs \`trust\` on the USDC contract; amount: none; sender: none; organization contract: none. Its nonce was spent by flow 2, which is why 6c fails.`);
   }
 
-  const rows = (flow('6')?.details.rejections as Row[] | undefined) ?? [];
   if (rows.length) {
     out.push('');
     out.push('## Rejections (flow 6)');
     out.push('');
-    out.push('"On-chain FAILED" means the transaction was submitted without simulation and the network recorded it as failed; the simulation refused it as well.');
+    out.push('The transactions in FAILED rows were submitted with hand-built resources after the simulation refused them. The ledger recorded their failures. SIMULATION_ONLY indicates missing verified ledger evidence.');
     out.push('');
     out.push('| | Attempt | Where refused | Expected | Observed | Transaction | Fee (stroops) |');
     out.push('|---|---|---|---|---|---|---:|');

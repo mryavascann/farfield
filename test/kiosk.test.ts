@@ -11,7 +11,7 @@ import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
 import { readPanelConfig, testnetPanelConfig } from '../src/org/config';
 
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const HTML = '<!doctype html><title>Recipient</title><script type="application/json" id="farfield-config">null</script>';
 const REFERENCE = { ledger: 1_000_000, unixSeconds: 1_700_000_000 };
 const EXPIRY = 2_555_200;
@@ -117,6 +117,62 @@ describe('kiosk server', () => {
     expect(html).not.toContain('Aid </script>');
     expect(latest).toHaveBeenCalledTimes(1);
     expect(JSON.parse(await readFile(join(stateDir, 'ledger-ref.json'), 'utf8'))).toEqual(REFERENCE);
+  });
+
+  it('requires a local management Host with the listening port and denies framing on every response', async () => {
+    const base = await start({ orgHtml: HTML, wasm: new Uint8Array([0]) });
+    const port = new URL(base).port;
+    const get = (path: string, host: string) => new Promise<{ status?: number; frame: unknown; csp: unknown }>((resolve, reject) => {
+      request(base + path, { headers: { host } }, (res) => {
+        res.resume();
+        resolve({ status: res.statusCode, frame: res.headers['x-frame-options'], csp: res.headers['content-security-policy'] });
+      }).on('error', reject).end();
+    });
+    for (const path of ['/org', '/api/registrations', '/disburser.wasm']) {
+      for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+        expect(await get(path, `${host}:${port}`)).toEqual({ status: 200, frame: 'DENY', csp: CSP });
+      }
+      for (const host of [`unlisted.example:${port}`, 'localhost:1']) {
+        expect(await get(path, host)).toEqual({ status: 403, frame: 'DENY', csp: CSP });
+      }
+    }
+    expect(await get('/missing', 'anything')).toEqual({ status: 404, frame: 'DENY', csp: CSP });
+  });
+
+  it('limits inbox capacity, expires old records and reads changes since a timestamp', async () => {
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    const base = await start({ inboxCapacity: 2, maxRegistrationAgeMs: 60_000, now: () => now });
+    const a = Keypair.random();
+    const b = Keypair.random();
+    const c = Keypair.random();
+    expect((await post(base, await tokenFor(a))).status).toBe(200);
+    const since = new Date(now).toISOString();
+    now += 1000;
+    expect((await post(base, await tokenFor(b))).status).toBe(200);
+    const full = await post(base, await tokenFor(c));
+    expect(full.status).toBe(507);
+    expect(await full.json()).toEqual({ error: 'INBOX_FULL' });
+    const read = (query = '') => fetch(`${base}/api/registrations${query}`);
+    expect(await (await read(`?since=${encodeURIComponent(since)}`)).json()).toMatchObject([{ recipient: b.publicKey() }]);
+    expect((await read('?since=invalid')).status).toBe(400);
+    now += 60_000;
+    expect(await (await read()).json()).toEqual([]);
+    expect((await post(base, await tokenFor(c))).status).toBe(200);
+  });
+
+  it('limits registration requests per source and resets the window', async () => {
+    let now = Date.parse('2026-01-01T00:00:00Z');
+    let source = '192.168.2.4';
+    const base = await start({ registrationsPerMinute: 1, now: () => now, getRemoteAddress: () => source });
+    const token = await tokenFor(Keypair.random());
+    expect((await post(base, token)).status).toBe(200);
+    const limited = await post(base, token);
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: 'REGISTRATION_RATE_LIMIT' });
+    source = '192.168.2.5';
+    expect((await post(base, token)).status).toBe(200);
+    now += 60_000;
+    expect((await post(base, token)).status).toBe(200);
   });
 
   it('accepts valid tokens and replaces the same recipient on disk and over loopback', async () => {

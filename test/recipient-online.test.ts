@@ -1,3 +1,5 @@
+import { decodeRegistrationToken, encodeRegistrationToken } from '../src/core/token';
+import { signTrustAuthorization } from '../src/core/trust-auth';
 import jsQR from 'jsqr';
 import qrcode from 'qrcode-generator';
 import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk/base';
@@ -64,7 +66,9 @@ describe('backup recovery', () => {
   it.each(['image', 'camera', 'words'] as const)('recovers through %s and rejects a bad checksum', (method) => {
     const text = method === 'words' ? ` \n ${phrase.toUpperCase().replaceAll(' ', '   ')} ` : encodeBackup(phrase);
     const keep = { recipient: source, mnemonic: phrase, backedUp: true };
-    expect(nextRestore(entry, { type: 'input', text, method }, null)).toEqual({ step: 'restored', record: keep, code: addressCode(source) });
+    const preview = nextRestore(entry, { type: 'input', text, method }, null);
+    expect(preview).toEqual({ step: 'replace-confirm', record: keep, code: addressCode(source) });
+    expect(nextRestore(preview, { type: 'confirm' }, null)).toEqual({ step: 'restored', record: keep, code: addressCode(source) });
     expect(nextRestore(entry, { type: 'input', method, text: phrase.replace('about', 'abandon') }, null)).toEqual({ step: 'entry', invalid: true });
   });
 
@@ -75,10 +79,10 @@ describe('backup recovery', () => {
     expect(warning.step).toBe('replace-warning');
     expect(nextRestore(warning, { type: 'confirm' }, existing)).toBe(warning);
     const confirm = nextRestore(warning, { type: 'review' }, existing);
-    expect(confirm.step).toBe('replace-confirm');
+    expect(confirm).toMatchObject({ step: 'replace-confirm', record: { recipient: source }, code: addressCode(source) });
     expect(nextRestore(confirm, { type: 'cancel' }, existing)).toEqual(entry);
     expect(nextRestore(confirm, { type: 'confirm' }, existing)).toMatchObject({ step: 'restored', record: { recipient: source, backedUp: true } });
-    expect(nextRestore(entry, input, { ...existing, recipient: source })).toMatchObject({ step: 'restored', record: { token: 'saved' } });
+    expect(nextRestore(entry, input, { ...existing, recipient: source })).toMatchObject({ step: 'replace-confirm', record: { token: 'saved' } });
   });
 });
 
@@ -283,7 +287,7 @@ describe('recipient page layout', () => {
 
   const restoredRecord = { recipient: source, mnemonic: phrase, backedUp: true };
   const restoreSteps: RestoreState[] = [
-    { step: 'entry' }, { step: 'replace-warning', record: restoredRecord }, { step: 'replace-confirm', record: restoredRecord },
+    { step: 'entry' }, { step: 'replace-warning', record: restoredRecord, code: addressCode(source) }, { step: 'replace-confirm', record: restoredRecord, code: addressCode(source) },
   ];
   it.each(restoreSteps)('puts Cancel after the primary restore action on $step', (restore) => {
     const { root, element } = page();
@@ -428,6 +432,37 @@ describe('online Move fee share', () => {
     expect(page.find('p', feeShareLine)).toBeDefined();
   });
 
+  it('previews the destination and text memo on the final Move screen', async () => {
+    const page = await openOnline();
+    page.click(copy.move);
+    page.changeDestination(destination);
+    page.input('Amount (USDC)').value = '2';
+    page.input(copy.memo).value = 'aid-123';
+    page.submit();
+    await vi.waitFor(() => expect(page.find('h1', copy.moveConfirm)).toBeDefined());
+    expect(page.find('details').text).toContain(destination);
+    expect(page.root.text).toContain('Memo (text): aid-123');
+    expect(page.submitted).toHaveLength(0);
+  });
+
+  it.each(['cancel', 'timeout'] as const)('closes a tracked withdrawal on %s', async (action) => {
+    vi.useFakeTimers();
+    const close = vi.fn();
+    const port: CashOutPort = {
+      start: async () => ({ id: 'withdrawal', interactiveUrl: 'https://anchor.example/withdrawal' }),
+      status: async () => ({ status: 'incomplete' }),
+      close,
+    };
+    const page = await openOnline('1.6', '1.5', port);
+    page.click(copy.cashOut);
+    page.input('Amount (USDC)').value = '2';
+    page.submit();
+    await vi.advanceTimersByTimeAsync(0);
+    if (action === 'cancel') page.click(copy.cancel);
+    else await vi.advanceTimersByTimeAsync(CASH_OUT_TIMEOUT);
+    expect(close).toHaveBeenCalledExactlyOnceWith('withdrawal');
+  });
+
   it('keeps Cash out at one USDC payment with the original fee and anchor memo', async () => {
     vi.useFakeTimers();
     const port: CashOutPort = {
@@ -441,6 +476,8 @@ describe('online Move fee share', () => {
     page.input('Amount (USDC)').value = '2';
     page.submit();
     await vi.advanceTimersByTimeAsync(5_000);
+    expect(page.root.text).toContain(destination);
+    expect(page.root.text).toContain('Memo (id): 123');
     expect(page.root.text).toContain('Network fee: 0.00001 XLM');
     expect(page.root.text).not.toContain(feeShareLine);
     page.click(copy.moveSend);
@@ -519,12 +556,107 @@ describe('online availability', () => {
     expect(pageMode(false, null)).toBe('offline');
     expect(pageMode(false, { backedUp: true })).toBe('offline');
     expect(pageMode(true, null)).toBe('welcome');
-    expect(pageMode(true, { backedUp: false })).toBe('account');
+    expect(pageMode(true, { backedUp: false })).toBe('backup');
   });
 
   it('uses testnet defaults only with absent configuration and validates optional URLs', () => {
     expect(readOnlineConfig(null)).toMatchObject({ horizonUrl: TESTNET.horizonUrl, usdcAssetCode: 'USDC', usdcIssuer: USDC.issuer, explorerTxUrl: TESTNET.explorerTxBase });
     expect(readOnlineConfig({ served: 'hosted' })).toMatchObject({ usdcAssetCode: 'USDC', horizonUrl: undefined, usdcIssuer: undefined });
     expect(readOnlineConfig({ horizonUrl: 'http://192.168.1.2', explorerTxUrl: 'javascript:alert(1)' })).toMatchObject({ horizonUrl: undefined, explorerTxUrl: undefined });
+  });
+});
+
+it('rejects other Stellar network and USDC configuration on the online face', () => {
+  expect(() => readOnlineConfig({ networkPassphrase: 'mainnet' })).toThrow(/testnet/i);
+  expect(() => readOnlineConfig({ usdcSac: 'invalid' })).toThrow(/testnet/i);
+});
+
+it('refuses a returned amount different from the requested Cash out amount', () => {
+  const launch = nextCashOut(initialCashOut, { type: 'start', amount: '1', now: 0, minimum: 1n, maximum: 100_000_000n });
+  const waiting = nextCashOut(launch, { type: 'started', now: 0, result: { id: 'x', interactiveUrl: 'https://anchor.example/' } });
+  const polling = nextCashOut(waiting, { type: 'tick', now: 5000 });
+  expect(nextCashOut(polling, {
+    type: 'status', now: 5000, result: { status: 'pending_user_transfer_start', payment: { destination, amount: '11' } },
+  })).toMatchObject({ step: 'failed', error: 'anchor' });
+});
+
+describe('recipient startup and recovery', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function page(saved: string | null, referenceLedger = 1_000_000, secure = true) {
+    const root = new TestElement('main');
+    const memory = new Map<string, string>();
+    if (saved !== null) memory.set('farfield/v1', saved);
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => new TestElement(tag), getElementById: () => null, addEventListener() {},
+      createElementNS: (_namespace: string, tag: string) => new TestElement(tag),
+    });
+    vi.stubGlobal('window', {
+      isSecureContext: secure, addEventListener() {}, setTimeout, clearTimeout,
+      localStorage: {
+        getItem: (key: string) => memory.get(key) ?? null,
+        setItem: (key: string, value: string) => memory.set(key, value),
+        removeItem: (key: string) => memory.delete(key),
+      },
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.startsWith('/accounts/')) return new Response(null, { status: 404 });
+      return Response.json({ history_latest_ledger: referenceLedger, history_latest_ledger_closed_at: new Date().toISOString() });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const { startRecipientPage } = await import('../src/recipient/main');
+    startRecipientPage(root as unknown as HTMLElement, JSON.stringify({
+      programName: 'Farfield', networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac, usdcIssuer: USDC.issuer,
+      referenceLedger, referenceUnixSeconds: Math.floor(Date.now() / 1000), horizonUrl: TESTNET.horizonUrl,
+    }));
+    const click = (label: string) => root.find((node) => node.tag === 'button' && node.textContent === label)!.dispatchEvent(new Event('click'));
+    return { root, memory, fetch, click };
+  }
+
+  it('continues backup after a reload without querying the account', async () => {
+    const p = await page(JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: false }));
+    expect(p.root.text).toContain(copy.backupTitle);
+    expect(p.fetch).not.toHaveBeenCalled();
+  });
+
+  it('previews the address and code before writing a replacement', async () => {
+    const otherPhrase = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+    const saved = JSON.stringify({ recipient: keypairFromMnemonic(otherPhrase).publicKey(), mnemonic: otherPhrase, backedUp: true });
+    const p = await page(saved);
+    p.click(copy.restore);
+    p.root.find((node) => node.tag === 'textarea')!.value = phrase;
+    p.root.find((node) => node.tag === 'form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    p.click(copy.replaceReview);
+    expect(p.root.text).toContain(source);
+    expect(p.root.text).toContain(addressCode(source));
+    expect(p.memory.get('farfield/v1')).toBe(saved);
+    p.click(copy.replaceConfirm);
+    expect(JSON.parse(p.memory.get('farfield/v1')!).recipient).toBe(source);
+  });
+
+  it.each([true, false])('refreshes and displays expired registration (secure context: %s)', async (secure) => {
+    const ledger = 1_000_000;
+    const entry = await signTrustAuthorization({
+      recipient: keypairFromMnemonic(phrase), usdcSac: USDC.sac,
+      nonce: 1n, validUntilLedger: ledger, networkPassphrase: TESTNET.networkPassphrase,
+    });
+    const token = encodeRegistrationToken(entry, TESTNET.networkPassphrase);
+    const p = await page(JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: true, token, registeredAt: '2026-01-01' }), ledger, secure);
+    await vi.waitFor(() => {
+      const fresh = JSON.parse(p.memory.get('farfield/v1')!).token;
+      expect(fresh).toBeTruthy();
+      expect(fresh).not.toBe(token);
+      expect(p.root.text).toContain(fresh);
+      expect(decodeRegistrationToken(fresh, TESTNET.networkPassphrase).validUntilLedger).toBeGreaterThan(ledger);
+    });
+  });
+
+  it.each([true, false])('blocks key creation over a corrupt record (secure context: %s)', async (secure) => {
+    const p = await page('{bad JSON', undefined, secure);
+    expect(p.root.text).toMatch(/saved aid key.*corrupt/i);
+    expect(p.root.find((n) => n.tag === 'button' && n.textContent === copy.createKey)).toBeUndefined();
+    expect(p.memory.get('farfield/v1')).toBe('{bad JSON');
+    expect(p.memory.get('farfield/v1/corrupt')).toBe('{bad JSON');
   });
 });

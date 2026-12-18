@@ -6,10 +6,12 @@
  *   contract; the officer registered.
  *
  * State lives in .farfield/org.json (git-ignored). It is reused on the next run
- * unless `fresh` is set or the contract no longer answers (testnet reset).
- * Secret keys are written only to that file and never printed.
+ * unless `fresh` is set or the saved instance is missing. A new setup writes
+ * checkpoints to a pending file, then archives the old org.json and publishes the
+ * replacement after setup and funding succeed. Secret keys are never printed.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Keypair } from '@stellar/stellar-sdk';
@@ -29,6 +31,7 @@ export { FIRST_TRANCHE_CAP, OFFICER_DAILY_CAP } from '../../src/core/org-setup';
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const STATE_DIR = resolve(ROOT, '.farfield');
 const STATE_FILE = resolve(STATE_DIR, 'org.json');
+const PREVIOUS_STATE_FILE = resolve(STATE_DIR, 'org.previous.json');
 const WASM_FILE = resolve(ROOT, 'contracts', 'disburser', 'artifacts', 'disburser.wasm');
 const WASM_SHA_FILE = WASM_FILE + '.sha256';
 
@@ -63,18 +66,31 @@ export type Log = (msg: string) => void;
 
 const keyRecord = (kp: Keypair): KeyRecord => ({ publicKey: kp.publicKey(), secret: kp.secret() });
 
-function saveState(s: OrgState): void {
-  mkdirSync(STATE_DIR, { recursive: true });
-  writeFileSync(STATE_FILE, JSON.stringify(s, null, 2) + '\n');
+function readStateFile(): string | null {
+  try {
+    return readFileSync(STATE_FILE, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') return null;
+    throw error;
+  }
 }
 
-function loadState(): OrgState | null {
-  if (!existsSync(STATE_FILE)) return null;
+function writeAtomic(path: string, contents: string): void {
+  const temporary = `${path}.${randomUUID()}.tmp`;
   try {
-    return JSON.parse(readFileSync(STATE_FILE, 'utf8')) as OrgState;
-  } catch {
-    return null;
+    writeFileSync(temporary, contents, { mode: 0o600, flag: 'wx' });
+    renameSync(temporary, path);
+  } catch (error) {
+    try { unlinkSync(temporary); } catch { /* Preserve the original write error. */ }
+    throw error;
   }
+}
+
+function publishState(staged: string, expected: string | null): void {
+  const previous = readStateFile();
+  if (previous !== expected) throw new Error('Organization state changed during setup');
+  if (previous !== null) writeAtomic(PREVIOUS_STATE_FILE, previous);
+  renameSync(staged, STATE_FILE);
 }
 
 export function loadWasm(): { wasm: Uint8Array; sha256: string } {
@@ -102,7 +118,7 @@ function stillUsable(org: Organization): Promise<boolean> {
   return organizationUsable(org.disburser, org.admin.publicKey(), org.officer.rawPublicKey());
 }
 
-async function createOrganization(log: Log): Promise<Organization> {
+async function createOrganization(log: Log, staged: string): Promise<Organization> {
   const { wasm, sha256 } = loadWasm();
   const admin = Keypair.random();
   const sender = Keypair.random();
@@ -117,36 +133,42 @@ async function createOrganization(log: Log): Promise<Organization> {
     wasmSha256: sha256,
     setupTxs: {},
   };
-  saveState(state);
-  await createOnTestnet({
-    keys: { admin, sender, officer },
-    wasm,
-    progress: log,
-    checkpoint: (s) => {
-      state.contractId = s.contractId;
-      state.setupTxs = { ...s.setupTxs };
-      saveState(state);
-    },
-  });
+  const checkpoint = (setup: Pick<OrgState, 'contractId' | 'setupTxs'>) => {
+    state.contractId = setup.contractId;
+    state.setupTxs = { ...setup.setupTxs };
+    writeAtomic(staged, JSON.stringify(state, null, 2) + '\n');
+  };
+  checkpoint(state);
+  checkpoint(await createOnTestnet({ keys: { admin, sender, officer }, wasm, progress: log, checkpoint }));
   return toOrganization(state, false);
 }
 
-export async function ensureOrganization(opts: { fresh?: boolean; log?: Log } = {}): Promise<Organization> {
+export async function ensureOrganization(opts: { fresh?: boolean; log?: Log; minimumUsdc?: bigint } = {}): Promise<Organization> {
   const log = opts.log ?? ((m: string) => console.log(`[setup] ${m}`));
   let org: Organization | null = null;
-  const saved = opts.fresh ? null : loadState();
+  const previous = readStateFile();
+  const saved = opts.fresh || previous === null ? null : JSON.parse(previous) as OrgState | null;
   if (saved?.contractId) {
     const candidate = toOrganization(saved, true);
     if (await stillUsable(candidate)) {
       org = candidate;
       log(`reusing organization from .farfield/org.json: contract ${org.contractId}`);
     } else {
-      log('saved organization no longer answers on testnet; creating a new one');
+      log('saved organization cannot be reused on testnet, creating a new one');
     }
   }
-  org ??= await createOrganization(log);
-  await topUpOrganization(org.admin, org.contractId, log);
+  let staged: string | undefined;
+  if (!org) {
+    mkdirSync(STATE_DIR, { recursive: true });
+    staged = resolve(STATE_DIR, `org.${randomUUID()}.pending.json`);
+    org = await createOrganization(log, staged);
+  }
+  await topUpOrganization(org.admin, org.contractId, log, opts.minimumUsdc);
   const { xlm, usdc } = await contractFloat(org.contractId);
+  if (opts.minimumUsdc !== undefined && usdc < opts.minimumUsdc) {
+    throw new Error('Contract USDC balance is below the required demo budget');
+  }
+  if (staged) publishState(staged, previous);
   log(`contract holds ${fromStroops(xlm)} XLM and ${fromStroops(usdc)} USDC`);
   return org;
 }

@@ -27,13 +27,19 @@ type PaymentDraft = Parameters<typeof buildMovePayment>[0];
 type PaymentSigner = ReturnType<typeof keypairFromMnemonic>;
 
 export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort): void {
-  const storage = createRecipientStorage(() => window.localStorage);
+  const storage = createRecipientStorage(() => window.localStorage, config);
   const usdc = config.usdcIssuer ? { code: config.usdcAssetCode, issuer: config.usdcIssuer } : undefined;
   const horizon = usdc && config.horizonUrl ? createHorizon(config.horizonUrl, usdc) : undefined;
   const cashEnabled = Boolean(port && horizon && config.anchorHomeDomain);
   let record = storage.load();
   let code = record ? addressCode(record.recipient) : undefined;
-  let screen: Screen = pageMode(true, record) === 'account' ? { step: 'account' } : { step: 'welcome' };
+  function homeScreen(): Screen {
+    if (storage.status === 'corrupt') return { step: 'storage-error' };
+    if (!record) return { step: 'welcome' };
+    return pageMode(true, record) === 'backup'
+      ? { step: 'backup', record, code: addressCode(record.recipient) } : { step: 'account' };
+  }
+  let screen = homeScreen();
   let account: AccountView = { step: 'unavailable' };
   let accountRequest = 0;
   let scanRequest = 0;
@@ -53,21 +59,27 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   async function prepareRegistration(): Promise<void> {
     if (!record || !config.horizonUrl) return;
     const current = record;
-    const saved = usableToken(current.token, current.recipient, config.networkPassphrase, config.usdcSac);
-    if (saved) {
-      if (registration?.step !== 'ready' || registration.token !== saved.token) registration = { step: 'ready', ...saved, handoff: 'idle' };
-      return;
-    }
     if (registration?.step === 'preparing') return;
+    const previous = registration;
     registration = { step: 'preparing' };
+    renderAccount();
     try {
       const ref = await fetchLedgerReference(config.horizonUrl);
+      if (record !== current) return;
+      const ledger = ref.ledger;
+      const saved = usableToken(current.token, current.recipient, config.networkPassphrase, config.usdcSac, ledger);
+      if (saved) {
+        registration = previous?.step === 'ready' && previous.token === saved.token
+          ? previous : { step: 'ready', ...saved, handoff: 'idle' };
+        renderAccount();
+        return;
+      }
       const token = await createRegistration(current, {
         networkPassphrase: config.networkPassphrase, usdcSac: config.usdcSac, programName: config.programName,
-        referenceLedger: ref.ledger, referenceUnixSeconds: ref.unixSeconds,
+        referenceLedger: ledger, referenceUnixSeconds: ref.unixSeconds,
       }, Math.floor(Date.now() / 1000));
       if (record !== current) return;
-      save({ ...current, token });
+      save({ ...current, token, registeredAt: undefined });
       registration = { step: 'ready', token, code: addressCode(current.recipient), handoff: 'idle' };
     } catch {
       if (record === current) registration = { step: 'error' };
@@ -105,8 +117,8 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (screen.step === 'account' && !screen.secret) render();
   }
 
-  function save(next: RecipientRecord): void {
-    storage.save(next);
+  function save(next: RecipientRecord, confirmedRecovery = false): boolean {
+    if (!storage.save(next, confirmedRecovery)) return false;
     if (record?.recipient !== next.recipient) {
       accountRequest++;
       account = { step: 'unavailable' };
@@ -114,6 +126,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     }
     record = next;
     code = addressCode(next.recipient);
+    return true;
   }
 
   function askForPersistence(): void {
@@ -135,8 +148,8 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     }
     if (request !== accountRequest) return;
     account = result;
-    renderAccount();
     if (result.step === 'unopened') void prepareRegistration();
+    else renderAccount();
   }
 
   function stopScanning(): number {
@@ -159,7 +172,10 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
 
   function showRestore(restore: Extract<Screen, { step: 'restore' }>['restore']): void {
     if (restore.step === 'restored') {
-      save(restore.record);
+      if (!save(restore.record, true)) {
+        show({ step: 'storage-error' });
+        return;
+      }
       askForPersistence();
     }
     show({ step: 'restore', restore }, restore.step !== 'entry');
@@ -261,6 +277,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
 
   async function sendPayment(draft: PaymentDraft, signer: PaymentSigner, expiresAt?: number): Promise<{ hash: string } | { error: string }> {
     if (!horizon) return { error: copy.networkError };
+    if (expiresAt !== undefined && Date.now() >= expiresAt) return { error: copy.cashTimeout };
     let envelope: string;
     try {
       const tx = buildMovePayment(draft);
@@ -321,6 +338,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (!port || (cash.step !== 'starting' && cash.step !== 'polling')) return;
     const result = await cashOutCommand(port, cash, () => recipientKey(current).secret(), Date.now);
     if (result && screen.step === 'cash' && screen.cash === cash) cashAction(result);
+    else if (result?.type === 'started') port.close?.(result.result.id);
   }
 
   function cashAction(action: CashOutAction): void {
@@ -328,6 +346,10 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     const previous = screen.cash;
     const cash = nextCashOut(previous, action);
     if (cash === previous) { scheduleCash(cash); return; }
+    if (!('id' in cash)) {
+      if ('id' in previous) port?.close?.(previous.id);
+      else if (action.type === 'started') port?.close?.(action.result.id);
+    }
     // Keep the anchor link and keyboard focus intact while a status request is in flight.
     if (cash.step === 'polling' || (cash.step === 'waiting' && previous.step === 'polling' && cash.retrying === previous.retrying)) screen = { step: 'cash', cash };
     else show({ step: 'cash', cash }, cash.step !== 'entry' && cash.step !== 'sending');
@@ -340,8 +362,9 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (screen.step === 'cash' && 'deadline' in screen.cash) return;
     stopScanning();
     const checkAccount = screen.step === 'restore' && screen.restore.step === 'restored';
-    show(record ? { step: 'account' } : { step: 'welcome' });
-    if (checkAccount || (record && account.step === 'unavailable')) void refresh();
+    const home = homeScreen();
+    show(home);
+    if (home.step === 'account' && (checkAccount || account.step === 'unavailable')) void refresh();
   }
 
   function dispatch(action: OnlineAction): void {
@@ -364,7 +387,9 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
         return;
       case 'restore':
         if (screen.step === 'account' && screen.secret) return;
-        if (screen.step === 'account' || screen.step === 'welcome') show({ step: 'restore', restore: { step: 'entry' } });
+        if (screen.step === 'account' || screen.step === 'welcome' || screen.step === 'storage-error') {
+          show({ step: 'restore', restore: { step: 'entry' } });
+        }
         return;
       case 'image': void chooseImage(action.file); return;
       case 'words': restoreText(action.value, 'words'); return;
@@ -402,9 +427,14 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     hideSecret(false);
   }
 
-  window.addEventListener('pagehide', concealPrivateViews);
+  window.addEventListener('pagehide', () => {
+    concealPrivateViews();
+    if (screen.step !== 'cash') return;
+    if (screen.cash.step === 'sending') port?.close?.(screen.cash.id);
+    else cashAction({ type: 'cancel' });
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) concealPrivateViews(); });
   document.title = config.programName;
   render();
-  if (record) void refresh();
+  if (screen.step === 'account') void refresh();
 }

@@ -29,14 +29,16 @@ describe('online registration', () => {
     expect(usableToken(token, key.publicKey(), TESTNET.networkPassphrase, USDC.sac)).toEqual({ token, code: addressCode(key.publicKey()) });
     expect(usableToken(token, Keypair.random().publicKey(), TESTNET.networkPassphrase, USDC.sac)).toBeNull();
     expect(usableToken(token, key.publicKey(), TESTNET.networkPassphrase, StrKey.encodeContract(new Uint8Array(32)))).toBeNull();
+    expect(usableToken(token, key.publicKey(), TESTNET.networkPassphrase, USDC.sac, 8_999_999)).not.toBeNull();
+    expect(usableToken(token, key.publicKey(), TESTNET.networkPassphrase, USDC.sac, 9_000_000)).toBeNull();
     expect(usableToken(undefined, key.publicKey(), TESTNET.networkPassphrase, USDC.sac)).toBeNull();
     expect(usableToken('FF1.AAAA', key.publicKey(), TESTNET.networkPassphrase, USDC.sac)).toBeNull();
   });
 
   it('online settings carry the USDC contract, defaulting to testnet', () => {
     expect(readOnlineConfig({ served: 'hosted' }).usdcSac).toBe(USDC.sac);
-    expect(readOnlineConfig({ usdcSac: 'nope' }).usdcSac).toBe(USDC.sac);
+    expect(() => readOnlineConfig({ usdcSac: 'nope' })).toThrow(/testnet/i);
     const other = StrKey.encodeContract(new Uint8Array(32).fill(3));
-    expect(readOnlineConfig({ usdcSac: other }).usdcSac).toBe(other);
+    expect(() => readOnlineConfig({ usdcSac: other })).toThrow(/testnet/i);
   });
 });

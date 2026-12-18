@@ -147,6 +147,13 @@ export const strings = {
     panelRejected: 'The organisation panel could not accept this registration.',
     panelSilent: 'No organisation panel answered. Open the panel in another tab of this browser and try again.',
     backToAccount: 'Back to account',
+    testnetOnly: 'This page requires Stellar testnet and its USDC contract.',
+    corruptOfflineStorage: 'The saved aid key is corrupt. This page kept the original data. Use the online page and your backup card to restore access.',
+    corruptOnlineStorage: 'The saved aid key is corrupt. The original data is kept. Restore your aid key from a backup card or recovery words.',
+    restoreReviewCode: 'Check this address and code before restoring the aid key. Address code: {code}',
+    restoreConfirm: 'Confirm and restore aid key',
+    paymentMemo: 'Memo ({type}): {value}',
+    paymentNoMemo: 'Memo: none',
   },
 } as const;
 

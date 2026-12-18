@@ -10,7 +10,7 @@
  * Secret keys are never passed to `progress`.
  */
 import { sha256 } from '@noble/hashes/sha2.js';
-import type { Keypair } from '@stellar/stellar-sdk';
+import { Contract, type Keypair } from '@stellar/stellar-sdk';
 import { Disburser } from './disburser';
 import { ACCOUNT_OPENING_STROOPS, TESTNET, USDC, XLM_SAC, fromStroops, toStroops } from './network';
 import { accountExists, buyUsdc, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, usdcBalance } from './testnet';
@@ -104,17 +104,18 @@ export async function createOrganization(o: CreateOrganizationOptions): Promise<
 
 /** The contract still answers with this admin, the USDC SAC and an active officer (false after a testnet reset). */
 export async function organizationUsable(disburser: Disburser, admin: string, officerRaw: Uint8Array): Promise<boolean> {
-  try {
-    const cfg = await disburser.config();
-    const officer = await disburser.officer(officerRaw);
-    return cfg.admin === admin && cfg.usdc === USDC.sac && officer?.active === true;
-  } catch {
-    return false;
-  }
+  const cfg = await disburser.config().catch(async (error: unknown) => {
+    // A reset is confirmed by an empty ledger lookup. Propagate any uncertain read.
+    const { entries, latestLedger } = await disburser.server.getLedgerEntries(new Contract(disburser.contractId).getFootprint());
+    if (Number.isSafeInteger(latestLedger) && latestLedger > 0 && entries.length === 0) return null;
+    throw error;
+  });
+  if (!cfg || cfg.admin !== admin || cfg.usdc !== USDC.sac) return false;
+  return (await disburser.officer(officerRaw))?.active === true;
 }
 
 /** Keep enough XLM and USDC in the contract and enough classic USDC with the admin. */
-export async function topUpOrganization(admin: Keypair, contractId: string, progress?: Progress): Promise<void> {
+export async function topUpOrganization(admin: Keypair, contractId: string, progress?: Progress, minimumUsdc = CONTRACT_USDC_MIN): Promise<void> {
   const log = progress ?? (() => {});
   const xlm = await sacBalance(XLM_SAC, contractId);
   if (xlm < CONTRACT_XLM_MIN) {
@@ -123,7 +124,9 @@ export async function topUpOrganization(admin: Keypair, contractId: string, prog
   }
   const usdc = await sacBalance(USDC.sac, contractId);
   const adminUsdc = toStroops((await usdcBalance(admin.publicKey())) ?? '0');
-  const needForContract = usdc < CONTRACT_USDC_MIN ? CONTRACT_USDC_TOPUP : 0n;
+  const minimum = minimumUsdc > CONTRACT_USDC_MIN ? minimumUsdc : CONTRACT_USDC_MIN;
+  const shortfall = minimum - usdc;
+  const needForContract = shortfall <= 0n ? 0n : shortfall > CONTRACT_USDC_TOPUP ? shortfall : CONTRACT_USDC_TOPUP;
   if (adminUsdc < needForContract + ADMIN_USDC_MIN) {
     const buy = fromStroops(needForContract + ADMIN_USDC_MIN * 2n - adminUsdc);
     const bought = await buyUsdc(admin, buy);

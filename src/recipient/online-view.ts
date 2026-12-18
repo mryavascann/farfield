@@ -23,6 +23,7 @@ type MoveView =
 
 export type Screen =
   | { step: 'welcome'; error?: string }
+  | { step: 'storage-error' }
   | { step: 'backup'; record: RecipientRecord; code: string }
   | { step: 'restore'; restore: RestoreState; notice?: string; video?: HTMLVideoElement }
   | { step: 'account'; secret?: 'warning' | 'confirm' | { key: string; mnemonic: string }; error?: string }
@@ -180,7 +181,14 @@ function drawRestore(section: HTMLElement, screen: Extract<Screen, { step: 'rest
     return;
   }
   if (state.step === 'replace-confirm') {
-    section.append(paragraph(copy.replaceFinalWarning), actionButton(copy.replaceConfirm, dispatch, 'replace-confirm', true), cancel);
+    if (state.replacesExisting) section.append(paragraph(copy.replaceFinalWarning));
+    const address = paragraph(state.record.recipient);
+    address.className = 'token';
+    section.append(
+      element('h2', copy.accountAddress), address,
+      codeParagraph(fill(copy.restoreReviewCode, { code: state.code }), state.code, 'restore-code'),
+      actionButton(state.replacesExisting ? copy.replaceConfirm : copy.restoreConfirm, dispatch, 'replace-confirm', true), cancel,
+    );
     return;
   }
   if (state.step !== 'entry') return;
@@ -274,9 +282,17 @@ function drawSecret(section: HTMLElement, secret: NonNullable<Extract<Screen, { 
   }
 }
 
-function paymentDetails(section: HTMLElement, destination: string, fee = moveFee()): void {
+function paymentDetails(
+  section: HTMLElement, destination: string, fee = moveFee(), memo?: { type: string; value: string },
+): void {
   const short = `${destination.slice(0, 6)}…${destination.slice(-6)}`;
-  section.append(paragraph(fill(copy.moveTarget, { address: short })), paragraph(fill(copy.moveFee, { value: displayAmount(fee) })));
+  const full = element('details');
+  const address = paragraph(destination);
+  address.className = 'token';
+  full.append(element('summary', copy.accountAddress), address);
+  section.append(paragraph(fill(copy.moveTarget, { address: short })), full);
+  section.append(paragraph(memo ? fill(copy.paymentMemo, memo) : copy.paymentNoMemo));
+  section.append(paragraph(fill(copy.moveFee, { value: displayAmount(fee) })));
 }
 
 function drawMove(section: HTMLElement, move: MoveView, model: ViewModel, dispatch: Dispatch): void {
@@ -305,7 +321,8 @@ function drawMove(section: HTMLElement, move: MoveView, model: ViewModel, dispat
     if (busy) section.append(loading(copy.checkingPayment));
   } else if (move.step === 'confirm' || move.step === 'sending') {
     section.append(paragraph(fill(copy.balance, { value: move.fields.amount, asset: config.usdcAssetCode })));
-    paymentDetails(section, move.fields.destination, moveFee(move.shareFees));
+    paymentDetails(section, move.fields.destination, moveFee(move.shareFees),
+      move.fields.memo ? { type: 'text', value: move.fields.memo } : undefined);
     if (move.shareFees) section.append(paragraph(fill(copy.moveShareAmount, { value: FEE_SHARE_XLM })));
     const send = actionButton(copy.moveSend, dispatch, 'move-send', true);
     send.disabled = move.step === 'sending';
@@ -344,7 +361,8 @@ function drawCash(section: HTMLElement, cash: CashOutState, config: OnlineConfig
       break;
     case 'confirm': case 'sending': {
       section.append(paragraph(fill(copy.cashConfirm, { value: cash.payment.amount, asset: config.usdcAssetCode })));
-      paymentDetails(section, cash.payment.destination);
+      paymentDetails(section, cash.payment.destination, moveFee(), cash.payment.memo === undefined
+        ? undefined : { type: cash.payment.memoType ?? 'text', value: cash.payment.memo });
       const send = actionButton(copy.moveSend, dispatch, 'cash-send', true);
       send.disabled = cash.step === 'sending';
       section.append(send);
@@ -366,7 +384,7 @@ function drawCash(section: HTMLElement, cash: CashOutState, config: OnlineConfig
 export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispatch, focusHeading: boolean) {
   const { screen, config } = model;
   const title = {
-    welcome: config.programName, backup: copy.backupTitle, restore: copy.restoreTitle,
+    welcome: config.programName, 'storage-error': config.programName, backup: copy.backupTitle, restore: copy.restoreTitle,
     account: screen.step === 'account' && screen.secret ? copy.showSecret : copy.accountTitle,
     move: screen.step === 'move' && screen.move.step === 'sent' ? copy.moveSuccess
       : screen.step === 'move' && screen.move.step === 'confirm' ? copy.moveConfirm : copy.moveTitle,
@@ -381,6 +399,9 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
     case 'welcome':
       section.append(paragraph(copy.onlineWelcome), actionButton(copy.createKey, dispatch, 'create', true), actionButton(copy.restore, dispatch, 'restore'));
       if (screen.error) section.append(paragraph(screen.error, 'alert'));
+      break;
+    case 'storage-error':
+      section.append(paragraph(copy.corruptOnlineStorage, 'alert'), actionButton(copy.restore, dispatch, 'restore', true));
       break;
     case 'backup': {
       const checkbox = element('input');

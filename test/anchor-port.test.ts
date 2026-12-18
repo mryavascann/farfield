@@ -1,6 +1,6 @@
 import { Account, Keypair, Networks, Operation, Transaction, TransactionBuilder } from '@stellar/stellar-sdk/base';
 import { describe, expect, it } from 'vitest';
-import type { FetchLike } from '../src/core/anchor';
+import { FINAL_STATUSES, type FetchLike } from '../src/core/anchor';
 import { USDC } from '../src/core/network';
 import { createAnchorCashOut, toPortStatus } from '../src/recipient/anchor-port';
 
@@ -50,12 +50,13 @@ function fakeAnchor(statuses: Array<Record<string, unknown>>) {
 describe('anchor cash-out port', () => {
   it('logs in with the recipient key, starts a withdrawal and maps payment instructions', async () => {
     const anchor = fakeAnchor([
-      { id: 'w1', status: 'incomplete' },
+      { id: 'w1', kind: 'withdrawal', status: 'incomplete' },
       {
-        id: 'w1', status: 'pending_user_transfer_start', amount_in: '5', amount_out: '4.5',
-        withdraw_anchor_account: server.publicKey(), withdraw_memo: 'MTIz', withdraw_memo_type: 'hash',
+        id: 'w1', kind: 'withdrawal', from: client.publicKey(), amount_in_asset: `stellar:USDC:${USDC.issuer}`,
+        status: 'pending_user_transfer_start', amount_in: '5', amount_out: '4.5',
+        withdraw_anchor_account: server.publicKey(), withdraw_memo: 'MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=', withdraw_memo_type: 'hash',
       },
-      { id: 'w1', status: 'completed', amount_out: '4.5' },
+      { id: 'w1', kind: 'withdrawal', status: 'completed', amount_out: '4.5' },
     ]);
     const port = createAnchorCashOut({ homeDomain: HOME, networkPassphrase: Networks.TESTNET, asset: { code: USDC.code, issuer: USDC.issuer }, fetch: anchor.f });
     const started = await port.start({ secretKey: client.secret(), amount: '5' });
@@ -67,7 +68,7 @@ describe('anchor cash-out port', () => {
     expect(await port.status('w1')).toEqual({ status: 'incomplete' });
     expect(await port.status('w1')).toEqual({
       status: 'pending_user_transfer_start', amountOut: '4.5',
-      payment: { destination: server.publicKey(), amount: '5', memo: 'MTIz', memoType: 'hash' },
+      payment: { destination: server.publicKey(), amount: '5', memo: 'MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=', memoType: 'hash' },
     });
     expect(await port.status('w1')).toEqual({ status: 'completed', amountOut: '4.5' });
     await expect(port.status('w1')).rejects.toThrow('unknown withdrawal');
@@ -83,4 +84,34 @@ describe('anchor cash-out port', () => {
     expect(toPortStatus({ id: 'a', kind: 'withdrawal', status: 'pending_anchor', amountIn: '5', withdrawAnchorAccount: server.publicKey() })).toEqual({ status: 'pending_anchor' });
     expect(toPortStatus({ id: 'a', kind: 'withdrawal', status: 'pending_user_transfer_start', amountIn: '5' })).toEqual({ status: 'pending_user_transfer_start' });
   });
+});
+
+it.each([...FINAL_STATUSES])('forgets the JWT on terminal status %s', async (status) => {
+  const port = createAnchorCashOut({
+    homeDomain: HOME, networkPassphrase: Networks.TESTNET, asset: USDC,
+    fetch: fakeAnchor([{ id: 'w1', kind: 'withdrawal', status }]).f,
+  });
+  await port.start({ secretKey: client.secret(), amount: '5' });
+  await expect(port.status('w1')).resolves.toEqual({ status });
+  await expect(port.status('w1')).rejects.toThrow('unknown withdrawal');
+});
+
+it('forgets the JWT on cancellation', async () => {
+  const port = createAnchorCashOut({ homeDomain: HOME, networkPassphrase: Networks.TESTNET, asset: USDC, fetch: fakeAnchor([]).f });
+  await port.start({ secretKey: client.secret(), amount: '5' });
+  port.close?.('w1');
+  await expect(port.status('w1')).rejects.toThrow('unknown withdrawal');
+});
+
+it('does not expose mismatched anchor payment instructions to the browser', async () => {
+  const port = createAnchorCashOut({
+    homeDomain: HOME, networkPassphrase: Networks.TESTNET, asset: USDC, maximum: 100_000_000n,
+    fetch: fakeAnchor([{
+      id: 'w1', kind: 'withdrawal', from: client.publicKey(), amount_in_asset: `stellar:USDC:${USDC.issuer}`,
+      status: 'pending_user_transfer_start', amount_in: '11', withdraw_anchor_account: server.publicKey(),
+    }]).f,
+  });
+  await port.start({ secretKey: client.secret(), amount: '1' });
+  await expect(port.status('w1')).rejects.toThrow(/amount/);
+  await expect(port.status('w1')).rejects.toThrow('unknown withdrawal');
 });

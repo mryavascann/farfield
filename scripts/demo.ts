@@ -13,7 +13,8 @@
  *   +  Today's path vs Farfield
  *   5  Cash out (SEP-10 + SEP-24 test anchor) and move to another wallet
  *   6  Rejections, recorded on the ledger as FAILED transactions
- * Every flow is verified on Horizon. Exit code is non-zero if any check fails; a flow
+ * Flow 1 is verified locally. The payment and rejection flows check ledger results.
+ * The exit code is non-zero if any check fails. A flow
  * SKIPPED because the anchor is unreachable does not fail the run.
  * Environment: FARFIELD_ANCHOR_DOMAIN (default testanchor.stellar.org).
  * Results: .farfield/runs/<time>.json and .farfield/runs/latest.json (no secret keys,
@@ -31,6 +32,8 @@ import {
   getWithdraw,
   sep10Login,
   startWithdraw,
+  verifyWithdrawalIdentity,
+  type WithdrawalIntent,
   type WithdrawStatus,
 } from '../src/core/anchor';
 import { base32Decode, base32Encode } from '../src/core/base32';
@@ -59,15 +62,21 @@ import { xdr } from '@stellar/stellar-sdk';
 import { completeInteractiveWithFakeData, FAKE_KYC } from './lib/anchor-interactive';
 import { writeEvidence } from './lib/evidence';
 import { claimKey, donorData, forceSubmit, officerKey, type ForcedCall } from './lib/force';
-import { FlowRecorder, printFlow, printSummary, saveRun, type FlowResult } from './lib/report';
+import { FlowRecorder, REJECTION_IDS, rejectionEvidenceStatus, summarizeFlowChecks, printFlow, printSummary, saveRun, type FlowResult } from './lib/report';
 import { DEMO_PROGRAM_SALT, attest, attestationMatchesContract, scanToken, signOffline, type OfflineRecipient, type ScannedToken } from './lib/recipients';
 import { STATE_DIR, ensureOrganization, type Organization } from './lib/setup';
 
 const BATCH_SIZE = 8;
 const OPENING_XLM = fromStroops(ACCOUNT_OPENING_STROOPS);
-const ANCHOR_DOMAIN = process.env.FARFIELD_ANCHOR_DOMAIN ?? 'testanchor.stellar.org';
+const ANCHOR_DOMAIN = (process.env.FARFIELD_ANCHOR_DOMAIN ?? 'testanchor.stellar.org').toLowerCase();
+const ANCHOR_OPTIONS = { allowedDomains: process.env.FARFIELD_ANCHOR_ALLOWED_DOMAINS?.split(',').map((domain) => domain.trim()) };
+const WITHDRAW_MAXIMUM = toStroops('10');
 const FLOW2_AMOUNT = toStroops('4.5');
 const FLOW3_AMOUNT = toStroops('1.75');
+const BATCH_AMOUNT = toStroops('0.5');
+const COMPARISON_AMOUNT = '1';
+const CAP_PREPARATION_AMOUNT = toStroops('0.1');
+const REJECTION_SIMULATION_FLOAT = toStroops('1');
 const WITHDRAW_AMOUNT = '5';
 const MOVE_AMOUNT = '0.5';
 /** Minimum balance of an account with one trustline: (2 + 1) x 0.5 XLM base reserve. */
@@ -215,9 +224,7 @@ async function singleOpening(ctx: Ctx, f1: Flow1): Promise<{ result: FlowResult;
       !!claim && claim.bound && claim.recipient === who.publicKey && claim.tranchesPaid === 1 && claim.totalPaid === amount,
       'claim is bound to the recipient, tranche 1 recorded',
     );
-    // Flow 1's last check: the reconstructed input worked on the ledger.
-    f1.f.tx('open_and_pay with the token', res.hash);
-    f1.f.check(htx.successful, 'an opening built from the token text alone succeeded on the ledger (flow 2)');
+    f.check(htx.successful, 'an opening built from the token text alone succeeded on the ledger');
     return { result: f.result(), claim: { recipient: r, scanned, paid: amount } };
   } catch (e) {
     f.fail(e);
@@ -276,7 +283,7 @@ async function batchOpening(ctx: Ctx): Promise<FlowResult> {
   try {
     const before = await org.disburser.stats();
     const lastKnownLedger = await latestLedger();
-    const amount = toStroops('0.5');
+    const amount = BATCH_AMOUNT;
     const recipients: OfflineRecipient[] = [];
     for (let i = 0; i < BATCH_SIZE; i++) recipients.push(await signOffline(`${ctx.runId}/flow4/${i}`, lastKnownLedger));
     f.check(recipients.every((r) => r.blockedNetworkCalls === 0), `${BATCH_SIZE} recipients signed offline`);
@@ -319,12 +326,14 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
     f.check(!(await accountExists(r.publicKey)), 'the recipient address has never been opened');
 
     // Today's path: a plain classic USDC payment to that address.
-    const amount = '1';
+    const amount = COMPARISON_AMOUNT;
     const classic = await classicUsdcPayment(org.admin, r.publicKey, amount);
-    f.tx('classic payment', classic.hash, 'FAILED');
-    const htx = await waitFor(() => horizonTransaction(classic.hash), (t) => !!t.hash);
+    const htx = await waitFor(() => horizonTransaction(classic.hash), (t) => t.hash === classic.hash);
     const codes = operationResultCodes(htx.result_xdr);
-    f.check(htx.successful === false, `classic payment is recorded on the ledger as FAILED (ledger ${htx.ledger}, fee ${htx.fee_charged} stroops)`);
+    const classicStatus = rejectionEvidenceStatus('FAILED', classic.hash, htx);
+    if (classicStatus === 'FAILED') f.tx('classic payment', classic.hash, 'FAILED');
+    f.check(classicStatus === 'FAILED', `classic payment is recorded on the ledger as FAILED (ledger ${htx.ledger}, fee ${htx.fee_charged} stroops)`);
+    if (classicStatus !== 'FAILED') return f.result();
     f.check(
       codes.length === 1 && codes[0] === 'op_no_destination',
       'result code op_no_destination',
@@ -380,20 +389,26 @@ async function cashOut(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowRe
   const t0 = Date.now();
   try {
     f.check(claim.paid >= toStroops('6'), `the recipient holds at least 6 USDC from flows 2 and 3 (${fromStroops(claim.paid)})`);
-    const cfg = await fetchAnchorConfig(ANCHOR_DOMAIN);
+    const cfg = await fetchAnchorConfig(ANCHOR_DOMAIN, ANCHOR_OPTIONS);
     f.details.anchor = { homeDomain: cfg.homeDomain, webAuthEndpoint: cfg.webAuthEndpoint, sep24: cfg.transferServerSep24, signingKey: cfg.signingKey };
-    const session = await sep10Login(cfg, kp, TESTNET.networkPassphrase);
+    const session = await sep10Login(cfg, kp, TESTNET.networkPassphrase, ANCHOR_OPTIONS);
     f.check(session.sub === me, "SEP-10 login with the recipient's own key: the JWT's sub is the recipient's address", `JWT sub ${session.sub}`);
 
-    const start = await startWithdraw(cfg, session.jwt, { assetCode: USDC.code, assetIssuer: USDC.issuer, account: me, amount: WITHDRAW_AMOUNT });
+    const request = { assetCode: USDC.code, assetIssuer: USDC.issuer, account: me, amount: WITHDRAW_AMOUNT };
+    const start = await startWithdraw(cfg, session.jwt, request, ANCHOR_OPTIONS);
+    const intent: WithdrawalIntent = { ...request, id: start.id, kind: 'withdrawal', maximum: WITHDRAW_MAXIMUM };
     f.details.anchorTransactionId = start.id;
-    const sim = await completeInteractiveWithFakeData(ANCHOR_DOMAIN, start.interactiveUrl, WITHDRAW_AMOUNT);
+    const sim = await completeInteractiveWithFakeData(ANCHOR_DOMAIN, start.interactiveUrl, WITHDRAW_AMOUNT, ANCHOR_OPTIONS.allowedDomains);
     f.note(
       `simulated interactive step: fake test data (${FAKE_KYC.name} ${FAKE_KYC.surname}, ${FAKE_KYC.email}, ${FAKE_KYC.bank}, ${FAKE_KYC.account}); anchor status ${sim.statusBefore} -> ${sim.statusAfter}`,
     );
 
     const seen: Array<{ second: number; status: string }> = [];
-    const get = () => getWithdraw(cfg, session.jwt, start.id);
+    const get = async () => {
+      const status = await getWithdraw(cfg, session.jwt, start.id, ANCHOR_OPTIONS);
+      verifyWithdrawalIdentity(status, intent);
+      return status;
+    };
     const ready = await pollWithdraw(get, (s) => s.status === 'pending_user_transfer_start' || FINAL_STATUSES.has(s.status), 60_000, 3000, seen, t0);
     f.details.paymentInstructions = {
       status: ready.status,
@@ -408,7 +423,7 @@ async function cashOut(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowRe
     const tx = buildAnchorPayment({
       source: new Account(me, loaded.sequenceNumber()),
       status: ready,
-      asset: USDC,
+      intent,
       networkPassphrase: TESTNET.networkPassphrase,
       fee: '100',
     });
@@ -566,8 +581,7 @@ async function transactionOperations(hash: string): Promise<HorizonOperation[]> 
 interface RejectionRow {
   id: string;
   what: string;
-  /** on-chain = recorded as FAILED on the ledger; simulation = refused before the ledger. */
-  where: 'on-chain FAILED' | 'simulation only' | 'UNEXPECTED SUCCESS' | 'not run';
+  where: ReturnType<typeof rejectionEvidenceStatus> | 'NOT_RUN';
   expected: string;
   error: string;
   hash?: string;
@@ -583,7 +597,7 @@ async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Flo
   const rows: RejectionRow[] = [];
   f.details.rejections = rows;
   const admin = { admin: org.admin, sender: org.sender };
-  const ONE = toStroops('1');
+  const ONE = REJECTION_SIMULATION_FLOAT;
 
   const fresh = async (tag: string, opts: { validUntilLedger?: number } = {}) =>
     signOffline(`${ctx.runId}/flow6/${tag}`, await latestLedger(), { useMnemonic: false, ...opts });
@@ -596,7 +610,7 @@ async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Flo
     call: ForcedCall,
   ): Promise<RejectionRow> {
     const label = expected.contractError ?? `"${expected.message}"`;
-    const row: RejectionRow = { id, what, where: 'not run', expected: label, error: '' };
+    const row: RejectionRow = { id, what, where: 'NOT_RUN', expected: label, error: '' };
     rows.push(row);
     try {
       const { simulation, chain } = await forceSubmit(d, call);
@@ -604,12 +618,15 @@ async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Flo
         expected.contractError ? fl.contractError === expected.contractError : failureMentions(fl, expected.message!);
       f.check(simulation.rejected && matches(simulation.failure), `6${id} simulation refuses it: ${label}`, `6${id} simulation: ${simulation.error ?? 'accepted'}`);
       if (chain.status === 'FAILED') {
-        row.where = 'on-chain FAILED';
-        row.hash = chain.hash;
-        row.feeCharged = chain.feeCharged;
-        f.tx(`6${id} ${what}`, chain.hash, 'FAILED');
-        const htx = await waitFor(() => horizonTransaction(chain.hash), (t) => !!t.hash);
-        const ok = htx.successful === false && matches(chain.failure);
+        row.where = 'SIMULATION_ONLY';
+        const htx = await waitFor(() => horizonTransaction(chain.hash), (t) => t.hash === chain.hash);
+        row.where = rejectionEvidenceStatus(chain.status, chain.hash, htx);
+        if (row.where === 'FAILED') {
+          row.hash = chain.hash;
+          row.feeCharged = chain.feeCharged;
+          f.tx(`6${id} ${what}`, chain.hash, 'FAILED');
+        }
+        const ok = row.where === 'FAILED' && matches(chain.failure);
         row.error = chain.failure.contractError ?? chain.failure.messages.find((m) => expected.message && m.toLowerCase().includes(expected.message.toLowerCase())) ?? chain.failure.errors.join(' ');
         f.check(
           ok,
@@ -617,11 +634,11 @@ async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Flo
           `6${id} on-chain: successful=${htx.successful}, errors ${chain.failure.errors.join(', ')}, messages ${chain.failure.messages.slice(0, 2).join(' | ')}`,
         );
       } else if (chain.status === 'NOT_SUBMITTED') {
-        row.where = 'simulation only';
+        row.where = rejectionEvidenceStatus(chain.status);
         row.error = simulation.failure.contractError ?? simulation.error ?? '';
-        f.note(`6${id} could not be put on the ledger (${chain.sendError?.slice(0, 80)}); simulation rejection only`);
+        f.check(false, '', `6${id} has no verified failed transaction (${row.where})`);
       } else {
-        row.where = 'UNEXPECTED SUCCESS';
+        row.where = rejectionEvidenceStatus(chain.status);
         row.hash = chain.hash;
         f.tx(`6${id} ${what}`, chain.hash, 'SUCCESS');
         f.check(false, '', `6${id} ${what}: the network ACCEPTED it`);
@@ -767,7 +784,7 @@ async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Flo
     // j. officer daily cap (2): third opening of the day
     {
       const [r1, r2, r3] = [await fresh('j1'), await fresh('j2'), await fresh('j3')];
-      const amount = toStroops('0.1');
+      const amount = CAP_PREPARATION_AMOUNT;
       const third = await attest(d, capOfficer, r3, amount);
       const donor = await donorFor(third); // recorded while the officer still has openings left today
       const two = await d.openAndPay(
@@ -848,6 +865,7 @@ async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Flo
   } catch (e) {
     f.fail(e);
   }
+  f.check(REJECTION_IDS.every((id) => rows.some((row) => row.id === id && row.where === 'FAILED')), 'every rejection has failed ledger evidence');
   rows.sort((a, b) => a.id.localeCompare(b.id));
   console.log('');
   for (const r of rows) console.log(`   6${r.id}  ${r.where.padEnd(16)} ${r.error.padEnd(39)} ${r.hash ?? '-'}`);
@@ -869,7 +887,9 @@ async function main(): Promise<number> {
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
   console.log(`${PRODUCT_NAME} demo on Stellar TESTNET\n`);
-  const org = await ensureOrganization({ fresh });
+  const minimumUsdc = FLOW2_AMOUNT + FLOW3_AMOUNT + BigInt(BATCH_SIZE) * BATCH_AMOUNT + toStroops(COMPARISON_AMOUNT)
+    + 2n * CAP_PREPARATION_AMOUNT + REJECTION_SIMULATION_FLOAT;
+  const org = await ensureOrganization({ fresh, minimumUsdc });
   const setupSeconds = Math.round((Date.now() - t0) / 1000);
   const ctx: Ctx = { org, runId: `demo/${startedAt}` };
 
@@ -918,10 +938,8 @@ async function main(): Promise<number> {
     flows: results,
   };
   const file = saveRun(STATE_DIR, run);
-  const passed = results.filter((r) => r.status === 'PASS').length;
-  const skipped = results.filter((r) => r.status === 'SKIPPED').length;
   console.log(
-    `\n${pass ? 'PASS' : 'FAIL'}: ${passed}/${results.length} flows verified on Horizon${skipped ? `, ${skipped} skipped` : ''} in ${totalSeconds} s (${Object.entries(timings)
+    `\n${pass ? 'PASS' : 'FAIL'}: ${summarizeFlowChecks(results)} in ${totalSeconds} s (${Object.entries(timings)
       .map(([k, v]) => `${k} ${v}s`)
       .join(', ')})`,
   );

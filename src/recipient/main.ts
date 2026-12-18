@@ -1,18 +1,31 @@
 import { addressCode } from '../core/address-code';
 import { decodeRegistrationToken, describeToken } from '../core/token';
 import { createAnchorCashOut } from './anchor-port';
-import { pageMode, readOnlineConfig, type OnlineConfig } from './config';
+import { pageMode, readOnlineConfig, RecipientNetworkError, type OnlineConfig } from './config';
+import { usableToken } from './online-registration';
 import { startOnline } from './online';
 import type { CashOutPort } from './ports';
 import { createAidKey, createRegistration, readConfig, type RecipientConfig } from './registration';
 import { initialState, transition, type RecipientAction, type RecipientRecord } from './state';
 import { createRecipientStorage } from './storage';
 import { copy } from './strings';
-import { drawPage, type Delivery, type RegistrationView } from './view';
+import { drawPage, element, type Delivery, type RegistrationView } from './view';
 
 function start(root: HTMLElement, config: RecipientConfig): void {
-  const storage = createRecipientStorage(() => window.localStorage);
-  let state = initialState(storage.load());
+  const storage = createRecipientStorage(() => window.localStorage, config);
+  if (storage.status === 'corrupt') {
+    const message = element('p', copy.corruptOfflineStorage);
+    message.setAttribute('role', 'alert');
+    root.replaceChildren(message);
+    return;
+  }
+  let saved = storage.load();
+  if (saved?.token && !usableToken(saved.token, saved.recipient, config.networkPassphrase, config.usdcSac, config.referenceLedger)) {
+    const { token: _token, registeredAt: _registeredAt, ...key } = saved;
+    storage.save(key);
+    saved = key;
+  }
+  let state = initialState(saved);
   let error: string | undefined;
   let preparationFailed = false;
   let preparing: RecipientRecord | undefined;
@@ -151,6 +164,8 @@ export function anchorPortFor(online: OnlineConfig): CashOutPort | undefined {
     homeDomain: online.anchorHomeDomain,
     networkPassphrase: online.networkPassphrase,
     asset: { code: online.usdcAssetCode, issuer: online.usdcIssuer },
+    maximum: online.cashOutLimits.maximum,
+    allowedDomains: online.anchorAllowedDomains,
   });
 }
 
@@ -162,8 +177,10 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
       const online = readOnlineConfig(JSON.parse(embedded));
       startOnline(root, online, cashOutPort ?? anchorPortFor(online));
     }
-  } catch {
-    root.textContent = copy.configError;
+  } catch (error) {
+    const message = element('p', error instanceof RecipientNetworkError ? copy.testnetOnly : copy.configError);
+    message.setAttribute('role', 'alert');
+    root.replaceChildren(message);
   }
 }
 

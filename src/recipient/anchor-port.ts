@@ -7,20 +7,27 @@
  */
 import { Keypair } from '@stellar/stellar-sdk/base';
 import {
+  AnchorError,
+  FINAL_STATUSES,
   fetchAnchorConfig,
   getWithdraw,
   sep10Login,
   startWithdraw,
+  verifyWithdrawalIdentity,
+  verifyWithdrawalPayment,
+  type WithdrawalIntent,
   type AnchorConfig,
   type AnchorOptions,
   type WithdrawStatus,
 } from '../core/anchor';
+import { toStroops } from '../core/network';
 import type { CashOutPort } from './ports';
 
 export interface AnchorPortOptions extends AnchorOptions {
   homeDomain: string;
   networkPassphrase: string;
   asset: { code: string; issuer: string };
+  maximum?: bigint;
 }
 
 type PortStatus = Awaited<ReturnType<CashOutPort['status']>>;
@@ -40,33 +47,42 @@ export function toPortStatus(s: WithdrawStatus): PortStatus {
 
 export function createAnchorCashOut(o: AnchorPortOptions): CashOutPort {
   let config: AnchorConfig | undefined;
-  /** Withdrawal id -> bearer token. Memory only. */
-  const sessions = new Map<string, string>();
-  const opts: AnchorOptions = {};
-  if (o.fetch) opts.fetch = o.fetch;
-  if (o.timeoutMs) opts.timeoutMs = o.timeoutMs;
+  const sessions = new Map<string, { jwt: string; intent: WithdrawalIntent }>();
+  const maximum = o.maximum ?? toStroops('10');
 
   async function anchor(): Promise<AnchorConfig> {
-    config ??= await fetchAnchorConfig(o.homeDomain, opts);
+    config ??= await fetchAnchorConfig(o.homeDomain, o);
     return config;
   }
 
   return {
+    close(id) { sessions.delete(id); },
     async start({ secretKey, amount }) {
+      const requested = toStroops(amount);
+      if (requested <= 0n || requested > maximum) throw new AnchorError('Requested amount exceeds withdrawal limits');
       const cfg = await anchor();
       const key = Keypair.fromSecret(secretKey);
-      const session = await sep10Login(cfg, key, o.networkPassphrase, opts);
-      if (session.sub !== key.publicKey()) throw new Error('anchor logged in another account');
-      const started = await startWithdraw(cfg, session.jwt, { assetCode: o.asset.code, assetIssuer: o.asset.issuer, account: key.publicKey(), amount }, opts);
-      sessions.set(started.id, session.jwt);
-      return { id: started.id, interactiveUrl: started.interactiveUrl };
+      const request = { assetCode: o.asset.code, assetIssuer: o.asset.issuer, account: key.publicKey(), amount };
+      const { jwt } = await sep10Login(cfg, key, o.networkPassphrase, o);
+      const started = await startWithdraw(cfg, jwt, request, o);
+      if (sessions.has(started.id)) throw new AnchorError('Anchor reused an active withdrawal ID');
+      sessions.set(started.id, { jwt, intent: { ...request, id: started.id, kind: 'withdrawal', maximum } });
+      return started;
     },
     async status(id) {
-      const jwt = sessions.get(id);
-      if (!jwt) throw new Error('unknown withdrawal');
-      const s = toPortStatus(await getWithdraw(await anchor(), jwt, id, opts));
-      if (['completed', 'refunded', 'expired', 'error'].includes(s.status)) sessions.delete(id);
-      return s;
+      const session = sessions.get(id);
+      if (!session) throw new AnchorError('unknown withdrawal');
+      try {
+        const status = await getWithdraw(await anchor(), session.jwt, id, o);
+        if (sessions.get(id) !== session) throw new AnchorError('Withdrawal session was closed');
+        verifyWithdrawalIdentity(status, session.intent);
+        if (status.status === 'pending_user_transfer_start') verifyWithdrawalPayment(status, session.intent);
+        if (FINAL_STATUSES.has(status.status)) sessions.delete(id);
+        return toPortStatus(status);
+      } catch (error) {
+        if (error instanceof AnchorError && sessions.get(id) === session) sessions.delete(id);
+        throw error;
+      }
     },
   };
 }

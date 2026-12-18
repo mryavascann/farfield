@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Keypair, StrKey, buildAuthorizationEntryPreimage, hash, scValToNative } from '@stellar/stellar-sdk/base';
-import { TESTNET, USDC } from '../src/core/network';
+import { MAX_SIGNATURE_LEDGERS, TESTNET, USDC } from '../src/core/network';
 import {
   buildTrustAuthEntry,
   decodeAuthEntry,
@@ -86,6 +86,15 @@ describe('signTrustAuthorization', () => {
     expect(() => buildTrustAuthEntry(Keypair.random().publicKey(), USDC.sac, 1n << 63n)).toThrow();
     expect(() => buildTrustAuthEntry(USDC.sac, USDC.sac, 1n)).toThrow();
     expect(() => buildTrustAuthEntry(Keypair.random().publicKey(), USDC.issuer, 1n)).toThrow();
+  });
+
+  it('checks the signature ledger limits before calling the SDK', async () => {
+    const recipient = Keypair.random();
+    const params = { recipient, nonce: 1n, usdcSac: USDC.sac, networkPassphrase: TESTNET.networkPassphrase };
+    await expect(signTrustAuthorization({ ...params, validUntilLedger: 0x1_0000_0000 })).rejects.toThrow(/32-bit/);
+    await expect(signTrustAuthorization({
+      ...params, referenceLedger: LEDGER, validUntilLedger: LEDGER + MAX_SIGNATURE_LEDGERS + 1,
+    })).rejects.toThrow(/network lifetime/);
   });
 
   it('randomNonce returns varied signed 64-bit values', () => {
