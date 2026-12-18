@@ -1,0 +1,31 @@
+{
+  "name": "airplane-mode",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Offline aid registration on Stellar: the first payment opens the account, in one transaction.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "m0": "tsx scripts/m0-smoke.ts",
+    "m0:insecure": "tsx scripts/insecure-context/serve.ts"
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.5.1",
+    "@scure/bip39": "^2.5.0",
+    "@stellar/stellar-sdk": "^17.5.0",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
