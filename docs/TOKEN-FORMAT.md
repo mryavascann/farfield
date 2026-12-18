@@ -104,7 +104,7 @@ Both screens derive this comparison code locally. It occupies no token bytes and
 ## Private backup card
 
 The [backup QR](../src/recipient/backup.ts) contains `FFB1:` immediately followed by 12 uppercase English BIP-39 words separated by single ASCII spaces.
-The card shows the words and address code separately. Only the registration QR goes to the officer. Anyone with the backup can reconstruct the signing key.
+The card shows the words, the address code and the account's Stellar secret key (`S…`, in two lines) separately. The QR content is unchanged: it carries only the words. The secret key lets the recipient import the account into a standard Stellar wallet. Only the registration QR goes to the officer. Anyone with the backup can reconstruct the signing key.
 
 For recovery, trim the input, remove the optional case-insensitive `FFB1:` prefix, lowercase the words and collapse whitespace to single spaces.
 Require exactly 12 words and a valid English BIP-39 checksum. The page uses an empty BIP-39 passphrase, a 64-byte seed and [SLIP-0010 Ed25519 derivation](../src/core/mnemonic.ts) at the SEP-5 path `m/44'/148'/0'`.

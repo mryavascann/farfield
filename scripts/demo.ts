@@ -20,7 +20,9 @@
  * no JWT, no recovery words).
  */
 import { PRODUCT_NAME } from '../src/core/brand';
-import { Account, Asset, Keypair, Operation } from '@stellar/stellar-sdk';
+import { Account, Asset, Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
+import { createHorizon } from '../src/recipient/horizon';
+import { FEE_SHARE_XLM, MIN_KEEP_XLM, buildMovePayment, validateMove } from '../src/recipient/move';
 import {
   AnchorUnreachableError,
   FINAL_STATUSES,
@@ -68,6 +70,8 @@ const FLOW2_AMOUNT = toStroops('4.5');
 const FLOW3_AMOUNT = toStroops('1.75');
 const WITHDRAW_AMOUNT = '5';
 const MOVE_AMOUNT = '0.5';
+/** Minimum balance of an account with one trustline: (2 + 1) x 0.5 XLM base reserve. */
+const MIN_WALLET_XLM = '1.5';
 const ANCHOR_WAIT_MS = 3 * 60_000;
 
 interface Ctx {
@@ -444,34 +448,117 @@ async function move(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowResul
   }
   const kp = claim.recipient.keypair;
   const me = kp.publicKey();
+  // The recipient page's own Horizon client, validation and transaction builder.
+  const horizon = createHorizon(TESTNET.horizonUrl, USDC);
+  const xlmShare = toStroops(FEE_SHARE_XLM);
   try {
-    // A plain Stellar wallet somewhere else: funded, with a USDC trustline.
+    // A plain Stellar wallet somewhere else: USDC trustline, but no spendable XLM. A separate
+    // funder opens it with exactly the minimum balance (account + trustline reserve) and pays
+    // the fee, so the wallet itself could not send anything.
     const wallet = Keypair.random();
-    await fundWithFriendbot(wallet.publicKey());
-    await submitClassic(wallet, [Operation.changeTrust({ asset: usdcAsset() })]);
+    const funder = Keypair.random();
+    await fundWithFriendbot(funder.publicKey());
+    const funderAccount = await horizonServer.loadAccount(funder.publicKey());
+    const setup = new TransactionBuilder(funderAccount, { fee: '1000', networkPassphrase: TESTNET.networkPassphrase })
+      .addOperation(Operation.createAccount({ destination: wallet.publicKey(), startingBalance: MIN_WALLET_XLM }))
+      .addOperation(Operation.changeTrust({ asset: usdcAsset(), source: wallet.publicKey() }))
+      .setTimeout(120)
+      .build();
+    setup.sign(funder, wallet);
+    const opened = await horizonServer.submitTransaction(setup);
     f.details.wallet = wallet.publicKey();
-    const before = await usdcBalance(me);
-
-    const sent = await submitClassic(kp, [Operation.payment({ destination: wallet.publicKey(), asset: usdcAsset(), amount: MOVE_AMOUNT })], {
-      fee: '100',
-    });
-    f.tx('payment to wallet', sent.hash);
-    const htx = await waitFor(() => horizonTransaction(sent.hash), (t) => !!t.hash);
-    f.details.paymentFeeStroops = htx.fee_charged;
+    f.details.walletSetupTx = opened.hash;
+    const target0 = await waitFor(() => horizon.account(wallet.publicKey()), (a) => !!a?.canReceive);
     f.check(
-      htx.successful && htx.source_account === me && htx.fee_account === me,
-      `sent by the recipient, fee ${htx.fee_charged} stroops paid by the recipient`,
-      `source ${htx.source_account}, fee account ${htx.fee_account}`,
+      !!target0 && target0.canReceive && target0.spendableXlm === 0n,
+      `wallet ${wallet.publicKey().slice(0, 6)}… has a USDC trustline and 0 spendable XLM (${MIN_WALLET_XLM} XLM, all reserve)`,
+      `wallet: canReceive ${target0?.canReceive}, spendable ${target0 ? fromStroops(target0.spendableXlm) : '?'} XLM`,
     );
+
+    const moveOnce = async (label: string) => {
+      const [source, target] = await Promise.all([horizon.account(me), horizon.account(wallet.publicKey())]);
+      if (!source) throw new Error('recipient account not found');
+      const draft = { ...source, source: me, destination: wallet.publicKey(), amount: MOVE_AMOUNT };
+      const plan = validateMove({ ...draft, target }, 'move');
+      if (typeof plan === 'string') throw new Error(`validateMove refused the move: ${plan}`);
+      const tx = buildMovePayment({ ...draft, shareFees: plan.shareFees, usdc: USDC, networkPassphrase: TESTNET.networkPassphrase });
+      tx.sign(kp);
+      const hash = await horizon.submit(tx.toXDR());
+      f.tx(label, hash);
+      const htx = await waitFor(() => horizonTransaction(hash), (t) => !!t.hash);
+      const ops = await transactionOperations(hash);
+      return { plan, htx, ops, hash };
+    };
+    const isUsdc = (o: HorizonOperation) => o.type === 'payment' && o.asset_code === USDC.code && o.asset_issuer === USDC.issuer;
+    const isXlm = (o: HorizonOperation) => o.type === 'payment' && o.asset_type === 'native';
     const want = fromStroops(toStroops(MOVE_AMOUNT));
-    const got = await waitFor(() => usdcBalance(wallet.publicKey()), (b) => b === want);
-    f.check(got === want, `wallet ${wallet.publicKey().slice(0, 6)}… holds ${want} USDC`, `wallet balance ${got}`);
-    const after = await usdcBalance(me);
-    f.details.recipientUsdc = { before, after };
+
+    // First move: the wallet has no spendable XLM, so a small XLM fee share goes with the USDC.
+    const first = await moveOnce('move to a wallet with no XLM');
+    f.details.paymentFeeStroops = first.htx.fee_charged;
+    f.check(first.plan.shareFees, 'validateMove: the destination has no spendable XLM, so the fee share is added');
+    f.check(
+      first.htx.successful && first.htx.source_account === me && first.htx.fee_account === me,
+      `sent by the recipient, fee ${first.htx.fee_charged} stroops paid by the recipient`,
+      `source ${first.htx.source_account}, fee account ${first.htx.fee_account}`,
+    );
+    const usdcOp = first.ops.find(isUsdc);
+    const xlmOp = first.ops.find(isXlm);
+    f.check(
+      first.ops.length === 2 && usdcOp?.amount === want && xlmOp?.amount === fromStroops(xlmShare)
+        && usdcOp.to === wallet.publicKey() && xlmOp.to === wallet.publicKey(),
+      `one transaction, two operations: ${want} USDC and ${fromStroops(xlmShare)} XLM to the wallet`,
+      `operations: ${first.ops.map((o) => `${o.type} ${o.amount} ${o.asset_code ?? o.asset_type}`).join(', ')}`,
+    );
+    const target1 = await waitFor(() => horizon.account(wallet.publicKey()), (a) => a?.spendableXlm === xlmShare);
+    f.check(
+      target1?.spendableXlm === xlmShare,
+      `the wallet's spendable XLM went from 0 to ${fromStroops(xlmShare)}`,
+      `wallet spendable XLM ${target1 ? fromStroops(target1.spendableXlm) : '?'}`,
+    );
+    const source1 = await horizon.account(me);
+    f.check(
+      !!source1 && source1.spendableXlm >= toStroops(MIN_KEEP_XLM),
+      `the recipient keeps ${source1 ? fromStroops(source1.spendableXlm) : '?'} XLM above its reserve (at least ${MIN_KEEP_XLM}) for later tranches`,
+    );
+
+    // Second move to the same wallet: it now holds spendable XLM, so no fee share.
+    const second = await moveOnce('second move, no fee share');
+    f.check(
+      !second.plan.shareFees && second.htx.successful && second.ops.length === 1 && second.ops.every(isUsdc),
+      `second move to the same wallet: one operation (${want} USDC), no XLM sent, fee ${second.htx.fee_charged} stroops`,
+      `second move: shareFees ${second.plan.shareFees}, operations ${second.ops.length}`,
+    );
+    const total = fromStroops(toStroops(MOVE_AMOUNT) * 2n);
+    const got = await waitFor(() => usdcBalance(wallet.publicKey()), (b) => b === total);
+    const target2 = await horizon.account(wallet.publicKey());
+    f.check(
+      got === total && target2?.spendableXlm === xlmShare,
+      `wallet holds ${total} USDC and still ${fromStroops(xlmShare)} spendable XLM`,
+      `wallet balance ${got} USDC, spendable ${target2 ? fromStroops(target2.spendableXlm) : '?'} XLM`,
+    );
+    f.details.secondPaymentFeeStroops = second.htx.fee_charged;
+    f.details.recipientSpendableXlm = source1 ? fromStroops(source1.spendableXlm) : undefined;
   } catch (e) {
     f.fail(e);
   }
   return f.result();
+}
+
+interface HorizonOperation {
+  type: string;
+  amount?: string;
+  to?: string;
+  asset_type?: string;
+  asset_code?: string;
+  asset_issuer?: string;
+}
+
+async function transactionOperations(hash: string): Promise<HorizonOperation[]> {
+  const res = await fetch(`${TESTNET.horizonUrl}/transactions/${hash}/operations?limit=20`);
+  if (!res.ok) throw new Error(`Horizon ${res.status} for the operations of ${hash}`);
+  const body = (await res.json()) as { _embedded: { records: HorizonOperation[] } };
+  return body._embedded.records;
 }
 
 // ---------------------------------------------------------------- flow 6

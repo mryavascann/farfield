@@ -8,6 +8,7 @@ import { PRODUCT_NAME } from '../../src/core/brand';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { explorerTxUrl } from '../../src/core/network';
+import { FEE_SHARE_XLM } from '../../src/recipient/move';
 import type { FlowResult } from './report';
 import { ROOT, STATE_DIR } from './setup';
 
@@ -46,7 +47,7 @@ const PROVES: Record<string, string> = {
   '4': 'Several accounts are opened in one transaction.',
   '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`); ' + PRODUCT_NAME + ' opens and pays it.',
   '5a': "The recipient logs in to a test anchor with its own key (SEP-10), withdraws (SEP-24) and pays the anchor from its own account, fee included.",
-  '5b': 'The recipient moves USDC to any other Stellar wallet, paying its own fee.',
+  '5b': "The recipient moves USDC to any other Stellar wallet, paying its own fee, with the recipient page's own builder. If the wallet has no spendable XLM, the same transaction adds a " + FEE_SHARE_XLM + " XLM fee share; once the wallet holds XLM, it does not.",
   '6': 'What must be refused is refused by the network itself.',
 };
 
@@ -152,8 +153,10 @@ export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; larg
   }
   for (const id of ['5a', '5b']) {
     const fee = flow(id)?.details.paymentFeeStroops as string | undefined;
-    if (fee) out.push(`| ${id === '5a' ? 'Recipient pays the anchor' : 'Recipient moves USDC'}, paid by the recipient, flow ${id} | ${num(fee)} | ${xlm(fee)} |`);
+    if (fee) out.push(`| ${id === '5a' ? 'Recipient pays the anchor' : 'Recipient moves USDC with the XLM fee share (two operations)'}, paid by the recipient, flow ${id} | ${num(fee)} | ${xlm(fee)} |`);
   }
+  const second = flow('5b')?.details.secondPaymentFeeStroops as string | undefined;
+  if (second) out.push(`| Recipient moves USDC again (one operation), paid by the recipient, flow 5b | ${num(second)} | ${xlm(second)} |`);
   out.push('');
   out.push('Opening an account also moves 1.6 XLM from the contract to the recipient: 1.5 XLM stays locked as reserves (account and trustline), 0.1 XLM pays the recipient\'s own fees.');
 

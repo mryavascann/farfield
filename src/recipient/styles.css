@@ -428,6 +428,8 @@ img { display: block; max-width: 100%; height: auto; }
   overflow-wrap: anywhere;
 }
 .payment-amount { color: var(--ink); font-weight: 700; font-size: 1.125rem; }
+/* Keep "View transaction" on one line instead of splitting the link across two. */
+.payments li a { white-space: nowrap; }
 
 video { display: block; width: 100%; max-width: 100%; margin: var(--s3) 0; background: #000; }
 

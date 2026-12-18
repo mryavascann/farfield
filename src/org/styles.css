@@ -675,6 +675,8 @@ nav button[aria-pressed="true"]:hover { background: var(--c2); box-shadow: none;
   .step { grid-template-columns: 1.75rem minmax(0, 1fr); }
   .step-status { grid-column: 2; text-align: left; }
   .stats div { border-right: 0; border-bottom: 1px solid var(--line); }
+  /* The fifth counter would sit alone in a half-width cell with a doubled bottom rule. */
+  .stats div:last-child { grid-column: 1 / -1; border-bottom: 0; }
   .ask-code .code { font-size: 2.25rem; }
   .setup-complete > button { margin-left: 0; }
 }
