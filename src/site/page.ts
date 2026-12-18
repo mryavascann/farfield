@@ -155,7 +155,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               </div>
               <figure class="story-figure shot-phone">
                 <img src="img/shot-registration.webp" width="560" height="926" loading="lazy"
-                  alt="Recipient page: a large registration QR code and the four-digit code 5057 to show the officer.">
+                  alt="Recipient page: a large registration QR code and the four-digit code 7607 to show the officer.">
                 <figcaption>Recipient page, registration step</figcaption>
               </figure>
             </li>
@@ -167,7 +167,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               </div>
               <figure class="story-figure shot-screen">
                 <img src="img/shot-officer.webp" width="422" height="380" loading="lazy"
-                  alt="Officer view: ask the recipient whether the code is 5057; what the recipient signed: accept USDC, amount none, sender none, organisation contract none.">
+                  alt="Officer view: ask the recipient whether the code is 7607; what the recipient signed: accept USDC, amount none, sender none, organisation contract none.">
                 <figcaption>Organisation panel, field officer</figcaption>
               </figure>
             </li>
@@ -179,8 +179,8 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               </div>
               <figure class="story-figure shot-screen">
                 <picture>
-                  <source media="(max-width: 48rem)" srcset="img/shot-compare-card.webp" width="616" height="290">
-                  <img src="img/shot-compare.webp" width="1294" height="555" loading="lazy"
+                  <source media="(max-width: 48rem)" srcset="img/shot-compare-card.webp" width="616" height="356">
+                  <img src="img/shot-compare.webp" width="1296" height="616" loading="lazy"
                     alt="Comparison in the panel: today’s path failed on the ledger with op_no_destination; Farfield created the account and trustline and credited 4.5 USDC in one transaction.">
                 </picture>
                 <figcaption>Organisation panel, comparison with today’s path</figcaption>

@@ -1,4 +1,4 @@
-import { fromStroops } from '../core/network';
+import { fromStroops, toStroops } from '../core/network';
 import type { CashOutState } from './cash-out';
 import type { OnlineConfig } from './config';
 import type { AccountBalance, Payment } from './horizon';
@@ -94,6 +94,15 @@ function actionButton(label: string, dispatch: Dispatch, type: ButtonAction, pri
 }
 
 export function displayAmount(stroops: bigint): string { return fromStroops(stroops).replace(/\.?0+$/, ''); }
+
+/** A decimal amount from Horizon or the form, shown like the balance ("1.7500000" → "1.75"). */
+function displayDecimal(amount: string): string {
+  try {
+    return displayAmount(toStroops(amount));
+  } catch {
+    return amount;
+  }
+}
 
 function paragraph(text: string, role?: 'status' | 'alert'): HTMLParagraphElement {
   const node = element('p', text);
@@ -236,7 +245,7 @@ function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch)
     list.className = 'payments';
     for (const payment of account.payments) {
       const text = fill(payment.direction === 'received' ? copy.paymentReceived : copy.paymentSent, {
-        value: payment.amount, asset: config.usdcAssetCode,
+        value: displayDecimal(payment.amount), asset: config.usdcAssetCode,
       });
       const item = element('li');
       const amount = element('span', text);
@@ -320,7 +329,7 @@ function drawMove(section: HTMLElement, move: MoveView, model: ViewModel, dispat
     if (move.step === 'entry' && move.error) section.append(paragraph(move.error, 'alert'));
     if (busy) section.append(loading(copy.checkingPayment));
   } else if (move.step === 'confirm' || move.step === 'sending') {
-    section.append(paragraph(fill(copy.balance, { value: move.fields.amount, asset: config.usdcAssetCode })));
+    section.append(paragraph(fill(copy.balance, { value: displayDecimal(move.fields.amount), asset: config.usdcAssetCode })));
     paymentDetails(section, move.fields.destination, moveFee(move.shareFees),
       move.fields.memo ? { type: 'text', value: move.fields.memo } : undefined);
     if (move.shareFees) section.append(paragraph(fill(copy.moveShareAmount, { value: FEE_SHARE_XLM })));
@@ -360,7 +369,7 @@ function drawCash(section: HTMLElement, cash: CashOutState, config: OnlineConfig
       if (!cash.hash) section.append(link(copy.cashOpenAnchor, cash.interactiveUrl));
       break;
     case 'confirm': case 'sending': {
-      section.append(paragraph(fill(copy.cashConfirm, { value: cash.payment.amount, asset: config.usdcAssetCode })));
+      section.append(paragraph(fill(copy.cashConfirm, { value: displayDecimal(cash.payment.amount), asset: config.usdcAssetCode })));
       paymentDetails(section, cash.payment.destination, moveFee(), cash.payment.memo === undefined
         ? undefined : { type: cash.payment.memoType ?? 'text', value: cash.payment.memo });
       const send = actionButton(copy.moveSend, dispatch, 'cash-send', true);

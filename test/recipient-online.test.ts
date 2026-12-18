@@ -285,6 +285,22 @@ describe('recipient page layout', () => {
     expect(details.elements()).toContain(tokens[0]);
   });
 
+  it('lists received and sent amounts the way it shows the balance, without trailing zeros', () => {
+    const { root, element } = page();
+    const balance = { sequence: '1', usdcBalance: 62_500_000n, availableUsdc: 62_500_000n, spendableXlm: 1_000_000n, canReceive: true, receiveCapacity: 1n };
+    drawOnline(element, {
+      screen: { step: 'account' },
+      account: { step: 'ready', balance, payments: [
+        { id: '2', direction: 'sent', amount: '0.5000000', date: '2026-12-18T00:00:00Z', hash },
+        { id: '1', direction: 'received', amount: '10.0000000', date: '2026-12-18T00:00:00Z', hash },
+      ] },
+      record: null, config: readOnlineConfig({ horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer }), persistent: true, cashEnabled: false,
+    }, () => {}, false);
+    const amounts = root.elements().filter((node) => node.tag === 'span').map((node) => node.textContent);
+    expect(amounts).toEqual(['Sent 0.5 USDC', 'Received 10 USDC']);
+    expect(root.text).toContain('6.25 USDC');
+  });
+
   const restoredRecord = { recipient: source, mnemonic: phrase, backedUp: true };
   const restoreSteps: RestoreState[] = [
     { step: 'entry' }, { step: 'replace-warning', record: restoredRecord, code: addressCode(source) }, { step: 'replace-confirm', record: restoredRecord, code: addressCode(source) },
@@ -442,6 +458,8 @@ describe('online Move fee share', () => {
     await vi.waitFor(() => expect(page.find('h1', copy.moveConfirm)).toBeDefined());
     expect(page.find('details').text).toContain(destination);
     expect(page.root.text).toContain('Memo (text): aid-123');
+    expect(page.find('p', '2 USDC')).toBeDefined();
+    expect(page.root.text).not.toContain('2.0000000');
     expect(page.submitted).toHaveLength(0);
   });
 

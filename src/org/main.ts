@@ -56,7 +56,7 @@ import {
   type RegistrationSource,
   type TokenProblem,
 } from './model';
-import { copy, fill } from './strings';
+import { batchTitle, copy, fill } from './strings';
 import { PanelStorage } from './storage';
 import { drawPanel, initialUi, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock } from './view';
 
@@ -588,7 +588,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   async function sendBatches(openings: OpeningItem[]): Promise<void> {
     const batches = splitBatches(openings);
-    const blocks: ResultBlock[] = batches.map((b, i) => ({ title: fill(copy.batchProgress, { index: i + 1, count: batches.length, size: b.length }), rows: [] }));
+    const blocks: ResultBlock[] = batches.map((b, i) => ({ title: batchTitle('progress', { index: i + 1, count: batches.length, size: b.length }), rows: [] }));
     ui.results = blocks;
     render();
     const checks: Array<Promise<void>> = [];
@@ -597,7 +597,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const label = { index: i + 1, count: batches.length, size: batch.length };
       try {
         const hash = await write({ kind: 'opening', items: batch });
-        block.title = fill(copy.batchSent, label);
+        block.title = batchTitle('sent', label);
         block.hash = hash;
         block.checking = true;
         render();

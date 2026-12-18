@@ -23,7 +23,7 @@ import {
   type OrgState,
   type Registration,
 } from './model';
-import { copy, fill, setupTransactionLabel, trancheCount } from './strings';
+import { copy, fill, setupTransactionLabel, setupTransactionsSummary, trancheCount, validUntilLine } from './strings';
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 export type Notice = { text: string; kind: 'status' | 'alert' };
@@ -254,8 +254,8 @@ function errorFor(input: HTMLElement, id: string, text: string | undefined): HTM
   return p;
 }
 
-function estimateDate(ledger: number, ref: LedgerReference | undefined): string {
-  if (!ref) return '…';
+function estimateDate(ledger: number, ref: LedgerReference | undefined): string | undefined {
+  if (!ref) return undefined;
   return ledgerTime(ledger, ref).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
@@ -357,7 +357,7 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
       }
       const details = el('details');
       details.open = !complete;
-      details.append(el('summary', `${copy.txLink}s (${txs.length})`), list);
+      details.append(el('summary', setupTransactionsSummary(txs.length)), list);
       section.append(details);
     }
   }
@@ -566,7 +566,7 @@ function drawReceived(r: Registration, vm: ViewModel, h: Handlers): HTMLLIElemen
   meta.append(fill(copy.address, { address: shortAddress(r.recipient) }), ' · ', copy.source[r.source]);
   meta.title = r.recipient;
   li.append(meta);
-  li.append(para(fill(copy.validUntil, { ledger: r.validUntilLedger, date: estimateDate(r.validUntilLedger, ui.ledgerRef) }), undefined, 'meta'));
+  li.append(para(validUntilLine(r.validUntilLedger, estimateDate(r.validUntilLedger, ui.ledgerRef)), undefined, 'meta'));
 
   const inspector = el('div', undefined, 'inspector');
   inspector.append(el('h4', copy.inspectorTitle));

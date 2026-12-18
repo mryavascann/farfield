@@ -1,5 +1,19 @@
 (() => {
   'use strict';
+
+  // An in-page link into the closed Technical details opens them first. Chromium does this on its
+  // own; other browsers would land on a hidden element.
+  const openLinkedDetails = () => {
+    const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    const details = target && target.closest('details');
+    if (details && !details.open) {
+      details.open = true;
+      target.scrollIntoView();
+    }
+  };
+  window.addEventListener('hashchange', openLinkedDetails);
+  openLinkedDetails();
+
   if (!('IntersectionObserver' in window)) return;
 
   // Mark the section in view in the top bar.

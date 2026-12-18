@@ -99,6 +99,7 @@ export const strings = {
     askCode: 'Ask the recipient: is your code {code}?',
     address: 'Address {address}',
     validUntil: 'Valid until ledger {ledger} (about {date})',
+    validUntilLedger: 'Valid until ledger {ledger}',
     inspectorTitle: 'What the recipient signed',
     signedTrust: 'Signed: accept USDC (trust).',
     signedAmount: 'Amount: none.',
@@ -146,12 +147,14 @@ export const strings = {
     selectionEmpty: 'Select at least one registration.',
     selectionUsdc: 'The selection needs {total} USDC; the contract holds {have} USDC.',
     selectionXlm: 'The contract has XLM for {count} more accounts.',
-    amountFormat: 'Enter an amount with up to 7 decimals.',
+    amountFormat: 'Enter an amount like 4.5, with a dot and up to 7 decimals.',
     amountZero: 'Enter an amount greater than zero.',
     amountCap: 'Above the first payment limit of {cap} USDC.',
     amountUsdc: 'The contract holds only {have} USDC.',
-    batchProgress: 'Transaction {index} of {count}: {size} account(s)',
-    batchSent: 'Transaction {index} of {count}: {size} account(s) opened',
+    batchProgress: 'Transaction {index} of {count}: {accounts}',
+    batchSent: 'Transaction {index} of {count}: {accounts} opened',
+    accountCount: { one: '{count} account', other: '{count} accounts' },
+    setupTransactions: 'Setup transactions ({count})',
     batchFailed: 'Transaction {index} of {count} failed: {name}. {text}',
     effectAccount: 'Account created',
     effectTrustline: 'USDC trustline created',
@@ -235,6 +238,21 @@ export function setupTransactionLabel(id: string): string {
 
 export function trancheCount(count: number): string {
   return fill(count === 1 ? copy.trancheCount.one : copy.trancheCount.other, { count });
+}
+
+/** Title of one batch in Results, while it is sent or after it was opened. */
+export function batchTitle(kind: 'progress' | 'sent', label: { index: number; count: number; size: number }): string {
+  const accounts = fill(label.size === 1 ? copy.accountCount.one : copy.accountCount.other, { count: label.size });
+  return fill(kind === 'sent' ? copy.batchSent : copy.batchProgress, { ...label, accounts });
+}
+
+export function setupTransactionsSummary(count: number): string {
+  return fill(copy.setupTransactions, { count });
+}
+
+/** Expiry line of a registration; without a ledger reference (offline) there is no date estimate. */
+export function validUntilLine(ledger: number, date: string | undefined): string {
+  return date === undefined ? fill(copy.validUntilLedger, { ledger }) : fill(copy.validUntil, { ledger, date });
 }
 
 export function fill(text: string, values: Record<string, string | number>): string {

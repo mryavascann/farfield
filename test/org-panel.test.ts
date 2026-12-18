@@ -32,7 +32,7 @@ import {
   toHex,
   type OrgState,
 } from '../src/org/model';
-import { copy, setupTransactionLabel, trancheCount } from '../src/org/strings';
+import { batchTitle, copy, setupTransactionLabel, setupTransactionsSummary, trancheCount, validUntilLine } from '../src/org/strings';
 
 const CHECK = { networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac, currentLedger: 1_000 };
 const NOW = '2026-12-18T12:00:00.000Z';
@@ -213,6 +213,17 @@ describe('amounts', () => {
 
   it.each([[0, '0 tranches'], [1, '1 tranche'], [2, '2 tranches']])('formats %i tranches', (count, text) => {
     expect(trancheCount(count)).toBe(text);
+  });
+
+  it('names batch sizes, setup transactions, expiry and amount format in plain words', () => {
+    expect(batchTitle('sent', { index: 1, count: 1, size: 1 })).toBe('Transaction 1 of 1: 1 account opened');
+    expect(batchTitle('progress', { index: 2, count: 3, size: 29 })).toBe('Transaction 2 of 3: 29 accounts');
+    expect(setupTransactionsSummary(5)).toBe('Setup transactions (5)');
+    // Offline, the panel has no ledger reference: no "(about …)" placeholder that never fills in.
+    expect(validUntilLine(7_874_646, undefined)).toBe('Valid until ledger 7874646');
+    expect(validUntilLine(7_874_646, 'Mar 18, 2027')).toBe('Valid until ledger 7874646 (about Mar 18, 2027)');
+    expect(copy.amountFormat).toMatch(/4\.5/);
+    expect(copy.amountFormat).toMatch(/dot/);
   });
 
   it('refuses amounts above the first-tranche cap or the contract balance before sending', () => {
