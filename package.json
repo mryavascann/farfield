@@ -6,7 +6,7 @@
   "description": "Offline aid registration on Stellar: the first payment opens the account, in one transaction.",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12"
   },
   "scripts": {
     "test": "vitest run",
