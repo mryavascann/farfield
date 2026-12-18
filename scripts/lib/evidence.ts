@@ -1,9 +1,10 @@
 /**
- * docs/EVIDENCE.md from a saved demo run (.seedpod/runs/*.json).
+ * docs/EVIDENCE.md from a saved demo run (.farfield/runs/*.json).
  * Only public data goes in: addresses, transaction hashes, verified facts. The run file
  * itself holds no secret keys, JWTs or recovery words; this writer also refuses to emit
  * anything that looks like a Stellar secret key or a JWT.
  */
+import { PRODUCT_NAME } from '../../src/core/brand';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { explorerTxUrl } from '../../src/core/network';
@@ -43,7 +44,7 @@ const PROVES: Record<string, string> = {
   '2': 'One transaction opens the account, creates its USDC trustline and pays. The amount is chosen after the signature; a separate account submits and pays the fee.',
   '3': 'Later payments need no new signature from the recipient.',
   '4': 'Several accounts are opened in one transaction.',
-  '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`); Seedpod opens and pays it.',
+  '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`); ' + PRODUCT_NAME + ' opens and pays it.',
   '5a': "The recipient logs in to a test anchor with its own key (SEP-10), withdraws (SEP-24) and pays the anchor from its own account, fee included.",
   '5b': 'The recipient moves USDC to any other Stellar wallet, paying its own fee.',
   '6': 'What must be refused is refused by the network itself.',
@@ -68,7 +69,7 @@ export function renderEvidence(run: SavedRun, batch: { wasmSha256?: string; larg
   out.push('# Evidence');
   out.push('');
   out.push(
-    'Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.seedpod/runs/latest.json`).',
+    'Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.farfield/runs/latest.json`).',
   );
   out.push('');
   out.push(`- Run: ${run.startedAt} to ${run.finishedAt} (UTC)${run.totalSeconds ? `, ${run.totalSeconds} s` : ''}`);

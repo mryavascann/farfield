@@ -2,7 +2,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { isValidMnemonic } from '../core/mnemonic';
 import type { RecipientRecord } from './state';
 
-export const STORAGE_KEY = 'seedpod/v1';
+export const STORAGE_KEY = 'farfield/v1';
 
 type StorageAccess = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -12,7 +12,7 @@ function readRecord(json: string | null): RecipientRecord | null {
   if (!record || typeof record.mnemonic !== 'string' || record.mnemonic.trim().split(/\s+/).length !== 12
     || !isValidMnemonic(record.mnemonic) || typeof record.recipient !== 'string'
     || !StrKey.isValidEd25519PublicKey(record.recipient) || typeof record.backedUp !== 'boolean'
-    || (record.token !== undefined && (typeof record.token !== 'string' || !/^SP1\.[A-Z2-7]{232}$/.test(record.token)))
+    || (record.token !== undefined && (typeof record.token !== 'string' || !/^FF1\.[A-Z2-7]{232}$/.test(record.token)))
     || (record.registeredAt !== undefined && typeof record.registeredAt !== 'string')) {
     throw new Error('Invalid saved registration');
   }

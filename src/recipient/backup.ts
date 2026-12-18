@@ -1,7 +1,7 @@
 import qrcode from 'qrcode-generator';
 import { isValidMnemonic, normalizeMnemonic } from '../core/mnemonic';
 
-const PREFIX = 'SPB1:';
+const PREFIX = 'FFB1:';
 export const QR_MARGIN_MODULES = 4;
 
 function checkedPhrase(text: string): string {

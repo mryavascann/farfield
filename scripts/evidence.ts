@@ -1,5 +1,5 @@
 /**
- * Rewrite docs/EVIDENCE.md from the last saved demo run (.seedpod/runs/latest.json).
+ * Rewrite docs/EVIDENCE.md from the last saved demo run (.farfield/runs/latest.json).
  *   npm run evidence
  */
 import { writeEvidence } from './lib/evidence';

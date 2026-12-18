@@ -8,7 +8,7 @@ import type { RecipientConfig } from '../src/recipient/registration';
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 const BODY_LIMIT = 2048;
-const CONFIG_SCRIPT = /(<script type="application\/json" id="seedpod-config">)[\s\S]*?(<\/script>)/;
+const CONFIG_SCRIPT = /(<script type="application\/json" id="farfield-config">)[\s\S]*?(<\/script>)/;
 
 export interface LedgerReference {
   ledger: number;
@@ -90,7 +90,7 @@ async function loadInbox(path: string): Promise<Map<string, Registration>> {
 }
 
 function configuredHtml(options: KioskOptions, reference: LedgerReference): string {
-  if (!CONFIG_SCRIPT.test(options.html)) throw new Error('Recipient HTML has no seedpod-config script');
+  if (!CONFIG_SCRIPT.test(options.html)) throw new Error('Recipient HTML has no farfield-config script');
   const config: RecipientConfig = {
     networkPassphrase: options.networkPassphrase,
     usdcSac: options.usdcSac,

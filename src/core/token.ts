@@ -2,7 +2,7 @@ import { Address, buildAuthorizationEntryPreimage, hash, Keypair, nativeToScVal,
 import { base32Decode, base32Encode } from './base32';
 import { buildTrustAuthEntry } from './trust-auth';
 
-const PREFIX = 'SP1.';
+const PREFIX = 'FF1.';
 const VERSION = 1;
 const BYTE_LENGTH = 145;
 const NETWORK_OFFSET = 1;
@@ -96,11 +96,11 @@ export function encodeRegistrationToken(entry: xdr.SorobanAuthorizationEntry, ne
   return PREFIX + base32Encode(bytes);
 }
 
-/** Decode and verify an SP1 authorization against the full network passphrase. */
+/** Decode and verify an FF1 authorization against the full network passphrase. */
 export function decodeRegistrationToken(text: string, networkPassphrase: string): DecodedRegistrationToken {
   const token = text.trim();
   if (token.slice(0, PREFIX.length).toUpperCase() !== PREFIX) {
-    throw new TokenError('BAD_PREFIX', 'Expected the SP1. token prefix');
+    throw new TokenError('BAD_PREFIX', 'Expected the FF1. token prefix');
   }
 
   let bytes: Uint8Array;
@@ -109,8 +109,8 @@ export function decodeRegistrationToken(text: string, networkPassphrase: string)
   } catch {
     throw new TokenError('BAD_ENCODING', 'Token body must be valid unpadded base32');
   }
-  if (bytes.length !== BYTE_LENGTH) throw new TokenError('BAD_LENGTH', 'SP1 tokens must contain 145 bytes');
-  if (bytes[0] !== VERSION) throw new TokenError('BAD_VERSION', 'Unsupported SP1 token version');
+  if (bytes.length !== BYTE_LENGTH) throw new TokenError('BAD_LENGTH', 'FF1 tokens must contain 145 bytes');
+  if (bytes[0] !== VERSION) throw new TokenError('BAD_VERSION', 'Unsupported FF1 token version');
   if (!sameBytes(bytes.subarray(NETWORK_OFFSET, CONTRACT_OFFSET), networkTag(networkPassphrase))) {
     throw new TokenError('WRONG_NETWORK', 'Token belongs to a different Stellar network');
   }

@@ -5,7 +5,7 @@
  *   artifacts/disburser.wasm with constructor arguments; XLM and USDC moved into the
  *   contract; the officer registered.
  *
- * State lives in .seedpod/org.json (git-ignored). It is reused on the next run
+ * State lives in .farfield/org.json (git-ignored). It is reused on the next run
  * unless `fresh` is set or the contract no longer answers (testnet reset).
  * Secret keys are written only to that file and never printed.
  */
@@ -27,7 +27,7 @@ import {
 export { FIRST_TRANCHE_CAP, OFFICER_DAILY_CAP } from '../../src/core/org-setup';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const STATE_DIR = resolve(ROOT, '.seedpod');
+export const STATE_DIR = resolve(ROOT, '.farfield');
 const STATE_FILE = resolve(STATE_DIR, 'org.json');
 const WASM_FILE = resolve(ROOT, 'contracts', 'disburser', 'artifacts', 'disburser.wasm');
 const WASM_SHA_FILE = WASM_FILE + '.sha256';
@@ -139,7 +139,7 @@ export async function ensureOrganization(opts: { fresh?: boolean; log?: Log } = 
     const candidate = toOrganization(saved, true);
     if (await stillUsable(candidate)) {
       org = candidate;
-      log(`reusing organization from .seedpod/org.json: contract ${org.contractId}`);
+      log(`reusing organization from .farfield/org.json: contract ${org.contractId}`);
     } else {
       log('saved organization no longer answers on testnet; creating a new one');
     }

@@ -11,7 +11,7 @@ import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'";
-const HTML = '<!doctype html><title>Recipient</title><script type="application/json" id="seedpod-config">null</script>';
+const HTML = '<!doctype html><title>Recipient</title><script type="application/json" id="farfield-config">null</script>';
 const REFERENCE = { ledger: 1_000_000, unixSeconds: 1_700_000_000 };
 const EXPIRY = 2_555_200;
 const offline = async () => { throw new Error('Offline'); };
@@ -28,7 +28,7 @@ describe('kiosk server', () => {
   const servers: Server[] = [];
 
   beforeEach(async () => {
-    stateDir = await mkdtemp(join(process.cwd(), 'test', '.seedpod-kiosk-'));
+    stateDir = await mkdtemp(join(process.cwd(), 'test', '.farfield-kiosk-'));
   });
 
   afterEach(async () => {
@@ -75,7 +75,7 @@ describe('kiosk server', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
     const html = await response.text();
-    const config = html.match(/<script type="application\/json" id="seedpod-config">(.*?)<\/script>/)?.[1];
+    const config = html.match(/<script type="application\/json" id="farfield-config">(.*?)<\/script>/)?.[1];
     expect(JSON.parse(config!)).toEqual({
       networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac,
       referenceLedger: REFERENCE.ledger, referenceUnixSeconds: REFERENCE.unixSeconds,
@@ -120,7 +120,7 @@ describe('kiosk server', () => {
 
   it('returns token errors, rejects a different SAC and handles malformed JSON', async () => {
     const base = await start();
-    const bad = await post(base, 'SP1.!');
+    const bad = await post(base, 'FF1.!');
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: 'BAD_ENCODING' });
     const wrongAsset = await post(base, await tokenFor(Keypair.random(), 1n, StrKey.encodeContract(new Uint8Array(32))));

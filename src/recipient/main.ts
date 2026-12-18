@@ -154,4 +154,4 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
 }
 
 const root = document.getElementById('recipient');
-if (root) startRecipientPage(root, document.getElementById('seedpod-config')?.textContent ?? 'null');
+if (root) startRecipientPage(root, document.getElementById('farfield-config')?.textContent ?? 'null');

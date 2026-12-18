@@ -17,7 +17,7 @@ import { withNetworkLocked } from './offline';
 const SIGNATURE_DAYS = 90;
 
 /** Program salt of the demo's claim IDs; the label (unique per run) is the beneficiary reference. */
-export const DEMO_PROGRAM_SALT = 'seedpod-demo-program';
+export const DEMO_PROGRAM_SALT = 'farfield-demo-program';
 
 export interface OfflineRecipient {
   label: string;
@@ -31,7 +31,7 @@ export interface OfflineRecipient {
   /** What the recipient signed, decoded back from the entry. */
   signedScope: string;
   authEntryBytes: number;
-  /** SP1 registration token (what the QR carries), made inside the network lock. */
+  /** FF1 registration token (what the QR carries), made inside the network lock. */
   token: string;
   /** Number of words in the recovery phrase (0 when no phrase was used). The words are never kept. */
   mnemonicWords: number;
@@ -49,7 +49,7 @@ export interface SignOfflineOptions {
 
 /**
  * The phone: generate a key (12 words, SEP-5), sign only `USDC_SAC.trust(recipient)` and
- * encode the SP1 token. Runs with the network locked. `lastKnownLedger` is what the field
+ * encode the FF1 token. Runs with the network locked. `lastKnownLedger` is what the field
  * kiosk put on the page.
  */
 export async function signOffline(label: string, lastKnownLedger: number, opts: SignOfflineOptions = {}): Promise<OfflineRecipient> {

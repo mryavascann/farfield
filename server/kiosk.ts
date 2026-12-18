@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from '../src/core/brand';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
@@ -22,15 +23,15 @@ async function fetchLatestLedger() {
 }
 
 async function main(): Promise<void> {
-  const port = Number(process.env.SEEDPOD_KIOSK_PORT ?? '8080');
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid SEEDPOD_KIOSK_PORT');
+  const port = Number(process.env.FARFIELD_KIOSK_PORT ?? '8080');
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid FARFIELD_KIOSK_PORT');
   const server = createKioskServer({
     html: await readFile(new URL('../dist/recipient.html', import.meta.url), 'utf8'),
-    stateDir: process.env.SEEDPOD_STATE_DIR ?? '.seedpod',
+    stateDir: process.env.FARFIELD_STATE_DIR ?? '.farfield',
     networkPassphrase: TESTNET.networkPassphrase,
     usdcSac: USDC.sac,
-    programName: process.env.SEEDPOD_PROGRAM_NAME?.trim() || 'Seedpod',
-    onlineUrl: process.env.SEEDPOD_ONLINE_URL?.trim() || undefined,
+    programName: process.env.FARFIELD_PROGRAM_NAME?.trim() || PRODUCT_NAME,
+    onlineUrl: process.env.FARFIELD_ONLINE_URL?.trim() || undefined,
     fetchLatestLedger,
   });
   await server.ready;

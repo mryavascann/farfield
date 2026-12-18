@@ -1,7 +1,7 @@
 /**
- * Seedpod demo on Stellar TESTNET. One command, no prior setup:
+ * Farfield demo on Stellar TESTNET. One command, no prior setup:
  *
- *   npm run demo                      reuse the organization in .seedpod/ if it still works
+ *   npm run demo                      reuse the organization in .farfield/ if it still works
  *   npm run demo -- --fresh           new keys, new contract
  *   npm run demo -- --write-evidence  also write docs/EVIDENCE.md from this run
  *
@@ -10,15 +10,16 @@
  *   2  Single-transaction opening (from the token text only)
  *   3  Next tranche
  *   4  Batch opening
- *   +  Today's path vs Seedpod
+ *   +  Today's path vs Farfield
  *   5  Cash out (SEP-10 + SEP-24 test anchor) and move to another wallet
  *   6  Rejections, recorded on the ledger as FAILED transactions
  * Every flow is verified on Horizon. Exit code is non-zero if any check fails; a flow
  * SKIPPED because the anchor is unreachable does not fail the run.
- * Environment: SEEDPOD_ANCHOR_DOMAIN (default testanchor.stellar.org).
- * Results: .seedpod/runs/<time>.json and .seedpod/runs/latest.json (no secret keys,
+ * Environment: FARFIELD_ANCHOR_DOMAIN (default testanchor.stellar.org).
+ * Results: .farfield/runs/<time>.json and .farfield/runs/latest.json (no secret keys,
  * no JWT, no recovery words).
  */
+import { PRODUCT_NAME } from '../src/core/brand';
 import { Account, Asset, Keypair, Operation } from '@stellar/stellar-sdk';
 import {
   AnchorUnreachableError,
@@ -62,7 +63,7 @@ import { STATE_DIR, ensureOrganization, type Organization } from './lib/setup';
 
 const BATCH_SIZE = 8;
 const OPENING_XLM = fromStroops(ACCOUNT_OPENING_STROOPS);
-const ANCHOR_DOMAIN = process.env.SEEDPOD_ANCHOR_DOMAIN ?? 'testanchor.stellar.org';
+const ANCHOR_DOMAIN = process.env.FARFIELD_ANCHOR_DOMAIN ?? 'testanchor.stellar.org';
 const FLOW2_AMOUNT = toStroops('4.5');
 const FLOW3_AMOUNT = toStroops('1.75');
 const WITHDRAW_AMOUNT = '5';
@@ -134,7 +135,7 @@ async function offlineToken(ctx: Ctx): Promise<Flow1> {
       'key made, trust signed and token encoded with the network locked (0 network calls)',
       `${r.blockedNetworkCalls} network calls attempted while signing`,
     );
-    f.check(r.token.startsWith('SP1.') && r.token.length === 236, `SP1 token, ${r.token.length} characters`, `token length ${r.token.length}`);
+    f.check(r.token.startsWith('FF1.') && r.token.length === 236, `FF1 token, ${r.token.length} characters`, `token length ${r.token.length}`);
     f.details.recipient = r.publicKey;
     f.details.token = r.token;
     f.details.validUntilLedger = r.validUntilLedger;
@@ -306,7 +307,7 @@ async function batchOpening(ctx: Ctx): Promise<FlowResult> {
 // ---------------------------------------------------------------- flow +
 
 async function todaysPath(ctx: Ctx): Promise<FlowResult> {
-  const f = new FlowRecorder('+', "Today's path vs Seedpod");
+  const f = new FlowRecorder('+', `Today's path vs ${PRODUCT_NAME}`);
   const { org } = ctx;
   try {
     const r = await signOffline(`${ctx.runId}/today`, await latestLedger());
@@ -327,7 +328,7 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
     );
     f.check(!(await accountExists(r.publicKey)), 'the address is still not an account');
 
-    // Seedpod: same address, one transaction.
+    // Farfield: same address, one transaction.
     const stroops = toStroops(amount);
     const opening = await attest(org.disburser, org.officer, r, stroops);
     const res = await org.disburser.openAndPay([opening], [r.trustAuth], { admin: org.admin, sender: org.sender });
@@ -336,7 +337,7 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
     await verifyOpening(f, res.hash, r.publicKey, stroops);
     f.details.comparison = {
       todaysPath: { hash: classic.hash, ledgerStatus: 'FAILED', resultCode: codes[0], recipientOnline: 'needed to open account and add trustline first' },
-      seedpod: { hash: res.hash, ledgerStatus: 'SUCCESS', effects: ['account_created', 'trustline_created', 'account_credited'], recipientOnline: 'never' },
+      farfield: { hash: res.hash, ledgerStatus: 'SUCCESS', effects: ['account_created', 'trustline_created', 'account_credited'], recipientOnline: 'never' },
     };
   } catch (e) {
     f.fail(e);
@@ -616,7 +617,7 @@ async function rejections(ctx: Ctx, claim: OpenedClaim | undefined): Promise<Flo
       const r = await fresh('e');
       const body = base32Decode(r.token.slice(4));
       body[100] = body[100]! ^ 0x01; // inside the 64-byte signature (offset 81..144)
-      const tampered = 'SP1.' + base32Encode(body);
+      const tampered = 'FF1.' + base32Encode(body);
       try {
         decodeRegistrationToken(tampered, TESTNET.networkPassphrase);
         f.check(false, '', '6e decodeRegistrationToken accepted a tampered token');
@@ -780,7 +781,7 @@ async function main(): Promise<number> {
   const fresh = process.argv.includes('--fresh');
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
-  console.log('Seedpod demo on Stellar TESTNET\n');
+  console.log(`${PRODUCT_NAME} demo on Stellar TESTNET\n`);
   const org = await ensureOrganization({ fresh });
   const setupSeconds = Math.round((Date.now() - t0) / 1000);
   const ctx: Ctx = { org, runId: `demo/${startedAt}` };

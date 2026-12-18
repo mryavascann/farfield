@@ -1,6 +1,8 @@
+import { PRODUCT_NAME } from '../core/brand';
+
 export const strings = {
   en: {
-    pageTitle: 'Seedpod',
+    pageTitle: PRODUCT_NAME,
     welcome: "This page came from the field officer's device. Your phone does not need internet.",
     createKey: 'Create my aid key',
     keyError: 'Could not create your key. Try again.',

@@ -39,7 +39,7 @@ describe('recipient state and storage', () => {
     expect(welcome.step).toBe('welcome');
     expect(backup.step).toBe('backup');
     expect(transition(backup, { type: 'continue' })).toBe(backup);
-    expect(transition(backup, { type: 'signed', token: 'SP1.TEST' })).toBe(backup);
+    expect(transition(backup, { type: 'signed', token: 'FF1.TEST' })).toBe(backup);
 
     const checked = transition(backup, { type: 'acknowledge', checked: true });
     expect(initialState(checked.record)).toEqual(backup);
@@ -95,14 +95,14 @@ describe('backup and registration codes', () => {
 
   it('encodes normalized words and accepts the prefix or plain words', () => {
     const text = encodeBackup(phrase);
-    expect(text).toBe(`SPB1:${phrase.toUpperCase()}`);
+    expect(text).toBe(`FFB1:${phrase.toUpperCase()}`);
     expect(decodeBackup(text)).toBe(phrase);
     expect(decodeBackup(` \t ${text.toLowerCase().replaceAll(' ', '  \n ')} `)).toBe(phrase);
     expect(decodeBackup(phrase.toUpperCase())).toBe(phrase);
   });
 
   it.each([
-    '', `SPB2:${phrase}`, `SPB1:${phrase.replace('about', 'abandon')}`,
+    '', `FFB2:${phrase}`, `FFB1:${phrase.replace('about', 'abandon')}`,
     'abandon '.repeat(23) + 'art', `${phrase} about`,
   ])('rejects an invalid backup: %s', (text) => {
     expect(() => decodeBackup(text)).toThrow();

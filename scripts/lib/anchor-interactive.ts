@@ -40,7 +40,7 @@ export interface SimulatedInteractiveResult {
 }
 
 export async function completeInteractiveWithFakeData(homeDomain: string, interactiveUrl: string, amount: string): Promise<SimulatedInteractiveResult> {
-  const base = process.env.SEEDPOD_ANCHOR_REFERENCE_SERVER ?? REFERENCE_SERVERS[homeDomain];
+  const base = process.env.FARFIELD_ANCHOR_REFERENCE_SERVER ?? REFERENCE_SERVERS[homeDomain];
   if (!base) throw new AnchorError(`no headless interactive step known for ${homeDomain}`);
   const token = new URL(interactiveUrl).searchParams.get('token');
   if (!token) throw new AnchorError('interactive URL has no token');

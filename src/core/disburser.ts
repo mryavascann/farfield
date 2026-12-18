@@ -1,5 +1,5 @@
 /**
- * Typed client for the Seedpod disburser contract.
+ * Typed client for the Farfield disburser contract.
  *
  * Browser-safe: uses only the SDK's RPC client (fetch-based); no Node modules.
  *
