@@ -1,7 +1,7 @@
 import { StrKey } from '@stellar/stellar-sdk/base';
 import { toStroops } from '../core/network';
 import { MAX_STROOPS, type ClassicAsset } from './move';
-import { copy } from './strings';
+import { copy, type CopyKey } from './strings';
 
 const BASE_RESERVE = 5_000_000n;
 const REQUEST_TIMEOUT = 12_000;
@@ -117,12 +117,12 @@ function parsePayment(row: Json, direction: Payment['direction'], value: unknown
   return { id: text(row.id) + idSuffix, direction, amount, date, hash: transactionHash(row.transaction_hash) };
 }
 
-const paymentErrors: Record<string, string> = {
-  op_no_trust: copy.paymentNoTrust, op_underfunded: copy.paymentUnderfunded,
-  tx_bad_seq: copy.paymentBadSequence, tx_insufficient_fee: copy.paymentFee,
+const paymentErrors: Record<string, CopyKey> = {
+  op_no_trust: 'paymentNoTrust', op_underfunded: 'paymentUnderfunded',
+  tx_bad_seq: 'paymentBadSequence', tx_insufficient_fee: 'paymentFee',
 };
 
-export function paymentError(body: unknown): string {
+function paymentErrorKey(body: unknown): CopyKey {
   try {
     const result = object(object(object(body).extras).result_codes);
     const codes = [result.transaction, ...(Array.isArray(result.operations) ? result.operations : [])];
@@ -130,12 +130,18 @@ export function paymentError(body: unknown): string {
       if (typeof code === 'string' && Object.prototype.hasOwnProperty.call(paymentErrors, code)) return paymentErrors[code]!;
     }
   } catch {
-    return copy.paymentFailed;
+    return 'paymentFailed';
   }
-  return copy.paymentFailed;
+  return 'paymentFailed';
 }
 
-export class PaymentSubmissionError extends Error {}
+export function paymentError(body: unknown): string {
+  return copy[paymentErrorKey(body)];
+}
+
+export class PaymentSubmissionError extends Error {
+  constructor(readonly key: CopyKey) { super(copy[key]); }
+}
 
 export function createHorizon(url: string, asset: ClassicAsset, fetcher: typeof fetch = fetch) {
   const base = url.replace(/\/+$/, '');
@@ -171,8 +177,8 @@ export function createHorizon(url: string, asset: ClassicAsset, fetcher: typeof 
     submit: (envelope: string) => request('/transactions', async (response) => {
       if (!response.ok) {
         const body: unknown = await response.json().catch(() => null);
-        const message = paymentError(body);
-        throw new PaymentSubmissionError(response.status >= 500 && message === copy.paymentFailed ? copy.paymentUncertain : message);
+        const key = paymentErrorKey(body);
+        throw new PaymentSubmissionError(response.status >= 500 && key === 'paymentFailed' ? 'paymentUncertain' : key);
       }
       return transactionHash(object(await response.json()).hash);
     }, {

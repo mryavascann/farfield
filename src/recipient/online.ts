@@ -4,8 +4,9 @@ import { fromStroops, toStroops } from '../core/network';
 import { cashOutCommand, initialCashOut, nextCashOut, type CashOutAction, type CashOutState } from './cash-out';
 import { pageMode, type OnlineConfig } from './config';
 import { createHorizon, PaymentSubmissionError } from './horizon';
+import { browserLanguage } from './language';
 import { buildMovePayment, validateMove, type MoveError, type PaymentMemo } from './move';
-import { drawOnline, type AccountView, type MoveFields, type OnlineAction, type Screen } from './online-view';
+import { drawOnline, type AccountView, type MoveFields, type OnlineAction, type OnlineDraft, type Screen } from './online-view';
 import type { CashOutPort } from './ports';
 import { openHandoff, type HandoffEndpoint } from '../core/handoff';
 import { fetchLedgerReference, usableToken } from './online-registration';
@@ -15,18 +16,18 @@ import { nextRestore } from './restore';
 import { scanCamera, scanImage } from './scan-media';
 import type { RecipientRecord } from './state';
 import { createRecipientStorage } from './storage';
-import { copy } from './strings';
+import type { CopyKey } from './strings';
 
-const moveErrors: Record<MoveError, string> = {
-  address: copy.moveBadAddress, self: copy.moveOwnAddress, missing: copy.moveTargetMissing,
-  noTrust: copy.paymentNoTrust, capacity: copy.moveCapacity, amount: copy.moveBadAmount,
-  balance: copy.moveBalance, fee: copy.moveNoFee, memo: copy.moveMemo,
+const moveErrors: Record<MoveError, CopyKey> = {
+  address: 'moveBadAddress', self: 'moveOwnAddress', missing: 'moveTargetMissing',
+  noTrust: 'paymentNoTrust', capacity: 'moveCapacity', amount: 'moveBadAmount',
+  balance: 'moveBalance', fee: 'moveNoFee', memo: 'moveMemo',
 };
 
 type PaymentDraft = Parameters<typeof buildMovePayment>[0];
 type PaymentSigner = ReturnType<typeof keypairFromMnemonic>;
 
-export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort): void {
+export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort, preference = browserLanguage()): void {
   const storage = createRecipientStorage(() => window.localStorage, config);
   const usdc = config.usdcIssuer ? { code: config.usdcAssetCode, issuer: config.usdcIssuer } : undefined;
   const horizon = usdc && config.horizonUrl ? createHorizon(config.horizonUrl, usdc) : undefined;
@@ -40,11 +41,12 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       ? { step: 'backup', record, code: addressCode(record.recipient) } : { step: 'account' };
   }
   let screen = homeScreen();
+  let draft: OnlineDraft = {};
   let account: AccountView = { step: 'unavailable' };
   let accountRequest = 0;
   let scanRequest = 0;
   let stopCamera: (() => void) | undefined;
-  let updateScan: ((text: string) => void) | undefined;
+  let updateScan: ((key: CopyKey) => void) | undefined;
   let secretTimer: number | undefined;
   let cashTimer: number | undefined;
   let registration: RegistrationPanel | undefined;
@@ -53,7 +55,16 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   let handoffTimer: number | undefined;
 
   function render(focus = false): void {
-    updateScan = drawOnline(root, { screen, account, record, code, config, cashEnabled, persistent: storage.persistent, registration }, dispatch, focus);
+    updateScan = drawOnline(root, {
+      screen, account, record, code, config, cashEnabled, persistent: storage.persistent, registration, draft,
+      language: {
+        language: preference.language,
+        select(language) {
+          preference.select(language);
+          render(true);
+        },
+      },
+    }, dispatch, focus);
   }
 
   async function prepareRegistration(): Promise<void> {
@@ -109,6 +120,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   }
 
   function show(next: Screen, focus = true): void {
+    if (next.step !== screen.step) draft = {};
     screen = next;
     render(focus);
   }
@@ -171,6 +183,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   }
 
   function showRestore(restore: Extract<Screen, { step: 'restore' }>['restore']): void {
+    if (restore.step !== 'entry') draft.restoreWords = undefined;
     if (restore.step === 'restored') {
       if (!save(restore.record, true)) {
         show({ step: 'storage-error' });
@@ -184,10 +197,10 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   async function chooseImage(file: File): Promise<void> {
     if (screen.step !== 'restore' || screen.restore.step !== 'entry') return;
     const request = stopScanning();
-    show({ step: 'restore', restore: { step: 'entry' }, notice: copy.imageReading }, false);
+    show({ step: 'restore', restore: { step: 'entry' }, notice: 'imageReading' }, false);
     const text = await scanImage(file).catch(() => null);
     if (request !== scanRequest || screen.step !== 'restore') return;
-    if (text === null) show({ ...screen, notice: copy.imageError }, false);
+    if (text === null) show({ ...screen, notice: 'imageError' }, false);
     else restoreText(text, 'image');
   }
 
@@ -197,16 +210,19 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     const video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
-    video.setAttribute('aria-label', copy.cameraPreview);
-    show({ step: 'restore', restore: { step: 'entry' }, video, notice: copy.cameraStarting }, false);
+    video.autoplay = true;
+    show({ step: 'restore', restore: { step: 'entry' }, video, notice: 'cameraStarting' }, false);
     stopCamera = scanCamera(video, () => {
-      if (request === scanRequest) updateScan?.(copy.cameraScanning);
+      if (request === scanRequest && screen.step === 'restore') {
+        screen = { ...screen, notice: 'cameraScanning' };
+        updateScan?.('cameraScanning');
+      }
     }, (text) => {
       if (request === scanRequest) restoreText(text, 'camera');
     }, () => {
       if (request !== scanRequest || screen.step !== 'restore') return;
       stopScanning();
-      show({ ...screen, video: undefined, notice: copy.cameraError }, false);
+      show({ ...screen, video: undefined, notice: 'cameraError' }, false);
     });
   }
 
@@ -218,7 +234,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
 
   function recipientKey(current: RecipientRecord) {
     const key = keypairFromMnemonic(current.mnemonic);
-    if (key.publicKey() !== current.recipient) throw new Error(copy.secretError);
+    if (key.publicKey() !== current.recipient) throw new Error('Saved key does not match the recipient address');
     return key;
   }
 
@@ -228,7 +244,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       show({ step: 'account', secret: { key: recipientKey(record).secret(), mnemonic: record.mnemonic } });
       secretTimer = window.setTimeout(() => hideSecret(), 60_000);
     } catch {
-      show({ step: 'account', error: copy.secretError });
+      show({ step: 'account', error: 'secretError' });
     }
   }
 
@@ -242,7 +258,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     }
     const pending: Screen = { step: 'move', move: { step: 'checking', fields } };
     show(pending, false);
-    let error: string | undefined;
+    let error: CopyKey | undefined;
     let shareFees = false;
     try {
       const target = await horizon.account(fields.destination);
@@ -250,7 +266,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       if (typeof plan === 'string') error = moveErrors[plan];
       else shareFees = plan.shareFees;
     } catch {
-      error = copy.networkError;
+      error = 'networkError';
     }
     if (screen !== pending) return;
     show({ step: 'move', move: error ? { step: 'entry', fields, error }
@@ -258,39 +274,39 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   }
 
   async function preparePayment(current: RecipientRecord, payment: { destination: string; amount: string; memo?: PaymentMemo }, kind: 'move' | 'cash'):
-    Promise<{ draft: PaymentDraft; signer: PaymentSigner } | { error: string }> {
-    if (!horizon || !usdc) return { error: copy.networkError };
+    Promise<{ draft: PaymentDraft; signer: PaymentSigner } | { error: CopyKey }> {
+    if (!horizon || !usdc) return { error: 'networkError' };
     let signer: PaymentSigner;
-    try { signer = recipientKey(current); } catch { return { error: copy.secretError }; }
+    try { signer = recipientKey(current); } catch { return { error: 'secretError' }; }
     try {
       const source = current.recipient;
       const [sourceAccount, target] = await Promise.all([horizon.account(source), horizon.account(payment.destination)]);
-      if (!sourceAccount) return { error: copy.accountNotOpen };
+      if (!sourceAccount) return { error: 'accountNotOpen' };
       const draft = { ...sourceAccount, ...payment, source };
       const plan = validateMove({ ...draft, target }, kind);
       if (typeof plan === 'string') return { error: moveErrors[plan] };
       return { draft: { ...draft, ...plan, usdc, networkPassphrase: config.networkPassphrase }, signer };
     } catch {
-      return { error: copy.networkError };
+      return { error: 'networkError' };
     }
   }
 
-  async function sendPayment(draft: PaymentDraft, signer: PaymentSigner, expiresAt?: number): Promise<{ hash: string } | { error: string }> {
-    if (!horizon) return { error: copy.networkError };
-    if (expiresAt !== undefined && Date.now() >= expiresAt) return { error: copy.cashTimeout };
+  async function sendPayment(draft: PaymentDraft, signer: PaymentSigner, expiresAt?: number): Promise<{ hash: string } | { error: CopyKey }> {
+    if (!horizon) return { error: 'networkError' };
+    if (expiresAt !== undefined && Date.now() >= expiresAt) return { error: 'cashTimeout' };
     let envelope: string;
     try {
       const tx = buildMovePayment(draft);
       tx.sign(signer);
       envelope = tx.toXDR();
     } catch {
-      return { error: copy.networkError };
+      return { error: 'networkError' };
     }
-    if (expiresAt !== undefined && Date.now() >= expiresAt) return { error: copy.cashTimeout };
+    if (expiresAt !== undefined && Date.now() >= expiresAt) return { error: 'cashTimeout' };
     try {
       return { hash: await horizon.submit(envelope) };
     } catch (error) {
-      return { error: error instanceof PaymentSubmissionError ? error.message : copy.paymentUncertain };
+      return { error: error instanceof PaymentSubmissionError ? error.key : 'paymentUncertain' };
     }
   }
 
@@ -376,7 +392,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
           save(next);
           show({ step: 'backup', record: next, code: addressCode(next.recipient) });
         } catch {
-          show({ step: 'welcome', error: copy.keyError });
+          show({ step: 'welcome', error: 'keyError' });
         }
         return;
       case 'backup-saved':

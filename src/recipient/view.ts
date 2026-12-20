@@ -2,9 +2,10 @@ import { addressCode } from '../core/address-code';
 import { keypairFromMnemonic, normalizeMnemonic } from '../core/mnemonic';
 import { backupPng } from './backup-image';
 import { createBackupQr, createRegistrationQr, QR_MARGIN_MODULES } from './backup';
+import { direction, languageNames, type LanguagePreference } from './language';
 import type { RecipientConfig } from './registration';
 import type { RecipientAction, RecipientState } from './state';
-import { copy, fill } from './strings';
+import { copy as english, fill, strings, type CopyKey, type Language, type RecipientCopy } from './strings';
 
 export type Delivery = 'idle' | 'sending' | 'sent' | 'failed' | 'mismatch';
 export interface RegistrationView {
@@ -19,8 +20,9 @@ interface ViewModel {
   registration?: RegistrationView;
   delivery: Delivery;
   persistent: boolean;
-  error?: string;
+  error?: CopyKey;
   retryPreparation: boolean;
+  language?: LanguagePreference;
 }
 
 interface ViewActions {
@@ -41,6 +43,50 @@ export function button(text: string, action: () => void, primary = false): HTMLB
   node.type = 'button';
   if (primary) node.className = 'primary';
   node.addEventListener('click', action);
+  return node;
+}
+
+export function languageSelector(preference: LanguagePreference): HTMLElement {
+  const label = element('label', strings[preference.language].language);
+  label.className = 'language-selector';
+  const select = element('select');
+  for (const language of Object.keys(languageNames) as Language[]) {
+    const option = element('option', languageNames[language]);
+    option.value = language;
+    option.lang = language;
+    option.dir = direction(language);
+    select.append(option);
+  }
+  select.value = preference.language;
+  select.addEventListener('change', () => {
+    if (select.value !== preference.language) preference.select(select.value as Language);
+  });
+  label.append(select);
+  return label;
+}
+
+export function ltr<T extends HTMLElement>(node: T): T {
+  node.dir = 'ltr';
+  node.translate = false;
+  return node;
+}
+
+/** Keep values in their original order while the surrounding sentence follows the page. */
+export function localized<K extends keyof HTMLElementTagNameMap>(
+  tag: K, template: string, values: Record<string, string> = {},
+): HTMLElementTagNameMap[K] {
+  const node = element(tag);
+  // Group a number and its unit, including the literal examples in the amount hint.
+  const parts = template.split(/(\{(?:value|maximum)\} (?:\{asset\}|XLM)|\{\w+\}|\d+(?:[.–]\d+)?)/g);
+  parts.forEach((part, index) => {
+    if (!part) return;
+    if (index % 2 === 0) node.append(part);
+    else {
+      const value = fill(part, values);
+      if (part === '{type}') node.append(value);
+      else node.append(ltr(element(part === '{code}' ? 'strong' : 'bdi', value)));
+    }
+  });
   return node;
 }
 
@@ -84,13 +130,14 @@ function progress(step: RecipientState['step']): HTMLElement {
 }
 
 function image(src: string, alt: string): HTMLImageElement {
-  const node = element('img');
+  const node = ltr(element('img'));
   node.src = src;
   node.alt = alt;
   return node;
 }
 
-export function backupCard(mnemonic: string, code: string): HTMLElement {
+export function backupCard(mnemonic: string, code: string, language: Language): HTMLElement {
+  const copy = strings[language];
   const words = normalizeMnemonic(mnemonic).split(' ');
   const qr = createBackupQr(mnemonic);
   const secret = keypairFromMnemonic(mnemonic).secret();
@@ -98,20 +145,21 @@ export function backupCard(mnemonic: string, code: string): HTMLElement {
   const card = element('div');
   card.className = 'backup-card';
   const contents = element('div');
-  const list = element('ol');
+  const list = ltr(element('ol'));
   list.className = 'backup-words';
+  list.lang = 'en';
   for (const word of words) list.append(element('li', word));
   const key = element('div');
   key.className = 'backup-secret';
-  key.append(element('h3', copy.backupSecretKey), ...keyLines.map((line) => element('code', line)));
+  key.append(element('h3', copy.backupSecretKey), ...keyLines.map((line) => ltr(element('code', line))));
   const cell = 4;
   contents.append(
     element('h2', copy.backupCard),
     image(qr.createDataURL(cell, QR_MARGIN_MODULES * cell), copy.backupQr),
-    list, element('p', fill(copy.addressCode, { code })), key, element('p', copy.backupWarning),
+    list, localized('p', copy.addressCode, { code }), key, element('p', copy.backupWarning), element('p', copy.backupEnglishWords),
   );
   card.append(contents);
-  void backupPng(qr, words, code, keyLines).then((png) => {
+  void backupPng(qr, words, code, keyLines, copy, direction(language)).then((png) => {
     if (!card.isConnected) return;
     const url = URL.createObjectURL(png);
     const removal = new MutationObserver(() => {
@@ -126,15 +174,12 @@ export function backupCard(mnemonic: string, code: string): HTMLElement {
   return card;
 }
 
-function renderRegistration(section: HTMLElement, registration: RegistrationView): void {
+function renderRegistration(section: HTMLElement, registration: RegistrationView, copy: RecipientCopy): void {
   const cell = 6;
   const qr = createRegistrationQr(registration.token);
   const qrImage = image(qr.createDataURL(cell, QR_MARGIN_MODULES * cell), copy.registrationQr);
   qrImage.className = 'registration-qr';
-  const code = element('p');
-  const codeText = fill(copy.showCode, { code: registration.code });
-  const start = codeText.lastIndexOf(registration.code);
-  code.append(codeText.slice(0, start), element('strong', registration.code), codeText.slice(start + registration.code.length));
+  const code = localized('p', copy.showCode, { code: registration.code });
   code.className = 'address-code';
 
   const { signs, amount, sender } = registration.description;
@@ -142,13 +187,13 @@ function renderRegistration(section: HTMLElement, registration: RegistrationView
     signs === 'trust' ? copy.acceptUsdc : signs,
     fill(copy.amount, { value: String(amount ?? copy.none) }),
     fill(copy.sender, { value: String(sender ?? copy.none) }),
-    registration.token,
+    registration.token, copy,
   );
   section.append(qrImage, code, details);
 }
 
 /** The "What I signed" disclosure: the signed scope first, then the token it is encoded in. */
-export function whatISigned(scope: string, amount: string, sender: string, token: string): HTMLDetailsElement {
+export function whatISigned(scope: string, amount: string, sender: string, token: string, copy: RecipientCopy): HTMLDetailsElement {
   const details = element('details');
   details.className = 'signed';
   const lines = element('div');
@@ -163,23 +208,24 @@ export function whatISigned(scope: string, amount: string, sender: string, token
   const label = element('p', copy.tokenLabel);
   label.className = 'token-label';
   label.setAttribute('aria-hidden', 'true');
-  details.append(element('summary', copy.whatISigned), lines, label, registrationToken(token));
+  details.append(element('summary', copy.whatISigned), lines, label, registrationToken(token, copy));
   return details;
 }
 
-export function registrationToken(text: string): HTMLParagraphElement {
-  const token = element('p', text);
+function registrationToken(text: string, copy: RecipientCopy): HTMLParagraphElement {
+  const token = ltr(element('p', text));
   token.className = 'token';
   token.setAttribute('aria-label', copy.tokenLabel);
   return token;
 }
 
-const deliveryCopy: Record<Exclude<Delivery, 'idle'>, string> = {
-  sending: copy.sending, sent: copy.sent, failed: copy.sendError, mismatch: copy.codeMismatch,
+const deliveryCopy: Record<Exclude<Delivery, 'idle'>, CopyKey> = {
+  sending: 'sending', sent: 'sent', failed: 'sendError', mismatch: 'codeMismatch',
 };
 
 export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActions, focusHeading: boolean) {
-  const { state, config, registration } = model;
+  const { state, config, registration, language } = model;
+  const copy = language ? strings[language.language] : english;
   const section = element('section');
   const title = state.resetPending ? copy.startOver : {
     welcome: config.programName, backup: copy.backupTitle, registration: copy.registrationTitle, done: copy.doneTitle,
@@ -202,6 +248,7 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
     );
   } else if (state.step === 'welcome') {
     section.append(element('p', copy.welcome), button(copy.createKey, actions.create, true));
+    if (language) section.append(languageSelector(language));
   } else if (state.step === 'backup' && state.record) {
     const checkbox = element('input');
     checkbox.type = 'checkbox';
@@ -215,10 +262,11 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
       next.disabled = !checkbox.checked;
       actions.dispatch({ type: 'acknowledge', checked: checkbox.checked });
     });
-    section.append(element('p', copy.backupInstruction), backupCard(state.record.mnemonic, addressCode(state.record.recipient)), label, next);
+    const card = backupCard(state.record.mnemonic, addressCode(state.record.recipient), language?.language ?? 'en');
+    section.append(element('p', copy.backupInstruction), card, label, next);
   } else if (state.step === 'registration') {
     if (registration) {
-      renderRegistration(section, registration);
+      renderRegistration(section, registration, copy);
       if (config.served === 'kiosk') {
         deliveryLine = element('p');
         deliveryLine.setAttribute('role', 'status');
@@ -238,11 +286,11 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
   } else if (state.step === 'done') {
     heading.before(successMark());
     section.append(element('p', copy.done));
-    if (config.onlineUrl) section.append(element('p', fill(copy.online, { url: config.onlineUrl })));
+    if (config.onlineUrl) section.append(localized('p', copy.online, { url: config.onlineUrl }));
   }
 
   if (model.error) {
-    const error = element('p', model.error);
+    const error = element('p', copy[model.error]);
     error.setAttribute('role', 'alert');
     heading.after(error);
   }
@@ -251,12 +299,13 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
   footer.append(element('p', copy.offline));
   if (config.served === 'kiosk') footer.append(element('p', copy.localOnly));
   if (state.record && !state.resetPending) footer.append(button(copy.startOver, () => actions.dispatch({ type: 'request-reset' })));
+  if (language) footer.append(languageSelector(language));
   root.replaceChildren(section, footer);
   if (focusHeading) heading.focus();
 
   function updateDelivery(delivery: Delivery): void {
     if (!deliveryLine || !retry || !done) return;
-    deliveryLine.textContent = delivery === 'idle' ? '' : deliveryCopy[delivery];
+    deliveryLine.textContent = delivery === 'idle' ? '' : copy[deliveryCopy[delivery]];
     deliveryLine.className = `delivery delivery-${delivery}`;
     retry.hidden = delivery !== 'failed' && delivery !== 'mismatch';
     done.disabled = delivery === 'sending';

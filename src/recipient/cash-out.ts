@@ -4,6 +4,7 @@ import { toStroops } from '../core/network';
 import { webUrl } from './config';
 import { MAX_STROOPS } from './move';
 import type { CashOutPort } from './ports';
+import type { CopyKey } from './strings';
 
 export const CASH_OUT_TIMEOUT = 5 * 60_000;
 const POLL_INTERVAL = 5_000;
@@ -21,7 +22,7 @@ export type CashOutState =
   | ({ step: 'polling'; retrying?: boolean } & Session)
   | ({ step: 'confirm' | 'sending'; payment: AnchorPayment } & Session)
   | { step: 'completed'; amountOut?: string; hash?: string }
-  | { step: 'failed'; error: CashOutError; hash?: string; message?: string }
+  | { step: 'failed'; error: CashOutError; hash?: string; message?: CopyKey }
   | { step: 'cancelled'; hash?: string };
 
 export type CashOutAction =
@@ -33,7 +34,7 @@ export type CashOutAction =
   | { type: 'send'; now: number }
   | { type: 'submitted'; hash: string; now: number }
   | { type: 'port-failed'; now: number; fatal?: boolean }
-  | { type: 'payment-failed'; message: string };
+  | { type: 'payment-failed'; message: CopyKey };
 
 export const initialCashOut: CashOutState = { step: 'entry' };
 

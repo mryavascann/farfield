@@ -15,8 +15,8 @@
   --err-bg: #f9e6e4;
   --focus: var(--c2);
 
-  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --font-head: "Avenir Next Condensed", "Bahnschrift SemiCondensed", "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: system-ui, -apple-system, Roboto, "Noto Sans", "Noto Sans Ethiopic", "Nyala", "Noto Sans Myanmar", "Myanmar Text", "Noto Sans Bengali", "Vrinda", "Noto Naskh Arabic", "Segoe UI", sans-serif;
+  --font-head: "Avenir Next Condensed", "Bahnschrift SemiCondensed", "Roboto Condensed", "sans-serif-condensed", "Arial Narrow", var(--font-body);
   --font-code: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   --s1: 0.25rem;
@@ -92,6 +92,11 @@ section > a {
   margin: var(--s2) 0;
 }
 
+[dir="ltr"] { unicode-bidi: isolate; }
+:is(:lang(my), :lang(am), :lang(bn), :lang(ar), :lang(prs), :lang(ps)):is(h1, h2, button, .token-label) {
+  letter-spacing: normal;
+  line-height: 1.5;
+}
 code { font-family: var(--font-code); }
 
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
@@ -209,7 +214,7 @@ input[type="checkbox"] {
 }
 input[type="file"]::file-selector-button {
   min-height: 3rem;
-  margin-right: var(--s3);
+  margin-inline-end: var(--s3);
   padding: var(--s2) var(--s4);
   border: 2px solid var(--c2);
   border-radius: var(--radius);
@@ -312,7 +317,8 @@ img { display: block; max-width: 100%; height: auto; }
 .restore-code strong,
 .ask-code strong {
   display: inline-block;
-  padding: 0.08em 0.1em 0.08em 0.28em;
+  padding-block: 0.08em;
+  padding-inline: 0.28em 0.1em;
   border: 2px solid var(--c2);
   border-radius: var(--radius);
   background: var(--surface);
@@ -358,7 +364,7 @@ img { display: block; max-width: 100%; height: auto; }
 .backup-card > div:not(.visually-hidden) { padding: var(--s3); }
 .backup-card > div:not(.visually-hidden) img { width: 100%; max-width: 20rem; image-rendering: pixelated; }
 .backup-card h2 { margin-top: 0; }
-.backup-words { columns: 2; margin: var(--s4) 0; padding-left: 2rem; font-weight: 600; }
+.backup-words { columns: 2; margin: var(--s4) 0; padding-inline-start: 2rem; font-weight: 600; }
 .backup-secret { container-type: inline-size; margin: var(--s4) 0; }
 .backup-secret h3 { margin: 0 0 var(--s1); font-size: 0.9375rem; }
 .backup-secret code { display: block; font-size: min(0.875rem, 5cqi); white-space: nowrap; }
@@ -482,6 +488,24 @@ footer {
 }
 footer p { margin: 0 0 var(--s2); }
 footer button { border-color: var(--line-strong); font-size: 1rem; font-weight: 600; }
+
+.language-selector {
+  display: grid;
+  gap: var(--s1);
+  margin-block-start: var(--s3);
+  font-weight: 600;
+}
+.language-selector select {
+  width: 100%;
+  min-height: max(48px, var(--tap));
+  padding-inline: var(--s3);
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 1.125rem/1.5 var(--font-body);
+  cursor: pointer;
+}
 
 .visually-hidden {
   position: absolute;

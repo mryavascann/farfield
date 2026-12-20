@@ -1,11 +1,11 @@
 import { type createBackupQr, QR_MARGIN_MODULES } from './backup';
-import { copy, fill } from './strings';
+import type { RecipientCopy } from './strings';
 
 const INK = '#12393d';
 const MUTED = '#3f5e60';
 const LINE = '#c3cac7';
-const BODY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const HEAD = '"Avenir Next Condensed", "Bahnschrift SemiCondensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif';
+const BODY = 'system-ui, -apple-system, Roboto, "Noto Sans Ethiopic", "Nyala", "Noto Sans Myanmar", "Myanmar Text", "Noto Sans Bengali", "Vrinda", "Noto Naskh Arabic", "Segoe UI", sans-serif';
+const HEAD = '"Avenir Next Condensed", "Bahnschrift SemiCondensed", "Roboto Condensed", "Arial Narrow", ' + BODY;
 const MONO = 'ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace';
 
 function wrapLines(context: CanvasRenderingContext2D, text: string, width: number): string[] {
@@ -23,7 +23,9 @@ function wrapLines(context: CanvasRenderingContext2D, text: string, width: numbe
   return [...lines, line];
 }
 
-export async function backupPng(qr: ReturnType<typeof createBackupQr>, words: string[], code: string, keyLines: readonly [string, string]): Promise<Blob> {
+export async function backupPng(
+  qr: ReturnType<typeof createBackupQr>, words: string[], code: string, keyLines: readonly [string, string], copy: RecipientCopy, dir: 'ltr' | 'rtl',
+): Promise<Blob> {
   const canvas = document.createElement('canvas');
   const width = 360;
   const cell = 4;
@@ -42,22 +44,31 @@ export async function backupPng(qr: ReturnType<typeof createBackupQr>, words: st
   const warningTop = keyTop + (keyLines.length - 1) * keyRowHeight + 30;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas is unavailable');
+  context.direction = dir;
   context.font = `bold 18px ${BODY}`;
   const warning = wrapLines(context, copy.backupWarning, width - 36);
-  const height = warningTop + (warning.length - 1) * 23 + 24;
+  const noteTop = warningTop + warning.length * 29 + 6;
+  context.font = `16px ${BODY}`;
+  const note = wrapLines(context, copy.backupEnglishWords, width - 36);
+  const height = noteTop + (note.length - 1) * 26 + 24;
   canvas.width = width * 2;
   canvas.height = height * 2;
   context.scale(2, 2);
   context.fillStyle = '#fff';
   context.fillRect(0, 0, width, height);
 
+  const start = dir === 'rtl' ? width - 18 : 18;
+  context.direction = dir;
+  context.textAlign = 'start';
+
   // Title band. It ends above the QR's quiet zone, which stays white.
   context.fillStyle = INK;
   context.fillRect(0, 0, width, band);
   context.fillStyle = '#fff';
   context.font = `bold 24px ${HEAD}`;
-  context.fillText(copy.backupCard, 18, 30);
+  context.fillText(copy.backupCard, start, 30, width - 36);
 
+  context.direction = 'ltr';
   // QR: black modules on white with the full quiet zone, unchanged scale.
   context.fillStyle = '#111';
   const left = (width - qrWidth) / 2 + QR_MARGIN_MODULES * cell;
@@ -86,40 +97,44 @@ export async function backupPng(qr: ReturnType<typeof createBackupQr>, words: st
   context.fillRect(18, codeRule, width - 36, 1);
 
   // Address code: label, then the four digits spaced in a box, as on the screens.
-  const label = fill(copy.addressCode, { code });
-  const at = label.lastIndexOf(code);
-  const prefix = (at >= 0 ? label.slice(0, at) : label).trim();
+  const prefix = copy.addressCode.replace('{code}', '').trim();
   context.fillStyle = INK;
-  context.font = `600 18px ${BODY}`;
   context.textBaseline = 'middle';
-  context.fillText(prefix, 18, codeTop + codeBox / 2);
-  const labelWidth = context.measureText(prefix).width;
-  if (at >= 0) {
-    context.font = `bold 34px ${MONO}`;
-    const digit = context.measureText('0').width;
-    const gap = 8;
-    const boxWidth = code.length * digit + (code.length - 1) * gap + 24;
-    const boxLeft = Math.min(width - 18 - boxWidth, 18 + labelWidth + 14);
-    context.lineWidth = 2;
-    context.strokeStyle = INK;
-    context.strokeRect(boxLeft + 1, codeTop + 1, boxWidth - 2, codeBox - 2);
-    [...code].forEach((char, index) => {
-      context.fillText(char, boxLeft + 12 + index * (digit + gap), codeTop + codeBox / 2 + 1);
-    });
-  }
+  context.font = `bold 34px ${MONO}`;
+  const digit = context.measureText('0').width;
+  const gap = 8;
+  const boxWidth = code.length * digit + (code.length - 1) * gap + 24;
+  const boxLeft = dir === 'rtl' ? 18 : width - 18 - boxWidth;
+  context.lineWidth = 2;
+  context.strokeStyle = INK;
+  context.strokeRect(boxLeft + 1, codeTop + 1, boxWidth - 2, codeBox - 2);
+  [...code].forEach((char, index) => {
+    context.fillText(char, boxLeft + 12 + index * (digit + gap), codeTop + codeBox / 2 + 1);
+  });
+  context.direction = dir;
+  context.textAlign = 'start';
+  context.font = `600 18px ${BODY}`;
+  context.fillText(prefix, start, codeTop + codeBox / 2, width - 48 - boxWidth);
   context.textBaseline = 'alphabetic';
 
   context.fillStyle = INK;
   context.font = `600 15px ${BODY}`;
-  context.fillText(copy.backupSecretKey, 18, keyLabel);
+  context.fillText(copy.backupSecretKey, start, keyLabel, width - 36);
+  context.direction = 'ltr';
   context.font = `16px ${MONO}`;
   keyLines.forEach((line, index) => {
     context.fillText(line, 18, keyTop + index * keyRowHeight, width - 36);
   });
 
   context.font = `bold 18px ${BODY}`;
+  context.direction = dir;
   warning.forEach((line, index) => {
-    context.fillText(line, 18, warningTop + index * 23);
+    context.fillText(line, start, warningTop + index * 29, width - 36);
+  });
+  context.fillStyle = MUTED;
+  context.font = `16px ${BODY}`;
+  note.forEach((line, index) => {
+    context.fillText(line, start, noteTop + index * 26, width - 36);
   });
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {

@@ -18,7 +18,7 @@ import type { CashOutPort } from '../src/recipient/ports';
 import { findQr, type Pixels } from '../src/recipient/qr-scan';
 import { nextRestore, type RestoreState } from '../src/recipient/restore';
 import { initialState } from '../src/recipient/state';
-import { copy } from '../src/recipient/strings';
+import { copy, fill, strings } from '../src/recipient/strings';
 import { drawPage } from '../src/recipient/view';
 
 const phrase = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -218,8 +218,10 @@ describe('Move', () => {
 });
 
 class TestElement extends EventTarget {
+  dir = '';
   type = '';
   value = '';
+  checked = false;
   disabled = false;
   textContent = '';
   private parent?: TestElement;
@@ -230,7 +232,7 @@ class TestElement extends EventTarget {
     return [this, ...this.children.flatMap((child) => typeof child === 'string' ? [] : child.elements())];
   }
   get childElementCount() { return this.children.filter((child) => typeof child !== 'string').length; }
-  get text(): string { return [this.textContent, ...this.children.map((child) => typeof child === 'string' ? child : child.text)].join('\n'); }
+  get text(): string { return [this.textContent, ...this.children.map((child) => typeof child === 'string' ? child : child.text)].join(''); }
   append(...children: (TestElement | string)[]) { this.insertAt(this.children.length, children); }
   prepend(...children: (TestElement | string)[]) { this.insertAt(0, children); }
   before(...children: (TestElement | string)[]) { this.parent?.insertAt(this.parent.children.indexOf(this), children); }
@@ -250,6 +252,12 @@ class TestElement extends EventTarget {
     for (const child of children) if (typeof child !== 'string') child.parent = this;
     this.children.splice(index, 0, ...children);
   }
+}
+
+function selectLanguage(root: TestElement, language: keyof typeof strings) {
+  const select = root.find((node) => node.tag === 'select')!;
+  select.value = language;
+  select.dispatchEvent(new Event('change'));
 }
 
 describe('recipient page layout', () => {
@@ -283,6 +291,8 @@ describe('recipient page layout', () => {
     expect(details.find((node) => node.tag === 'summary')?.textContent).toBe('What I signed');
     const tokens = root.elements().filter((node) => node.textContent === token);
     expect(tokens).toHaveLength(1);
+    expect(tokens[0]?.dir).toBe('ltr');
+    for (const tag of ['strong', 'img']) expect(root.find((node) => node.tag === tag)?.dir).toBe('ltr');
     expect(details.elements()).toContain(tokens[0]);
   });
 
@@ -297,7 +307,7 @@ describe('recipient page layout', () => {
       ] },
       record: null, config: readOnlineConfig({ horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer }), persistent: true, cashEnabled: false,
     }, () => {}, false);
-    const amounts = root.elements().filter((node) => node.tag === 'span').map((node) => node.textContent);
+    const amounts = root.elements().filter((node) => node.tag === 'span').map((node) => node.text);
     expect(amounts).toEqual(['Sent 0.5 USDC', 'Received 10 USDC']);
     expect(root.text).toContain('6.25 USDC');
   });
@@ -312,11 +322,12 @@ describe('recipient page layout', () => {
       screen: { step: 'restore', restore }, account: { step: 'unavailable' }, record: null,
       config: readOnlineConfig(null), persistent: true, cashEnabled: false,
     }, () => {}, false);
-    expect(root.elements().filter((node) => node.tag === 'button').at(-1)?.textContent).toBe('Cancel');
+    expect(root.find((node) => node.tag === 'section')?.elements().filter((node) => node.tag === 'button').at(-1)?.textContent).toBe('Cancel');
   });
 });
 
 async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: CashOutPort) {
+  vi.stubGlobal('navigator', { languages: ['en'] });
   const root = new TestElement('main');
   const nativeBalances = new Map([[source, sourceBalance], [destination, targetBalance]]);
   const submitted: string[] = [];
@@ -338,6 +349,7 @@ async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: C
   vi.stubGlobal('document', {
     createElement: (tag: string) => new TestElement(tag),
     createElementNS: (_namespace: string, tag: string) => new TestElement(tag),
+    documentElement: { lang: '' },
     addEventListener: () => {},
   });
   vi.stubGlobal('window', {
@@ -346,7 +358,7 @@ async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: C
   });
   const config = readOnlineConfig({ horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer, anchorHomeDomain: 'anchor.example' });
   startOnline(root as unknown as HTMLElement, config, port);
-  const find = (tag: string, text?: string) => root.find((node) => node.tag === tag && (text === undefined || node.textContent === text))!;
+  const find = (tag: string, text?: string) => root.find((node) => node.tag === tag && (text === undefined || node.text === text))!;
   const click = (label: string) => find('button', label).dispatchEvent(new Event('click'));
   const submit = () => find('form').dispatchEvent(new Event('submit', { cancelable: true }));
   const input = (label: string) => find('label', label).find((node) => node.tag === 'input')!;
@@ -464,6 +476,48 @@ describe('online Move fee share', () => {
     expect(page.submitted).toHaveLength(0);
   });
 
+  it('isolates amounts and addresses on an RTL transfer screen', async () => {
+    const page = await openOnline();
+    page.click(copy.move);
+    selectLanguage(page.root, 'ar');
+    expect(page.input(strings.ar.destination).dir).toBe('ltr');
+    const amount = page.input(fill(strings.ar.transferAmount, { asset: 'USDC' }));
+    expect(amount.dir).toBe('ltr');
+    expect(page.find('bdi', '0–9').dir).toBe('ltr');
+    expect(page.find('bdi', '1.5').dir).toBe('ltr');
+    amount.value = '1.25';
+    page.input(strings.ar.destination).value = destination;
+    page.submit();
+    await vi.waitFor(() => expect(page.find('h1', strings.ar.moveConfirm)).toBeDefined());
+    expect(page.find('p', destination).dir).toBe('ltr');
+    expect(page.find('p', '1.25 USDC').dir).toBe('ltr');
+    expect(page.find('bdi', '0.00002 XLM').dir).toBe('ltr');
+    expect(page.find('bdi', '0.01 XLM').dir).toBe('ltr');
+  });
+
+  it('translates a Move error and retains the unsubmitted fields and confirmation', async () => {
+    const page = await openOnline();
+    page.click(copy.move);
+    page.changeDestination('invalid');
+    page.input('Amount (USDC)').value = '2.125';
+    page.submit();
+    expect(page.root.text).toContain(copy.moveBadAddress);
+
+    page.changeDestination(destination);
+    selectLanguage(page.root, 'fr');
+    expect(page.find('h1')?.textContent).toBe(strings.fr.moveTitle);
+    expect(page.root.text).toContain(strings.fr.moveBadAddress);
+    expect(page.root.text).toContain(strings.fr.amountDecimal);
+    expect(page.input(strings.fr.destination).value).toBe(destination);
+    expect(page.input(fill(strings.fr.transferAmount, { asset: 'USDC' })).value).toBe('2.125');
+    page.submit();
+    await vi.waitFor(() => expect(page.find('h1', strings.fr.moveConfirm)).toBeDefined());
+    selectLanguage(page.root, 'ht');
+    expect(page.find('h1')?.textContent).toBe(strings.ht.moveConfirm);
+    expect(page.root.text).toContain('2.125 USDC');
+    expect(page.submitted).toHaveLength(0);
+  });
+
   it.each(['cancel', 'timeout'] as const)('closes a tracked withdrawal on %s', async (action) => {
     vi.useFakeTimers();
     const close = vi.fn();
@@ -505,6 +559,34 @@ describe('online Move fee share', () => {
     expect(parsed).toMatchObject({ fee: '100', memo: { type: 'id', value: '123' }, operations: [
       { type: 'payment', destination, amount: '2.0000000', asset },
     ] });
+  });
+
+  it('keeps the cash-out session on a language change and shows the withdrawn amount with USDC', async () => {
+    vi.useFakeTimers();
+    const port: CashOutPort = {
+      start: vi.fn(async () => ({ id: 'withdrawal', interactiveUrl: 'https://anchor.example/withdrawal' })),
+      status: vi.fn<CashOutPort['status']>()
+        .mockResolvedValueOnce({ status: 'pending_user_transfer_start', payment: { destination, amount: '2' } })
+        .mockResolvedValueOnce({ status: 'completed', amountOut: '1.8000000' }),
+    };
+    const page = await openOnline('1.6', '1.5', port);
+    page.click(copy.cashOut);
+    const amount = page.input('Amount (USDC)');
+    amount.value = '2';
+    amount.dispatchEvent(new Event('input'));
+    selectLanguage(page.root, 'fr');
+    expect(page.input(fill(strings.fr.transferAmount, { asset: 'USDC' })).value).toBe('2');
+    page.submit();
+    await vi.advanceTimersByTimeAsync(5_000);
+    page.click(strings.fr.moveSend);
+    selectLanguage(page.root, 'ht');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(port.start).toHaveBeenCalledTimes(1);
+    expect(page.submitted).toHaveLength(1);
+    expect(page.find('h1')?.textContent).toBe(strings.ht.cashCompleted);
+    expect(page.root.text).toContain('1.8 USDC');
+    selectLanguage(page.root, 'en');
+    expect(page.root.text).toContain('Amount withdrawn: 1.8 USDC');
   });
 });
 
@@ -602,16 +684,18 @@ it('refuses a returned amount different from the requested Cash out amount', () 
 describe('recipient startup and recovery', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  async function page(saved: string | null, referenceLedger = 1_000_000, secure = true, serviceWorker?: object) {
+  async function page(saved: string | null, referenceLedger = 1_000_000, secure = true, languages: string[] = [], serviceWorker?: object) {
     const root = new TestElement('main');
     const body = new TestElement('body');
     body.append(root);
-    if (serviceWorker) vi.stubGlobal('navigator', { serviceWorker });
     const memory = new Map<string, string>();
     if (saved !== null) memory.set('farfield/v1', saved);
+    const html = { lang: '', dir: '' };
+    vi.stubGlobal('navigator', serviceWorker ? { languages, serviceWorker } : { languages });
     vi.stubGlobal('document', {
       createElement: (tag: string) => new TestElement(tag), getElementById: () => null, addEventListener() {},
       createElementNS: (_namespace: string, tag: string) => new TestElement(tag),
+      documentElement: html,
     });
     vi.stubGlobal('window', {
       isSecureContext: secure, addEventListener() {}, setTimeout, clearTimeout,
@@ -633,12 +717,64 @@ describe('recipient startup and recovery', () => {
       referenceLedger, referenceUnixSeconds: Math.floor(Date.now() / 1000), horizonUrl: TESTNET.horizonUrl,
     }));
     const click = (label: string) => root.find((node) => node.tag === 'button' && node.textContent === label)!.dispatchEvent(new Event('click'));
-    return { body, root, memory, fetch, click };
+    return { body, root, memory, fetch, click, html };
   }
+
+  it.each([true, false])('shows welcome and footer language lists and saves the selected language (secure: %s)', async (secure) => {
+    const p = await page(null, undefined, secure, ['ht-HT', 'fr']);
+    const names = ['English', 'Français', 'Kreyòl ayisyen', 'Español', 'Português', 'Українська', 'Русский', 'العربية', 'دری', 'پښتو', 'Türkçe', 'Kiswahili', 'Soomaali', 'አማርኛ', 'Hausa', 'বাংলা', 'မြန်မာ', 'Filipino'];
+    expect(p.html.lang).toBe('ht');
+    for (const tag of ['section', 'footer']) {
+      const list = p.root.find((node) => node.tag === tag)?.find((node) => node.tag === 'select');
+      expect(list?.elements().filter((node) => node.tag === 'option').map((node) => node.textContent)).toEqual(names);
+    }
+    expect(p.root.text).toContain(strings.ht.createKey);
+    selectLanguage(p.root, 'ps');
+    expect(p.html).toEqual({ lang: 'ps', dir: 'rtl' });
+    selectLanguage(p.root, 'fr');
+    expect(p.html).toEqual({ lang: 'fr', dir: 'ltr' });
+    expect(p.memory.get('farfield/lang')).toBe('fr');
+    expect(p.root.text).toContain(strings.fr.createKey);
+  });
+
+  it.each([true, false])('keeps the backup step, key and checked confirmation (secure: %s)', async (secure) => {
+    const saved = JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: false });
+    const p = await page(saved, undefined, secure);
+    const checkbox = () => p.root.find((node) => node.tag === 'input' && node.type === 'checkbox')!;
+    checkbox().checked = true;
+    checkbox().dispatchEvent(new Event('change'));
+    expect(p.root.text).toContain(strings.en.backupWarning);
+    const words = () => p.root.elements().filter((node) => node.tag === 'li').map((node) => node.textContent);
+    expect(words()).toEqual(phrase.split(' '));
+    selectLanguage(p.root, 'prs');
+    expect(p.root.text).toContain(strings.prs.backupWarning);
+    expect(p.root.text).not.toContain(strings.en.backupWarning);
+    expect(words()).toEqual(phrase.split(' '));
+    selectLanguage(p.root, 'fr');
+    expect(checkbox().checked).toBe(true);
+    expect(p.root.text).toContain(strings.fr.backupTitle);
+    expect(p.memory.get('farfield/v1')).toBe(saved);
+    expect(p.fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps typed recovery words and the restore confirmation when switching languages', async () => {
+    const p = await page(null);
+    p.click(copy.restore);
+    const words = () => p.root.find((node) => node.tag === 'textarea')!;
+    words().value = phrase;
+    words().dispatchEvent(new Event('input'));
+    selectLanguage(p.root, 'ht');
+    expect(words().value).toBe(phrase);
+    p.root.find((node) => node.tag === 'form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    selectLanguage(p.root, 'fr');
+    expect(p.root.text).toContain(strings.fr.restoreConfirm);
+    expect(p.root.text).toContain(source);
+    expect(p.memory.has('farfield/v1')).toBe(false);
+  });
 
   it('does not register a service worker in an insecure context', async () => {
     const register = vi.fn();
-    const p = await page(null, 1_000_000, false, { register });
+    const p = await page(null, 1_000_000, false, [], { register });
     expect(register).not.toHaveBeenCalled();
     expect(p.body.text).not.toContain('Ready offline on this phone');
   });
@@ -647,14 +783,14 @@ describe('recipient startup and recovery', () => {
     const register = vi.fn(async () => ({}));
     let activate!: () => void;
     const ready = new Promise<void>((resolve) => { activate = resolve; });
-    const p = await page(null, 1_000_000, true, { register, ready });
+    const p = await page(null, 1_000_000, true, [], { register, ready });
     expect(register).toHaveBeenCalledExactlyOnceWith('sw.js');
     expect(p.body.text).not.toContain('Ready offline on this phone');
     activate();
     await ready;
-    expect(p.body.find((node) => node.tag === 'footer')?.text).toContain('Ready offline on this phone');
+    expect(p.body.elements().filter((node) => node.tag === 'footer').map((node) => node.text).join(' ')).toContain('Ready offline on this phone');
     p.click(copy.restore);
-    expect(p.body.find((node) => node.tag === 'footer')?.text).toContain('Ready offline on this phone');
+    expect(p.body.elements().filter((node) => node.tag === 'footer').map((node) => node.text).join(' ')).toContain('Ready offline on this phone');
   });
 
   it('continues backup after a reload without querying the account', async () => {
@@ -697,7 +833,7 @@ describe('recipient startup and recovery', () => {
 
   it.each([true, false])('blocks key creation over a corrupt record (secure context: %s)', async (secure) => {
     const p = await page('{bad JSON', undefined, secure);
-    expect(p.root.text).toMatch(/saved aid key.*corrupt/i);
+    expect(p.root.text).toMatch(/saved key.*corrupt/i);
     expect(p.root.find((n) => n.tag === 'button' && n.textContent === copy.createKey)).toBeUndefined();
     expect(p.memory.get('farfield/v1')).toBe('{bad JSON');
     expect(p.memory.get('farfield/v1/corrupt')).toBe('{bad JSON');

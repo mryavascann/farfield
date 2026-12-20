@@ -7,11 +7,14 @@ import { LEDGERS_PER_DAY, TESTNET, USDC } from '../src/core/network';
 import { decodeRegistrationToken, describeToken } from '../src/core/token';
 import { summarizeAuthEntry } from '../src/core/trust-auth';
 import { createRegistrationQr, createBackupQr, decodeBackup, encodeBackup } from '../src/recipient/backup';
+import { createLanguagePreference, languageNames } from '../src/recipient/language';
 import { createAidKey, createRegistration, readConfig } from '../src/recipient/registration';
 import { initialState, transition } from '../src/recipient/state';
 import { createRecipientStorage, CORRUPT_STORAGE_KEY, STORAGE_KEY } from '../src/recipient/storage';
 import { strings } from '../src/recipient/strings';
 import { backupCard } from '../src/recipient/view';
+
+const languages = ['en', 'fr', 'ht', 'es', 'pt', 'uk', 'ru', 'ar', 'prs', 'ps', 'tr', 'sw', 'so', 'am', 'ha', 'bn', 'my', 'tl'] as const;
 
 const phrase = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const config = {
@@ -119,24 +122,25 @@ describe('backup and registration codes', () => {
     expect(decodeBackup(scanned!.data)).toBe(phrase);
   });
 
-  it('shows the full derived secret in two lines on the HTML and saved cards', async () => {
+  it.each(languages)('keeps recovery data and localizes the HTML and PNG cards (%s)', async (language) => {
     class Node {
-      children: Node[] = [];
+      dir = '';
+      children: (Node | string)[] = [];
       textContent = '';
       src = '';
       isConnected = true;
       constructor(readonly tag: string) {}
-      append(...children: Node[]) { this.children.push(...children); }
+      append(...children: (Node | string)[]) { this.children.push(...children); }
       prepend(...children: Node[]) { this.children.unshift(...children); }
-      descendants(): Node[] { return [this, ...this.children.flatMap((child) => child.descendants())]; }
+      descendants(): Node[] { return [this, ...this.children.flatMap((child) => typeof child === 'string' ? [] : child.descendants())]; }
     }
 
-    const drawn: { text: string; x: number; y: number; font: string }[] = [];
+    const drawn: { text: string; x: number; y: number; font: string; dir: string }[] = [];
     const rectangles: { color: string; x: number; y: number; w: number; h: number }[] = [];
     const context = {
-      font: '', fillStyle: '', scale() {}, strokeRect() {},
+      direction: '', font: '', fillStyle: '', scale() {}, strokeRect() {},
       measureText: (text: string) => ({ width: text.length * 9 }),
-      fillText(text: string, x: number, y: number) { drawn.push({ text, x, y, font: this.font }); },
+      fillText(text: string, x: number, y: number) { drawn.push({ text, x, y, font: this.font, dir: this.direction }); },
       fillRect(x: number, y: number, w: number, h: number) { rectangles.push({ color: this.fillStyle, x, y, w, h }); },
     };
     const canvas = {
@@ -152,11 +156,21 @@ describe('backup and registration codes', () => {
     });
     const guard = installNetworkGuard();
     try {
-      const card = backupCard(phrase, addressCode(keypairFromMnemonic(phrase).publicKey())) as unknown as Node;
+      const text = strings[language];
+      const dir = ['ar', 'prs', 'ps'].includes(language) ? 'rtl' : 'ltr';
+      const card = backupCard(phrase, addressCode(keypairFromMnemonic(phrase).publicKey()), language) as unknown as Node;
       const secret = keypairFromMnemonic(phrase).secret();
-      const label = 'Secret key (for wallet apps)';
-      const warning = 'Keep this private. Anyone with this card can take the money.';
+      const label = text.backupSecretKey;
+      const warning = text.backupWarning;
       const nodes = card.descendants();
+      expect(drawn[0]?.dir).toBe(dir);
+      expect(drawn[0]?.x).toBe(dir === 'rtl' ? 342 : 18);
+      expect(drawn.at(-1)?.dir).toBe(dir);
+      expect(drawn.filter(({ text }) => phrase.split(' ').includes(text) || /^\d+$/.test(text)).every((row) => row.dir === 'ltr')).toBe(true);
+      for (const tag of ['ol', 'code', 'img', 'strong']) expect(nodes.find((node) => node.tag === tag)?.dir).toBe('ltr');
+      expect(nodes.find((node) => node.tag === 'h2')?.textContent).toBe(text.backupCard);
+      expect(nodes.filter((node) => node.tag === 'li').map((node) => node.textContent)).toEqual(phrase.split(' '));
+      expect(nodes.some((node) => node.textContent === text.backupEnglishWords)).toBe(true);
       const titleAt = nodes.findIndex((node) => node.textContent === label);
       const lines = nodes.slice(titleAt + 1, titleAt + 3);
       expect(titleAt).toBeGreaterThan(nodes.findIndex((node) => node.textContent === 'about'));
@@ -169,11 +183,14 @@ describe('backup and registration codes', () => {
       expect(labelAt).toBeGreaterThan(drawn.findIndex(({ text }) => text === 'about'));
       expect(keyRows.map(({ text }) => text)).toEqual([secret.slice(0, 28), secret.slice(28)]);
       for (const row of keyRows) {
+        expect(row.dir).toBe('ltr');
         expect(row.font).toContain('monospace');
         expect(row.x + context.measureText(row.text).width).toBeLessThan(canvas.width / 2);
       }
       expect(keyRows[1]!.y).toBeGreaterThan(keyRows[0]!.y);
-      expect(drawn.slice(labelAt + 3).map(({ text }) => text).join(' ')).toBe(warning);
+      expect(drawn[0]?.text).toBe(text.backupCard);
+      expect(drawn.filter(({ text }) => text === 'abandon' || text === 'about').map(({ text }) => text)).toEqual(phrase.split(' '));
+      expect(drawn.slice(labelAt + 3).map(({ text }) => text).join(' ')).toBe(`${warning} ${text.backupEnglishWords}`);
       expect(canvas.height / 2).toBeGreaterThan(drawn.at(-1)!.y);
 
       const qr = createBackupQr(phrase);
@@ -190,8 +207,8 @@ describe('backup and registration codes', () => {
       expect(rectangles[1]).toMatchObject({ y: 0, h: 44 });
       expect(rectangles.filter(({ color }) => color === '#111')).toEqual(expectedModules);
 
-      await vi.waitFor(() => expect(card.children[0]?.src).toMatch(/^blob:/));
-      const url = card.children[0]!.src;
+      await vi.waitFor(() => expect((card.children[0] as Node)?.src).toMatch(/^blob:/));
+      const url = (card.children[0] as Node).src;
       expect(url).not.toContain(secret);
       expect(guard.attempts).toEqual([]);
       const revoke = vi.spyOn(URL, 'revokeObjectURL');
@@ -234,9 +251,76 @@ describe('backup and registration codes', () => {
     }
   });
 
-  it('contains a non-empty English string for every label', () => {
-    expect(Object.keys(strings.en).length).toBeGreaterThan(20);
-    expect(Object.values(strings.en).filter((value) => !value.trim())).toEqual([]);
+});
+
+describe('recipient languages', () => {
+  it('offers all 18 languages and updates direction without a DOM', () => {
+    expect(Object.keys(strings)).toEqual(languages);
+    expect(Object.keys(languageNames)).toEqual(languages);
+    const preference = createLanguagePreference(['fa-AF'], () => storageFixture().adapter);
+    expect(preference.dir).toBe('rtl');
+    for (const language of languages) {
+      preference.select(language);
+      expect(preference.dir).toBe(['ar', 'prs', 'ps'].includes(language) ? 'rtl' : 'ltr');
+    }
+  });
+
+  it.each(languages)('has the same non-empty labels and placeholders in %s', (language) => {
+    const table = strings[language];
+    expect(table.amountDecimal).toContain('0–9');
+    expect(table.amountDecimal).toContain('1.5');
+    const fields = (value: string) => value.match(/\{\w+\}/g)?.sort() ?? [];
+    expect(Object.keys(table).sort()).toEqual(Object.keys(strings.en).sort());
+    for (const key of Object.keys(strings.en) as (keyof typeof strings.en)[]) {
+      expect(table[key].replace(/[0-9]/g, ''), key).not.toMatch(/\p{Nd}/u);
+      expect(table[key].trim(), key).not.toBe('');
+      expect(fields(table[key]), key).toEqual(fields(strings.en[key]));
+    }
+  });
+
+  it.each([
+    { languages: ['fr-CA', 'en-US'], expected: 'fr' },
+    { languages: ['de-DE', 'ht-HT', 'fr-FR'], expected: 'ht' },
+    { languages: ['en-US', 'fr-FR'], expected: 'en' },
+    { languages: ['HT'], expected: 'ht' },
+    { languages: ['de', 'zz'], expected: 'en' },
+    { languages: ['ar-SY'], expected: 'ar' },
+    { languages: ['fa-AF'], expected: 'prs' },
+    { languages: ['FA-Arab-AF'], expected: 'prs' },
+    { languages: ['fa-IR'], expected: 'en' },
+    { languages: ['prs'], expected: 'prs' },
+    { languages: ['fil-PH'], expected: 'tl' },
+    { languages: ['pt-BR'], expected: 'pt' },
+    { languages: ['es-419'], expected: 'es' },
+    { languages: ['uk-UA'], expected: 'uk' },
+    { languages: ['ps-PK'], expected: 'ps' },
+    { languages: [], expected: 'en' },
+  ])('uses the first supported browser language from $languages', ({ languages, expected }) => {
+    expect(createLanguagePreference(languages, () => storageFixture().adapter).language).toBe(expected);
+  });
+
+  it('prefers a valid saved choice and persists changes separately from the wallet', () => {
+    const { adapter, values } = storageFixture();
+    values.set('farfield/lang', 'constructor');
+    expect(createLanguagePreference(['ht'], () => adapter).language).toBe('ht');
+    values.set('farfield/lang', 'fr');
+    const preference = createLanguagePreference(['ht'], () => adapter);
+    expect(preference.language).toBe('fr');
+    preference.select('en');
+    expect(values.get('farfield/lang')).toBe('en');
+    expect(values.has(STORAGE_KEY)).toBe(false);
+    expect(createLanguagePreference(['ht'], () => adapter).language).toBe('en');
+  });
+
+  it('remembers the choice in memory when storage access, reads, or writes fail', () => {
+    const { adapter } = storageFixture();
+    const deny = () => { throw new Error('Storage disabled'); };
+    for (const getStorage of [deny, () => ({ ...adapter, getItem: deny }), () => ({ ...adapter, setItem: deny })]) {
+      const preference = createLanguagePreference(['fr'], getStorage);
+      expect(preference.language).toBe('fr');
+      preference.select('ht');
+      expect(preference.language).toBe('ht');
+    }
   });
 });
 

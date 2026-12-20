@@ -2,21 +2,35 @@ import { addressCode } from '../core/address-code';
 import { decodeRegistrationToken, describeToken } from '../core/token';
 import { createAnchorCashOut } from './anchor-port';
 import { pageMode, readOnlineConfig, RecipientNetworkError, type OnlineConfig } from './config';
+import { browserLanguage, type LanguagePreference } from './language';
 import { usableToken } from './online-registration';
 import { startOnline } from './online';
 import type { CashOutPort } from './ports';
 import { createAidKey, createRegistration, readConfig, type RecipientConfig } from './registration';
 import { initialState, transition, type RecipientAction, type RecipientRecord } from './state';
 import { createRecipientStorage } from './storage';
-import { copy } from './strings';
-import { drawPage, element, type Delivery, type RegistrationView } from './view';
+import { strings, type CopyKey } from './strings';
+import { drawPage, element, languageSelector, type Delivery, type RegistrationView } from './view';
 
-function start(root: HTMLElement, config: RecipientConfig): void {
+function drawError(root: HTMLElement, key: CopyKey, preference: LanguagePreference): void {
+  const message = element('p', strings[preference.language][key]);
+  message.setAttribute('role', 'alert');
+  const footer = element('footer');
+  footer.append(languageSelector({
+    language: preference.language,
+    select(language) {
+      preference.select(language);
+      drawError(root, key, preference);
+    },
+  }));
+  root.replaceChildren(message, footer);
+}
+
+function start(root: HTMLElement, config: RecipientConfig, preference: LanguagePreference): void {
   const storage = createRecipientStorage(() => window.localStorage, config);
+  document.title = config.programName;
   if (storage.status === 'corrupt') {
-    const message = element('p', copy.corruptOfflineStorage);
-    message.setAttribute('role', 'alert');
-    root.replaceChildren(message);
+    drawError(root, 'corruptOfflineStorage', preference);
     return;
   }
   let saved = storage.load();
@@ -26,7 +40,7 @@ function start(root: HTMLElement, config: RecipientConfig): void {
     saved = key;
   }
   let state = initialState(saved);
-  let error: string | undefined;
+  let error: CopyKey | undefined;
   let preparationFailed = false;
   let preparing: RecipientRecord | undefined;
   let delivery: Delivery = 'idle';
@@ -36,7 +50,7 @@ function start(root: HTMLElement, config: RecipientConfig): void {
 
   function render(focusHeading = false): void {
     const token = state.record?.token;
-    let tokenError: string | undefined;
+    let tokenError: CopyKey | undefined;
     if (state.step === 'registration' && token && token !== registration?.token) {
       registration = undefined;
       try {
@@ -46,20 +60,27 @@ function start(root: HTMLElement, config: RecipientConfig): void {
         }
         registration = { token, code: addressCode(decoded.recipient), description: describeToken(decoded) };
       } catch {
-        tokenError = copy.savedTokenError;
+        tokenError = 'savedTokenError';
       }
     }
 
     ({ updateDelivery } = drawPage(root, {
       config, state, registration, delivery, persistent: storage.persistent,
       error: error ?? tokenError, retryPreparation: preparationFailed,
+      language: {
+        language: preference.language,
+        select(language) {
+          preference.select(language);
+          render(true);
+        },
+      },
     }, {
       dispatch,
       create() {
         try {
           dispatch({ type: 'create', ...createAidKey() });
         } catch {
-          error = copy.keyError;
+          error = 'keyError';
           render();
         }
       },
@@ -79,7 +100,7 @@ function start(root: HTMLElement, config: RecipientConfig): void {
     const next = transition(state, action);
     if (next === state) return;
     if (next.record !== state.record && !storage.save(next.record)) {
-      error = copy.resetStorageError;
+      error = 'resetStorageError';
       render();
       return;
     }
@@ -95,7 +116,7 @@ function start(root: HTMLElement, config: RecipientConfig): void {
       registration = undefined;
       delivery = 'idle';
       error = undefined;
-    } else if (action.type === 'continue' || action.type === 'create' || error === copy.resetStorageError) {
+    } else if (action.type === 'continue' || action.type === 'create' || error === 'resetStorageError') {
       error = undefined;
     }
     render(focusHeading);
@@ -116,7 +137,7 @@ function start(root: HTMLElement, config: RecipientConfig): void {
     } catch {
       if (preparing === record) {
         preparationFailed = true;
-        error = copy.preparationError;
+        error = 'preparationError';
         render();
       }
     } finally {
@@ -152,7 +173,6 @@ function start(root: HTMLElement, config: RecipientConfig): void {
     updateDelivery?.(delivery);
   }
 
-  document.title = config.programName;
   render();
   advanceRegistration();
 }
@@ -170,17 +190,18 @@ export function anchorPortFor(online: OnlineConfig): CashOutPort | undefined {
 }
 
 export function startRecipientPage(root: HTMLElement, embedded: string, cashOutPort?: CashOutPort): void {
-  document.title = copy.pageTitle;
+  const preference = browserLanguage();
+  document.title = strings[preference.language].pageTitle;
   try {
-    if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded));
+    if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded), preference);
     else {
       const online = readOnlineConfig(JSON.parse(embedded));
-      startOnline(root, online, cashOutPort ?? anchorPortFor(online));
+      startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference);
       if (online.served === 'hosted' && window.isSecureContext && 'serviceWorker' in navigator) {
         void navigator.serviceWorker.register('sw.js').catch(() => {});
         void navigator.serviceWorker.ready.then(() => {
           const footer = element('footer');
-          const status = element('p', copy.readyOffline);
+          const status = element('p', strings[preference.language].readyOffline);
           status.setAttribute('role', 'status');
           footer.append(status);
           root.after(footer);
@@ -188,9 +209,7 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
       }
     }
   } catch (error) {
-    const message = element('p', error instanceof RecipientNetworkError ? copy.testnetOnly : copy.configError);
-    message.setAttribute('role', 'alert');
-    root.replaceChildren(message);
+    drawError(root, error instanceof RecipientNetworkError ? 'testnetOnly' : 'configError', preference);
   }
 }
 
