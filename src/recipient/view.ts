@@ -306,7 +306,8 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
   footer.append(element('p', copy.offline));
   if (config.served === 'kiosk') footer.append(element('p', copy.localOnly));
   if (state.record && !state.resetPending) footer.append(button(copy.startOver, () => actions.dispatch({ type: 'request-reset' })));
-  if (language) footer.append(languageSelector(language));
+  // The welcome screen already shows the language list in its main section.
+  if (language && state.step !== 'welcome') footer.append(languageSelector(language));
   root.replaceChildren(section, footer);
   if (focusHeading) heading.focus();
 

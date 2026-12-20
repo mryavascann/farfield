@@ -89,7 +89,7 @@ function drawRegistration(section: HTMLElement, registration: RegistrationPanel,
   const details = whatISigned(
     copy.acceptUsdc, fill(copy.amount, { value: copy.none }), fill(copy.sender, { value: copy.none }), registration.token, copy,
   );
-  const send = actionButton(copy.sendToPanel, dispatch, 'send-panel', true);
+  const send = actionButton(copy.sendToPanel, dispatch, 'send-panel');
   send.disabled = registration.handoff === 'sending';
   const status = registration.handoff === 'received'
     ? localized('p', copy.panelReceived, { code: registration.panelCode ?? registration.code })
@@ -492,7 +492,8 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
   if (model.readyOffline) footer.append(paragraph(copy.readyOffline, 'status'));
   else if (model.needsReference && !model.registration) footer.append(paragraph(copy.registrationInternet, 'status'));
   if (!model.persistent) footer.append(paragraph(copy.storageWarning));
-  if (language) footer.append(languageSelector(language));
+  // The welcome screen already shows the language list in its main section.
+  if (language && screen.step !== 'welcome') footer.append(languageSelector(language));
   root.replaceChildren(section, ...(footer.childElementCount ? [footer] : []));
   if (focusHeading) heading.focus();
   return updateScan;

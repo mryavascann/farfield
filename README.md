@@ -317,16 +317,16 @@ The table shows which prototype logic we moved into the repository. The original
 
 <!-- tx-links:start -->
 
-[tx-opening]: https://stellar.expert/explorer/testnet/tx/1aa99f07373d5c2ca753fc5cd680644ee6fb9ca1c91dde7d7c7e721e2749a775
-[tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/629a49fc2e4167ab3604b6805c4e4e3fa7ae0d4606f5f58032f7bda899fbf9e2
-[tx-batch8]: https://stellar.expert/explorer/testnet/tx/c13b6ac7c69b7fc785e66cf06b085cc098a5398f009ce37fc8178788c7892b1d
-[tx-cashOut]: https://stellar.expert/explorer/testnet/tx/4f854b2a01db6e0d49c9d7788cf8b22bea6351f77adae52b60ede2fbd28c140d
-[tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/80660c83b38194eec2b883ea33a4b4ec173cc78b72ee075a462a4b61602efc74
-[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/6c076fd5590d4025b6dea4c78761902a20fcc173a617e1e773408bee6f9c5653
+[tx-opening]: https://stellar.expert/explorer/testnet/tx/1cdbfadda1d007cf09447e291873c5e45521795b0554cfc50c4cbfd3f7f37b3a
+[tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/1d45a7f3bdd7c260319d41f6d49166e84b8108dd86c0e4071211577d0301da12
+[tx-batch8]: https://stellar.expert/explorer/testnet/tx/230d346a2ff50faa7bf324c8a1930ffe06d7721145a946395552b8c829f9f654
+[tx-cashOut]: https://stellar.expert/explorer/testnet/tx/700b6ab7df21cc7812d1230591decfe44e4bd2c03179cabcf80f2a26bfb63f55
+[tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/5ff0508784a6a84cf2e72a9e42f2282c5d0cf623697698c1df9f8ef3a4f3bd8c
+[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/19470442a1e86b2cc1c4f5b963a00d65ffd004c15898974d9afb1254ca2a42a9
 [tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
-[tx-todayFailed]: https://stellar.expert/explorer/testnet/tx/4bbbbc060ea9148a2f8072eb437ab623d8256d3d25ded3de7616f3f2d919c8c6
-[tx-todayOpened]: https://stellar.expert/explorer/testnet/tx/d0cab49c64f428cfeec1fff98af35a823c7799502ba811c38aca8f3f48b1ac69
-[tx-moveWithoutFeeShare]: https://stellar.expert/explorer/testnet/tx/046e6e6cd8e25da9077ad233f85e199985d419bab49148a36b5b7abb7a508e2b
+[tx-todayFailed]: https://stellar.expert/explorer/testnet/tx/a3d566f516161cf09033b6bfe517b870e132868db07b06f21811789d0026d21c
+[tx-todayOpened]: https://stellar.expert/explorer/testnet/tx/fbc52644236c8ba86881e0b5342b4c15f04619e9dc4b1a2f4824bd1f1ce4dfa4
+[tx-moveWithoutFeeShare]: https://stellar.expert/explorer/testnet/tx/199c1ffa1fb2fbbee3ff6d4e6f5aae248f1bab172e0c95ef659a07e920cf33b6
 [tx-batch30]: https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2
 
 <!-- tx-links:end -->

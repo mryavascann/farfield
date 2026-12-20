@@ -71,19 +71,19 @@ This case does not consume a second recipient signature. If a trustline must be 
 
 <!-- tx-links:start -->
 
-[tx-opening]: https://stellar.expert/explorer/testnet/tx/1aa99f07373d5c2ca753fc5cd680644ee6fb9ca1c91dde7d7c7e721e2749a775
-[tx-rejection.g]: https://stellar.expert/explorer/testnet/tx/bed339859516097a873441f824adb408ed609f508b82cb6fca50d417998cf8a1
-[tx-rejection.h]: https://stellar.expert/explorer/testnet/tx/27b294771d105ca12a7b33212bbcb7f36eb9299e04537301e9302bacf72fc765
-[tx-rejection.i]: https://stellar.expert/explorer/testnet/tx/484242b609fb1e227d3e2844ef512af17a344523b1a0a1dfde1fa281dd926339
-[tx-rejection.l]: https://stellar.expert/explorer/testnet/tx/729dd43a4556fc916b4b74375f66885089ccab40c64094425990b399aa1a10b5
-[tx-rejection.d]: https://stellar.expert/explorer/testnet/tx/6d63a49d3f5d83fac5618f9c35fc16db4a01f4315f3e41937762d679132270cd
-[tx-rejection.e]: https://stellar.expert/explorer/testnet/tx/67d245e41d568e7f008e191eafd549fa37cf7751122a468138c2b328ada2d80a
-[tx-rejection.f]: https://stellar.expert/explorer/testnet/tx/fb646019534727c76670b86b98505f64311193e4ab455b55aa39da1345fd956b
-[tx-rejection.c]: https://stellar.expert/explorer/testnet/tx/41891589cb2dabd6b364e1527a89e38268b52f9c1b5eb33e5e0ad5c3890cdc18
-[tx-rejection.b]: https://stellar.expert/explorer/testnet/tx/7c27998c17abda9eb6dbf0c537227a4844c8f0a6204ea5261ad46b6ad82a1444
-[tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/629a49fc2e4167ab3604b6805c4e4e3fa7ae0d4606f5f58032f7bda899fbf9e2
-[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/6c076fd5590d4025b6dea4c78761902a20fcc173a617e1e773408bee6f9c5653
-[tx-rejection.j]: https://stellar.expert/explorer/testnet/tx/24dcf8f00cb0bc63c88f5e13643e543e6040a950a780c212ebdbdf51c439f7cd
-[tx-rejection.k]: https://stellar.expert/explorer/testnet/tx/70dce190910cbed4500abcffeea486bbd92be68480755dae50ac3f98c3f2928f
+[tx-opening]: https://stellar.expert/explorer/testnet/tx/1cdbfadda1d007cf09447e291873c5e45521795b0554cfc50c4cbfd3f7f37b3a
+[tx-rejection.g]: https://stellar.expert/explorer/testnet/tx/61ab3c495e1d8a311e386c0441d5ff7844caff23d626b6596b20b909d6ff3479
+[tx-rejection.h]: https://stellar.expert/explorer/testnet/tx/c0dbd1a273550f935b0bd9bc4c21ea7c3bf54a8260c7b998e2f930ae8f758323
+[tx-rejection.i]: https://stellar.expert/explorer/testnet/tx/fc92c1f08be129d26e8cbae844d3ea6051315ce76ff79c8f0509988406193def
+[tx-rejection.l]: https://stellar.expert/explorer/testnet/tx/aafa1ea00e4d8b2e4a8bac6f25357abca27e65b747e3a282af851f444be3b9a7
+[tx-rejection.d]: https://stellar.expert/explorer/testnet/tx/d3350a95c3e0e0bc9ed1e162b2b6f7f2ebae41053c7a17019d2b3d6e0084241c
+[tx-rejection.e]: https://stellar.expert/explorer/testnet/tx/2e3c3e627fef56b1ffdf5735934c49c4511fc8884a271e8b68f38a7febe45742
+[tx-rejection.f]: https://stellar.expert/explorer/testnet/tx/893405f314d9eb1ab950a5015fd9ee2a5aee521f3c8e838510fb3a6ef0424572
+[tx-rejection.c]: https://stellar.expert/explorer/testnet/tx/8e26ef3b822609da17cd7c1cf7c9283e1170d67a634155f44b4b23c767118cd1
+[tx-rejection.b]: https://stellar.expert/explorer/testnet/tx/c14b657c4f162f5d8c39a5133232a90f18083f89446d1577bd936e56de2195c2
+[tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/1d45a7f3bdd7c260319d41f6d49166e84b8108dd86c0e4071211577d0301da12
+[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/19470442a1e86b2cc1c4f5b963a00d65ffd004c15898974d9afb1254ca2a42a9
+[tx-rejection.j]: https://stellar.expert/explorer/testnet/tx/64c3316bd8d291a4e1ae3645539bf8bb0f5d7b444c87dbbb6e468954a2bc1dd0
+[tx-rejection.k]: https://stellar.expert/explorer/testnet/tx/0fe5d520d7dad56e3487d304fc66d05ce0e41f676a97f4b207b61912c65f55d5
 
 <!-- tx-links:end -->

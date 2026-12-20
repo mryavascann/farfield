@@ -894,14 +894,14 @@ describe('recipient startup and recovery', () => {
     expect(JSON.parse(p.memory.get(ledgerKey)!).ledger).toBe(98765);
   });
 
-  it.each([true, false])('shows welcome and footer language lists and saves the selected language (secure: %s)', async (secure) => {
+  it.each([true, false])('shows one language list on the welcome screen and saves the selected language (secure: %s)', async (secure) => {
     const p = await page(null, undefined, secure, ['ht-HT', 'fr']);
     const names = ['English', 'Français', 'Kreyòl ayisyen', 'Español', 'Português', 'Українська', 'Русский', 'العربية', 'دری', 'پښتو', 'Türkçe', 'Kiswahili', 'Soomaali', 'አማርኛ', 'Hausa', 'বাংলা', 'မြန်မာ', 'Filipino'];
     expect(p.html.lang).toBe('ht');
-    for (const tag of ['section', 'footer']) {
-      const list = p.root.find((node) => node.tag === tag)?.find((node) => node.tag === 'select');
-      expect(list?.elements().filter((node) => node.tag === 'option').map((node) => node.textContent)).toEqual(names);
-    }
+    const list = p.root.find((node) => node.tag === 'section')?.find((node) => node.tag === 'select');
+    expect(list?.elements().filter((node) => node.tag === 'option').map((node) => node.textContent)).toEqual(names);
+    // One language list per screen: on the welcome screen it is in the main section, not the footer.
+    expect(p.root.find((node) => node.tag === 'footer')?.find((node) => node.tag === 'select')).toBeUndefined();
     expect(p.root.text).toContain(strings.ht.createKey);
     selectLanguage(p.root, 'ps');
     expect(p.html).toEqual({ lang: 'ps', dir: 'rtl' });
