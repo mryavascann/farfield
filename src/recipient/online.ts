@@ -9,7 +9,7 @@ import { buildMovePayment, validateMove, type MoveError, type PaymentMemo } from
 import { drawOnline, type AccountView, type MoveFields, type OnlineAction, type OnlineDraft, type Screen } from './online-view';
 import type { CashOutPort } from './ports';
 import { openHandoff, type HandoffEndpoint } from '../core/handoff';
-import { fetchLedgerReference, usableToken } from './online-registration';
+import { registrationLedger, usableToken } from './online-registration';
 import type { RegistrationPanel } from './online-view';
 import { createAidKey, createRegistration } from './registration';
 import { nextRestore } from './restore';
@@ -17,6 +17,7 @@ import { scanCamera, scanImage } from './scan-media';
 import type { RecipientRecord } from './state';
 import { createRecipientStorage } from './storage';
 import type { CopyKey } from './strings';
+import { redrawLanguage } from './view';
 
 const moveErrors: Record<MoveError, CopyKey> = {
   address: 'moveBadAddress', self: 'moveOwnAddress', missing: 'moveTargetMissing',
@@ -27,7 +28,7 @@ const moveErrors: Record<MoveError, CopyKey> = {
 type PaymentDraft = Parameters<typeof buildMovePayment>[0];
 type PaymentSigner = ReturnType<typeof keypairFromMnemonic>;
 
-export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort, preference = browserLanguage()): void {
+export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort, preference = browserLanguage()) {
   const storage = createRecipientStorage(() => window.localStorage, config);
   const usdc = config.usdcIssuer ? { code: config.usdcAssetCode, issuer: config.usdcIssuer } : undefined;
   const horizon = usdc && config.horizonUrl ? createHorizon(config.horizonUrl, usdc) : undefined;
@@ -50,6 +51,10 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   let secretTimer: number | undefined;
   let cashTimer: number | undefined;
   let registration: RegistrationPanel | undefined;
+  const hosted = config.served === 'hosted';
+  const ledger = registrationLedger(hosted, config.horizonUrl);
+  let knownOpen = false;
+  let workerReady = false;
   let handoff: HandoffEndpoint | undefined;
   let handoffId: string | undefined;
   let handoffTimer: number | undefined;
@@ -57,43 +62,58 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   function render(focus = false): void {
     updateScan = drawOnline(root, {
       screen, account, record, code, config, cashEnabled, persistent: storage.persistent, registration, draft,
+      readyOffline: workerReady && ledger.readyOffline,
+      needsReference: workerReady && !ledger.signingReference && !record?.token && !knownOpen,
       language: {
         language: preference.language,
         select(language) {
           preference.select(language);
-          render(true);
+          redrawLanguage(root, render);
         },
       },
     }, dispatch, focus);
   }
 
+  function showSaved(current: RecipientRecord): boolean {
+    const saved = usableToken(current.token, current.recipient, config.networkPassphrase, config.usdcSac, ledger.current);
+    if (!saved) return false;
+    if (registration?.step !== 'ready' || registration.token !== saved.token) {
+      registration = { step: 'ready', ...saved, handoff: 'idle' };
+    }
+    return true;
+  }
+
   async function prepareRegistration(): Promise<void> {
-    if (!record || !config.horizonUrl) return;
+    if (!record || knownOpen) return;
     const current = record;
-    if (registration?.step === 'preparing') return;
-    const previous = registration;
+    if (registration?.step === 'preparing' || (hosted && showSaved(current))) {
+      renderAccount();
+      return;
+    }
     registration = { step: 'preparing' };
     renderAccount();
     try {
-      const ref = await fetchLedgerReference(config.horizonUrl);
-      if (record !== current) return;
-      const ledger = ref.ledger;
-      const saved = usableToken(current.token, current.recipient, config.networkPassphrase, config.usdcSac, ledger);
-      if (saved) {
-        registration = previous?.step === 'ready' && previous.token === saved.token
-          ? previous : { step: 'ready', ...saved, handoff: 'idle' };
+      if (!hosted || !ledger.signingReference) await ledger.refresh();
+      if (record !== current || knownOpen) return;
+      const reference = ledger.signingReference;
+      if (!reference) {
+        registration = { step: hosted ? 'needs-reference' : 'error' };
+        renderAccount();
+        return;
+      }
+      if (!hosted && showSaved(current)) {
         renderAccount();
         return;
       }
       const token = await createRegistration(current, {
         networkPassphrase: config.networkPassphrase, usdcSac: config.usdcSac, programName: config.programName,
-        referenceLedger: ledger, referenceUnixSeconds: ref.unixSeconds,
+        referenceLedger: reference.ledger, referenceUnixSeconds: reference.unixSeconds,
       }, Math.floor(Date.now() / 1000));
-      if (record !== current) return;
+      if (record !== current || knownOpen) return;
       save({ ...current, token, registeredAt: undefined });
       registration = { step: 'ready', token, code: addressCode(current.recipient), handoff: 'idle' };
     } catch {
-      if (record === current) registration = { step: 'error' };
+      if (record === current && !knownOpen) registration = { step: 'error' };
     }
     renderAccount();
   }
@@ -133,6 +153,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (!storage.save(next, confirmedRecovery)) return false;
     if (record?.recipient !== next.recipient) {
       accountRequest++;
+      knownOpen = false;
       account = { step: 'unavailable' };
       registration = undefined;
     }
@@ -145,22 +166,33 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     void Promise.resolve().then(() => navigator.storage?.persist?.()).catch(() => {});
   }
 
-  async function refresh(): Promise<void> {
-    if (!horizon || !record) return;
+  async function refresh(afterBackup = false): Promise<void> {
+    if (!record) return;
     const request = ++accountRequest;
     const recipient = record.recipient;
+    if (hosted && (!horizon || navigator.onLine === false)) {
+      account = { step: 'error' };
+      if (knownOpen) renderAccount();
+      else void prepareRegistration();
+      return;
+    }
+    if (!horizon) return;
     account = { step: 'loading' };
+    if (hosted && !knownOpen && !showSaved(record) && afterBackup) void prepareRegistration();
     renderAccount();
     let result: AccountView;
     try {
       const balance = await horizon.account(recipient);
+      if (request !== accountRequest) return;
+      knownOpen = !!balance;
+      if (knownOpen) registration = undefined;
       result = balance ? { step: 'ready', balance, payments: await horizon.payments(recipient) } : { step: 'unopened' };
     } catch {
       result = { step: 'error' };
     }
     if (request !== accountRequest) return;
     account = result;
-    if (result.step === 'unopened') void prepareRegistration();
+    if (result.step === 'unopened' || (hosted && !knownOpen && result.step === 'error')) void prepareRegistration();
     else renderAccount();
   }
 
@@ -373,14 +405,14 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     void cashEffect(cash, record);
   }
 
-  function back(): void {
+  function back(afterBackup = false): void {
     if (screen.step === 'move' && screen.move.step === 'sending') return;
     if (screen.step === 'cash' && 'deadline' in screen.cash) return;
     stopScanning();
     const checkAccount = screen.step === 'restore' && screen.restore.step === 'restored';
     const home = homeScreen();
     show(home);
-    if (home.step === 'account' && (checkAccount || account.step === 'unavailable')) void refresh();
+    if (home.step === 'account' && (checkAccount || account.step === 'unavailable')) void refresh(afterBackup);
   }
 
   function dispatch(action: OnlineAction): void {
@@ -399,7 +431,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
         if (screen.step !== 'backup') return;
         save({ ...screen.record, backedUp: true });
         askForPersistence();
-        back();
+        back(true);
         return;
       case 'restore':
         if (screen.step === 'account' && screen.secret) return;
@@ -451,6 +483,17 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) concealPrivateViews(); });
   document.title = config.programName;
+  const opening = hosted ? ledger.refresh() : Promise.resolve();
+  if (hosted) void opening.then(() => {
+    if (record && registration?.step === 'ready' && !showSaved(record)) void prepareRegistration();
+  });
   render();
   if (screen.step === 'account') void refresh();
+  return async function onWorkerReady() {
+    await opening;
+    if (!ledger.readyOffline) await ledger.refresh();
+    workerReady = true;
+    if (ledger.signingReference && registration?.step === 'needs-reference') void prepareRegistration();
+    else render();
+  };
 }

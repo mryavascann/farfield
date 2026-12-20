@@ -6,6 +6,7 @@ import { StrKey } from '@stellar/stellar-sdk/base';
 import { sha256 } from '@noble/hashes/sha2.js';
 import type { TransactionWindow } from '../core/submit';
 import { addressCode } from '../core/address-code';
+import { hasControlCharacters } from '../core/claim';
 import { TESTNET, USDC, fromStroops, toStroops } from '../core/network';
 import { SETUP_STEPS, type SetupStepId } from '../core/org-setup';
 import { decodeRegistrationToken, TokenError, type DecodedRegistrationToken } from '../core/token';
@@ -333,7 +334,7 @@ export function findRegistration(state: OrgState, recipient: string): Registrati
   return state.registrations.find((r) => r.recipient === recipient);
 }
 
-export type RefProblem = 'empty' | 'too-long' | 'in-use';
+export type RefProblem = 'empty' | 'too-long' | 'in-use' | 'control';
 
 export function normalizeRef(ref: string): string {
   return ref.trim().replace(/\s+/g, ' ');
@@ -341,6 +342,7 @@ export function normalizeRef(ref: string): string {
 
 /** A reference is taken while another registration holds it and has not been unbound. */
 export function checkRef(state: OrgState, ref: string, recipient: string): RefProblem | null {
+  if (hasControlCharacters(ref)) return 'control';
   const n = normalizeRef(ref);
   if (n.length === 0) return 'empty';
   if (n.length > MAX_REF_LENGTH) return 'too-long';

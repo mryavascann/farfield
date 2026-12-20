@@ -33,18 +33,24 @@ function cached(key: string): Promise<Response | undefined> {
   return caches.match(key, { cacheName: FARFIELD_CACHE });
 }
 
+async function completeNavigation(request: Request, signal: AbortSignal): Promise<Response> {
+  const response = await fetch(request, { signal });
+  // Drain a clone to preserve the original URL, headers and unread body.
+  if (response.ok) await response.clone().arrayBuffer();
+  return response;
+}
+
 async function networkFirst(request: Request, key: string): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3_000);
-  let response: Response | undefined;
-  try {
-    response = await fetch(request, { signal: controller.signal });
-    if (response.ok || response.type === 'opaqueredirect') return response;
-  } catch {
-    // The installed copy also covers a lost connection or a timeout.
-  } finally {
-    clearTimeout(timer);
-  }
+  let timer!: ReturnType<typeof setTimeout>;
+  // Fall back at the deadline even if the stalled stream is slow to report the abort.
+  const deadline = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => { controller.abort(); resolve(undefined); }, 3_000);
+  });
+  const response = await Promise.race([completeNavigation(request, controller.signal), deadline])
+    .catch(() => undefined)
+    .finally(() => clearTimeout(timer));
+  if (response?.ok || response?.type === 'opaqueredirect') return response;
   return await cached(key) ?? response ?? Response.error();
 }
 

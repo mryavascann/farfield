@@ -160,5 +160,6 @@ export const ha = {
   memoId: 'lambar shaida',
   memoHash: 'hash',
   language: 'Harshe',
+  registrationInternet: 'Haɗa da intanet sau ɗaya ka sake buɗe wannan shafin domin ka iya shirya lambar QR ta rajista ba tare da intanet ba.',
   readyOffline: 'A shirye don amfani ba tare da intanet a wannan wayar ba',
 } satisfies RecipientCopy;

@@ -46,6 +46,13 @@ export function button(text: string, action: () => void, primary = false): HTMLB
   return node;
 }
 
+/** A language-only redraw keeps the same disclosures in the same order. */
+export function redrawLanguage(root: HTMLElement, render: (focus: boolean) => void): void {
+  const expanded = Array.from(root.querySelectorAll('details'), (details) => details.open);
+  render(true);
+  root.querySelectorAll('details').forEach((details, index) => { details.open = expanded[index] ?? false; });
+}
+
 export function languageSelector(preference: LanguagePreference): HTMLElement {
   const label = element('label', strings[preference.language].language);
   label.className = 'language-selector';

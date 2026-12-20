@@ -10,7 +10,7 @@ import { createAidKey, createRegistration, readConfig, type RecipientConfig } fr
 import { initialState, transition, type RecipientAction, type RecipientRecord } from './state';
 import { createRecipientStorage } from './storage';
 import { strings, type CopyKey } from './strings';
-import { drawPage, element, languageSelector, type Delivery, type RegistrationView } from './view';
+import { drawPage, element, languageSelector, redrawLanguage, type Delivery, type RegistrationView } from './view';
 
 function drawError(root: HTMLElement, key: CopyKey, preference: LanguagePreference): void {
   const message = element('p', strings[preference.language][key]);
@@ -71,7 +71,7 @@ function start(root: HTMLElement, config: RecipientConfig, preference: LanguageP
         language: preference.language,
         select(language) {
           preference.select(language);
-          render(true);
+          redrawLanguage(root, render);
         },
       },
     }, {
@@ -196,16 +196,10 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
     if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded), preference);
     else {
       const online = readOnlineConfig(JSON.parse(embedded));
-      startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference);
+      const onWorkerReady = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference);
       if (online.served === 'hosted' && window.isSecureContext && 'serviceWorker' in navigator) {
         void navigator.serviceWorker.register('sw.js').catch(() => {});
-        void navigator.serviceWorker.ready.then(() => {
-          const footer = element('footer');
-          const status = element('p', strings[preference.language].readyOffline);
-          status.setAttribute('role', 'status');
-          footer.append(status);
-          root.after(footer);
-        });
+        void navigator.serviceWorker.ready.then(onWorkerReady);
       }
     }
   } catch (error) {

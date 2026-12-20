@@ -8,6 +8,7 @@ export interface CashOutPort {
     status: string;
     payment?: { destination: string; amount: string; memo?: string; memoType?: 'text' | 'id' | 'hash' };
     amountOut?: string;
+    amountOutAsset?: string;
     message?: string;
   }>;
 }

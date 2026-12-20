@@ -160,5 +160,6 @@ export const ru = {
   memoId: 'идентификатор',
   memoHash: 'хеш',
   language: 'Язык',
+  registrationInternet: 'Подключитесь к интернету один раз и перезагрузите страницу, чтобы создавать QR-код регистрации без интернета.',
   readyOffline: 'Готово к работе без интернета на этом телефоне',
 } satisfies RecipientCopy;

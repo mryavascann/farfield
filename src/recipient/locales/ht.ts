@@ -160,5 +160,6 @@ export const ht = {
   memoId: 'idantifyan',
   memoHash: 'anprent',
   language: 'Lang',
+  registrationInternet: 'Konekte sou entènèt yon fwa epi rechaje paj sa a pou w ka prepare kòd QR enskripsyon w san entènèt.',
   readyOffline: 'Pare pou mache san entènèt sou telefòn sa a',
 } satisfies RecipientCopy;

@@ -1,3 +1,4 @@
+import { StrKey } from '@stellar/stellar-sdk/base';
 import { fromStroops, toStroops } from '../core/network';
 import type { CashOutState } from './cash-out';
 import type { OnlineConfig } from './config';
@@ -44,7 +45,7 @@ type ButtonAction = 'create' | 'backup-saved' | 'restore' | 'replace-review' | '
 
 /** The registration shown while the account is not open yet (online face). */
 export type RegistrationPanel =
-  | { step: 'preparing' | 'error' }
+  | { step: 'preparing' | 'error' | 'needs-reference' }
   | { step: 'ready'; token: string; code: string; handoff: 'idle' | 'sending' | 'received' | 'rejected' | 'silent'; panelCode?: string };
 
 export type OnlineAction =
@@ -62,6 +63,8 @@ interface ViewModel {
   cashEnabled: boolean;
   config: OnlineConfig;
   registration?: RegistrationPanel;
+  readyOffline?: boolean;
+  needsReference?: boolean;
   language?: LanguagePreference;
   draft?: OnlineDraft;
 }
@@ -70,7 +73,8 @@ function drawRegistration(section: HTMLElement, registration: RegistrationPanel,
   section.append(element('h2', copy.registrationOnlineTitle));
   if (registration.step !== 'ready') {
     if (registration.step === 'preparing') section.append(loading(copy.preparing));
-    else section.append(paragraph(copy.preparationError, 'alert'), actionButton(copy.tryAgain, dispatch, 'retry-registration'));
+    else section.append(paragraph(registration.step === 'needs-reference' ? copy.registrationInternet : copy.preparationError, 'alert'),
+      actionButton(copy.tryAgain, dispatch, 'retry-registration'));
     return;
   }
   section.append(paragraph(copy.registrationOnlineIntro));
@@ -242,10 +246,9 @@ function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch,
   const { account, config, code, record, cashEnabled } = model;
   if (account.step === 'unopened') {
     section.append(paragraph(copy.accountNotOpen), codeParagraph(copy.askCode, code ?? '', 'ask-code'));
-    if (model.registration) drawRegistration(section, model.registration, dispatch, copy);
-  } else if (account.step === 'loading') {
+  } else if (account.step === 'loading' && !model.registration) {
     section.append(loading(copy.accountLoading));
-  } else if (account.step === 'error') {
+  } else if (account.step === 'error' && !model.registration) {
     section.append(paragraph(copy.networkError, 'alert'), actionButton(copy.tryAgain, dispatch, 'refresh', true));
   } else if (account.step === 'ready') {
     const balance = ltr(paragraph(fill(copy.balance, { value: displayAmount(account.balance.usdcBalance), asset: config.usdcAssetCode })));
@@ -275,7 +278,8 @@ function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch,
     none.className = 'empty';
     section.append(list.childElementCount ? list : none);
   }
-  if (account.step !== 'unavailable' && account.step !== 'error') {
+  if (account.step !== 'ready' && model.registration) drawRegistration(section, model.registration, dispatch, copy);
+  if (account.step !== 'unavailable' && (account.step !== 'error' || model.registration?.step === 'ready')) {
     const refresh = actionButton(copy.refresh, dispatch, 'refresh');
     refresh.disabled = account.step === 'loading';
     section.append(refresh);
@@ -373,6 +377,14 @@ function drawMove(
   if (move.step !== 'sending') section.append(actionButton(copy.backToAccount, dispatch, 'back'));
 }
 
+function withdrawalUnit(asset?: string): string | undefined {
+  if (!asset) return;
+  if (asset === 'stellar:native') return 'XLM';
+  const stellar = /^stellar:([a-zA-Z0-9]{1,12}):(G[A-Z2-7]{55})$/.exec(asset);
+  if (stellar && StrKey.isValidEd25519PublicKey(stellar[2]!)) return stellar[1];
+  return /^iso4217:([A-Z]{3})$/.exec(asset)?.[1];
+}
+
 const cashErrors = {
   timeout: 'cashTimeout', error: 'cashError', expired: 'cashExpired', refunded: 'cashRefunded',
   anchor: 'cashAnchorError', payment: 'paymentFailed',
@@ -412,9 +424,11 @@ function drawCash(
     }
     case 'completed':
       section.prepend(successMark());
-      if (cash.amountOut) section.append(localized('p', copy.cashAmountOut, {
-        value: displayDecimal(cash.amountOut), asset: config.usdcAssetCode,
-      }));
+      if (cash.amountOut) {
+        const asset = withdrawalUnit(cash.amountOutAsset);
+        const template = asset ? copy.cashAmountOut : copy.cashAmountOut.replace(' {asset}', '');
+        section.append(localized('p', template, { value: displayDecimal(cash.amountOut), asset: asset ?? '' }));
+      }
       break;
     case 'failed': section.append(paragraph(copy[cash.message ?? cashErrors[cash.error]], 'alert')); break;
     case 'cancelled': section.append(paragraph(cash.hash ? copy.cashTrackingStopped : copy.cashCancelled, 'status')); break;
@@ -475,6 +489,8 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
     case 'cash': drawCash(section, screen.cash, config, dispatch, copy, draft); break;
   }
   const footer = element('footer');
+  if (model.readyOffline) footer.append(paragraph(copy.readyOffline, 'status'));
+  else if (model.needsReference && !model.registration) footer.append(paragraph(copy.registrationInternet, 'status'));
   if (!model.persistent) footer.append(paragraph(copy.storageWarning));
   if (language) footer.append(languageSelector(language));
   root.replaceChildren(section, ...(footer.childElementCount ? [footer] : []));

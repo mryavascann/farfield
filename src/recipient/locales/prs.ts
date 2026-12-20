@@ -160,5 +160,6 @@ export const prs = {
   memoId: 'شناسه',
   memoHash: 'هش',
   language: 'زبان',
+  registrationInternet: 'یک بار به اینترنت وصل شوید و صفحه را دوباره بارگیری کنید تا بتوانید کد QR ثبت‌نام را بدون اینترنت آماده کنید.',
   readyOffline: 'آماده استفاده بدون انترنت در این تلفون',
 } satisfies RecipientCopy;

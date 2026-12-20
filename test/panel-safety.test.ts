@@ -121,6 +121,43 @@ async function boot(initial: OrgState | string | null, unavailable = false) {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
+it('rejects claim control characters before normalizing the programme number', async () => {
+  const state = await org();
+  for (const code of [...Array.from({ length: 32 }, (_, index) => index), 127]) {
+    expect(checkRef(state, 'A' + String.fromCharCode(code) + 'B', who)).toBe('control');
+  }
+});
+
+it('clears the previous claim preview and warns at the programme number until corrected', async () => {
+  const p = await boot({ ...await org(), registrations: [] });
+  p.h.showView('officer');
+  p.h.paste(await token(key, 200));
+  p.h.refDraft(who, 'HH-1');
+  expect(p.field('hash-' + who)?.children.length).toBeGreaterThan(0);
+  for (const ref of ['A\x1fB', 'A\x7fB', 'A\tB']) {
+    expect(() => p.h.refDraft(who, ref)).not.toThrow();
+    expect(p.field('hash-' + who)?.children).toHaveLength(0);
+    expect(p.field('ref-' + who + '-error')?.textContent).toMatch(/control characters/i);
+    p.h.attest(who);
+    expect(p.saved().registrations[0]?.status).toBe('received');
+  }
+  p.h.refDraft(who, 'HH-2');
+  expect(p.field('ref-' + who + '-error')?.textContent || '').toBe('');
+  p.h.attest(who);
+  expect(p.saved().registrations[0]?.status).toBe('attested');
+});
+
+it('reports a failed claim derivation at the field on preview and attestation', async () => {
+  const p = await boot({ ...await org(), registrations: [], programSalt: 'bad\x1fsalt' });
+  p.h.showView('officer');
+  p.h.paste(await token(key, 200));
+  expect(() => p.h.refDraft(who, 'HH-1')).not.toThrow();
+  expect(p.field('ref-' + who + '-error')?.textContent).toMatch(/claim/i);
+  expect(() => p.h.attest(who)).not.toThrow();
+  expect(p.field('ref-' + who + '-error')?.textContent).toMatch(/claim/i);
+  expect(p.saved().registrations[0]?.status).toBe('received');
+});
+
 it.each([true, false])('journals before send and resolves a lost response after reload (paid=%s)', async (paid) => {
   const panel = await boot(await org(paid));
   let atSend: unknown;

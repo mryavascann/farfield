@@ -160,5 +160,6 @@ export const ar = {
   memoId: 'معرّف',
   memoHash: 'بصمة',
   language: 'اللغة',
+  registrationInternet: 'اتصل بالإنترنت مرة واحدة وأعد تحميل الصفحة لتتمكن من إعداد رمز QR للتسجيل دون اتصال.',
   readyOffline: 'جاهز للعمل دون إنترنت على هذا الهاتف',
 } satisfies RecipientCopy;

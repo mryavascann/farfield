@@ -344,7 +344,9 @@ h3 { font-size: clamp(1.5rem, 2.6vw, 2rem); line-height: 1.05; }
 .try-primary:hover { box-shadow: inset 0 0 0 2px var(--c2); }
 .local { max-width: 44rem; padding-top: 1.5rem; border-top: 1px solid var(--band-line); }
 .local h3 { margin-bottom: 0.75rem; }
-.local p { color: var(--band-muted); }
+.local ol { margin: 0 0 1.5rem; padding-inline-start: 1.5rem; }
+.local li + li { margin-top: 0.5rem; }
+.local ol, .local p { color: var(--band-muted); }
 .local a { color: var(--c1); }
 
 /* ---------------------------------------------------------------- technical details */

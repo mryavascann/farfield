@@ -160,5 +160,6 @@ export const sw = {
   memoId: 'kitambulisho',
   memoHash: 'hashi',
   language: 'Lugha',
+  registrationInternet: 'Unganisha mtandao mara moja na upakie ukurasa huu upya ili uweze kuandaa msimbo wa QR wa usajili bila mtandao.',
   readyOffline: 'Iko tayari kutumika bila intaneti kwenye simu hii',
 } satisfies RecipientCopy;

@@ -330,6 +330,7 @@ export interface WithdrawStatus {
   amountIn?: string;
   amountInAsset?: string;
   amountOut?: string;
+  amountOutAsset?: string;
   amountFee?: string;
   withdrawAnchorAccount?: string;
   withdrawMemo?: string;
@@ -359,6 +360,7 @@ export function parseWithdrawStatus(body: Record<string, unknown>): WithdrawStat
   set('amountIn', str(t.amount_in));
   set('amountInAsset', str(t.amount_in_asset));
   set('amountOut', str(t.amount_out));
+  set('amountOutAsset', str(t.amount_out_asset));
   set('amountFee', str(t.amount_fee));
   set('withdrawAnchorAccount', str(t.withdraw_anchor_account));
   set('withdrawMemo', str(t.withdraw_memo));

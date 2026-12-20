@@ -160,5 +160,6 @@ export const tr = {
   memoId: 'kimlik',
   memoHash: 'özet',
   language: 'Dil',
+  registrationInternet: 'Kayıt QR kodunu internetsiz hazırlayabilmek için bir kez internete bağlanıp bu sayfayı yenileyin.',
   readyOffline: 'Bu telefonda internetsiz kullanıma hazır',
 } satisfies RecipientCopy;

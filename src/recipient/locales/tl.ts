@@ -160,5 +160,6 @@ export const tl = {
   memoId: 'ID',
   memoHash: 'hash',
   language: 'Wika',
+  registrationInternet: 'Kumonekta sa internet nang isang beses at i-reload ang pahinang ito para makagawa ng QR ng pagpaparehistro kahit offline.',
   readyOffline: 'Handa nang gamitin nang walang internet sa teleponong ito',
 } satisfies RecipientCopy;

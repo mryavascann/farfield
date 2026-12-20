@@ -21,7 +21,7 @@ export type CashOutState =
   | ({ step: 'waiting'; nextPoll: number; retrying?: boolean } & Session)
   | ({ step: 'polling'; retrying?: boolean } & Session)
   | ({ step: 'confirm' | 'sending'; payment: AnchorPayment } & Session)
-  | { step: 'completed'; amountOut?: string; hash?: string }
+  | { step: 'completed'; amountOut?: string; amountOutAsset?: string; hash?: string }
   | { step: 'failed'; error: CashOutError; hash?: string; message?: CopyKey }
   | { step: 'cancelled'; hash?: string };
 
@@ -93,7 +93,7 @@ export function nextCashOut(state: CashOutState, action: CashOutAction): CashOut
     if (FINAL_STATUSES.has(result.status)) {
       if (result.status === 'completed') {
         const amountOut = typeof result.amountOut === 'string' && /^\d+(\.\d+)?$/.test(result.amountOut) ? result.amountOut : undefined;
-        return { step: 'completed', amountOut, hash };
+        return { step: 'completed', amountOut, amountOutAsset: result.amountOutAsset, hash };
       }
       return failed(result.status === 'expired' || result.status === 'refunded' ? result.status : 'error', hash);
     }

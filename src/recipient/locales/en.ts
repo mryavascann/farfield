@@ -159,5 +159,6 @@ export const en = {
   memoId: 'id',
   memoHash: 'hash',
   language: 'Language',
+  registrationInternet: 'Connect to the internet once and reload this page to prepare your registration QR for offline use.',
   readyOffline: 'Ready offline on this phone',
 } as const;

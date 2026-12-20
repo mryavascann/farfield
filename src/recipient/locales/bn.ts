@@ -160,5 +160,6 @@ export const bn = {
   memoId: 'আইডি',
   memoHash: 'হ্যাশ',
   language: 'ভাষা',
+  registrationInternet: 'ইন্টারনেট ছাড়া নিবন্ধনের QR কোড তৈরি করতে একবার ইন্টারনেটে সংযোগ দিয়ে এই পৃষ্ঠাটি আবার লোড করুন।',
   readyOffline: 'এই ফোনে ইন্টারনেট ছাড়াই ব্যবহারের জন্য প্রস্তুত',
 } satisfies RecipientCopy;

@@ -35,36 +35,24 @@ If any item fails, the whole transaction rolls back. For a later payment the man
 
 ## Try it yourself
 
-### 1. Hosted site
+### 1. With your phone and this site
 
-Open [Farfield](https://www.farfield.cash) and use two tabs of the same browser.
+1. **Phone.** Open the [recipient page](https://www.farfield.cash/recipient.html) while online and wait for **Ready offline on this phone**. The first visit needs internet. Turn on airplane mode, switch off Wi-Fi if it stays on, then close the tab and reopen the same address. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**.
+2. **Laptop.** With the phone still in airplane mode, leave the registration QR on screen. In the [HTTPS organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation** and wait for **Organisation ready.** Use **Scan QR** in **Field officer** to scan the registration QR with the laptop camera. Keep the backup card private.
 
-1. In the [organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation**. Wait for **Organisation ready.** Keep the panel open.
-2. In the [recipient tab](https://www.farfield.cash/recipient.html), choose **Create my key**. Save the private backup card, tick **I saved my backup** and choose **Continue**.
-3. On the unopened account screen, choose **Send to the organisation panel in this browser**. In **Field officer**, match the four digits, enter an unused **Programme number** such as `HH-0042` and choose **Attest**.
-4. In **Programme manager**, select the registration, enter `4.5` USDC and choose **Send selected**. Open the transaction under **Results**. In the recipient tab, choose **Refresh** to see the balance.
+Follow [steps 6–7 of the field walkthrough](#2-field-setup-no-internet-at-all) to attest and pay. Once the phone is online, choose **Refresh** on the recipient page to see the balance.
 
-On separate devices, use **Scan QR** in the panel to scan the **registration** QR. Keep the private backup QR on the recipient side. HTTPS lets a phone request camera access for scanning and [restore a backup](#after-the-first-payment) on the hosted recipient page.
+<a name="3-your-phone-and-a-laptop"></a>
 
-### 2. Headless demo
+### 2. Field setup, no internet at all
+
+The phone stays off the internet from its first visit. The field officer’s laptop serves the page over local Wi-Fi. This path was tried on a real Android phone in Chrome.
 
 For local runs, use Node.js 22.12 or newer and run `npm install` once from the repository root. In Windows PowerShell, use `npm.cmd` if the script execution policy blocks `npm`. The compiled contract is included.
 
-Run `npm run demo`. On first use the script funds test accounts, buys test USDC on the Stellar exchange, deploys the contract and registers an officer.
-It prints transaction links, checks effects through Horizon and ends with a summary. Expect eight rows for the six numbered flows, including both exits and a separate comparison.
-The failed transactions in flow 6 are expected. If the anchor is unreachable, the script marks cash-out `SKIPPED` and continues.
-
-![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
-
-*The demo checks the offline signature locally and verifies payments and rejections on the ledger.*
-
-### 3. Your phone and a laptop
-
-This path was tried on a real Android phone in Chrome.
-
 1. While online, run `npm run kiosk` on the laptop. Keep the process running. The first launch saves a ledger reference for later offline starts. The terminal prints the panel address and a QR for each local network address.
 2. On the laptop open [Organisation panel](http://localhost:8080/org) and choose **Start a demo organisation**. Wait for **Organisation ready.** The panel creates its own test keys and contract.
-3. Put the phone in airplane mode, enable Wi-Fi and join the laptop's local network. Scan the terminal QR for that network or type the corresponding address. The phone should show **Offline page · no internet requests**.
+3. Disconnect the internet but keep the laptop's local Wi-Fi running. Put the phone in airplane mode, enable Wi-Fi and join that network. Scan the terminal QR for the network or type the corresponding address. The phone should show **Offline page · no internet requests**.
 4. Tap **Create my key**. Save the private backup card, check **I saved my backup** and tap **Continue**. Keep the card, its 12 words and its secret key private.
 
    <img src="docs/img/recipient-backup.png" alt="Backup card with a QR code, 12 recovery words, the address code and the secret key" width="300">
@@ -89,11 +77,32 @@ This path was tried on a real Android phone in Chrome.
 
 To inspect the offline step, check the phone page's response headers and network requests in browser developer tools. The local network response sets `connect-src 'self'`. The registration POST goes back to the kiosk.
 
-### 4. One computer, two local tabs
+<a name="1-hosted-site"></a>
+
+### 3. Hosted site, two tabs (quickest, no phone needed)
+
+1. In the [organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation**. Wait for **Organisation ready.** Keep the panel open.
+2. In another tab of the same browser, open the [recipient page](https://www.farfield.cash/recipient.html) and choose **Create my key**. Save the private backup card, tick **I saved my backup** and choose **Continue**.
+3. On the unopened account screen, choose **Send to the organisation panel in this browser**. In **Field officer**, match the four digits, enter an unused **Programme number** such as `HH-0042` and choose **Attest**.
+4. In **Programme manager**, select the registration, enter `4.5` USDC and choose **Send selected**. Open the transaction under **Results**. In the recipient tab, choose **Refresh** to see the balance.
+
+<a name="2-headless-demo"></a>
+
+### 4. Headless demo
+
+Run `npm run demo`. On first use the script funds test accounts, buys test USDC on the Stellar exchange, deploys the contract and registers an officer.
+It prints transaction links, checks effects through Horizon and ends with a summary. Expect eight rows for the six numbered flows, including both exits and a separate comparison.
+The failed transactions in flow 6 are expected. If the anchor is unreachable, the script marks cash-out `SKIPPED` and continues.
+
+![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
+
+*The demo checks the offline signature locally and verifies payments and rejections on the ledger.*
+
+### 5. One computer, two local tabs
 
 Run `npm run kiosk`. Open the [panel](http://localhost:8080/org) and the [recipient page](http://localhost:8080/) in the same browser. If port 8080 is busy, start the kiosk with another port, for example `FARFIELD_KIOSK_PORT=8090 npm run kiosk` (PowerShell: `$env:FARFIELD_KIOSK_PORT=8090; npm.cmd run kiosk`), and use the port it prints.
 Start the organisation, choose **Create my key** in the recipient tab and save the card. This page uses Horizon and shows that the account is still unopened.
-Choose **Send to the organisation panel in this browser**. Check the matching code and follow steps 6–7 above. Choose **Refresh** in the recipient tab to see the balance.
+Choose **Send to the organisation panel in this browser**. Check the matching code and follow [steps 6–7 of the field walkthrough](#2-field-setup-no-internet-at-all). Choose **Refresh** in the recipient tab to see the balance.
 
 <details>
 <summary>Six phone checks for the field demo</summary>
@@ -268,7 +277,7 @@ Run the networked demo locally with `npm run demo`. The demo checks the bundled 
 | Asset | Circle's TEST USDC from the testnet exchange. [Issuer and asset contract](src/core/network.ts). |
 | Cash out | SDF's `testanchor.stellar.org`. No MoneyGram connection, bank transfer or cash delivery. |
 | Interactive form | The browser opens the test form. The headless demo submits invented identity and bank details through the reference service. |
-| Hosted two-tab demo | The two tabs pass the registration locally within one browser, so use [`npm run kiosk` with a phone and laptop](#3-your-phone-and-a-laptop) to test field registration over local Wi-Fi without internet. |
+| Hosted two-tab demo | The two tabs pass the registration locally within one browser. Use the [hosted phone walkthrough](#1-with-your-phone-and-this-site) to reopen the recipient page in airplane mode, or the [field kiosk](#2-field-setup-no-internet-at-all) to keep the phone offline throughout registration. |
 | Offline signing | The headless script blocks network calls during signing. The phone uses the officer's local Wi-Fi. |
 | Organisation keys | The panel stores demo keys in the browser. The command-line demo keeps its own keys in local state excluded from Git. |
 | People and setting | Names, programme numbers and the field scenario are fictional. This demo runs outside any live aid programme. No aid organisation operates it. Any field scene in a demo video is a re-enactment. |

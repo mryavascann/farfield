@@ -64,6 +64,16 @@ async function worker(directory = output) {
 }
 
 describe('hosted offline build', () => {
+  it.each(['org', 'recipient'])('puts the loading status in the %s render root before the app bundle', async (name) => {
+    const html = await readFile(resolve(output, `${name}.html`), 'utf8');
+    const body = html.split('<body>')[1]!;
+    const app = body.indexOf('<script>');
+    expect(app).toBeGreaterThan(0);
+    expect(body.slice(0, app)).toMatch(new RegExp(
+      `^\\s*<main\\s+id="${name}">\\s*<p[^>]*role="status"[^>]*>Loading Farfield…</p>\\s*</main>`,
+    ));
+  });
+
   it('precaches exactly the hosted pages and their assets, and removes only old Farfield caches', async () => {
     const sw = await worker();
     await sw.dispatch('install');
@@ -154,8 +164,6 @@ describe('hosted offline build', () => {
       if (name === 'recipient.html') {
         expect(head).toContain("worker-src 'self'");
         expect(head.match(/connect-src [^;"]+/)?.[0]).toBe(connectPolicy);
-      } else {
-        expect(html).toContain('Open the recipient page once while online; after that it opens with no signal.');
       }
     }
     expect(org).not.toContain("worker-src 'self'");

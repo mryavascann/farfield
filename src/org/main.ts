@@ -358,19 +358,32 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   // ---------------------------------------------------------------- officer
 
+  function checkedClaim(org: OrgState, recipient: string) {
+    const raw = ui.refDrafts[recipient] ?? '';
+    const problem = checkRef(org, raw, recipient);
+    if (problem) return { error: {
+      empty: copy.refEmpty, 'too-long': copy.refTooLong, 'in-use': copy.refInUse, control: copy.refControl,
+    }[problem] };
+    const ref = normalizeRef(raw);
+    try {
+      return { ref, claim: claimIdHex(org.programSalt, ref) };
+    } catch {
+      return { error: copy.refClaimError };
+    }
+  }
+
   function updateHash(recipient: string): void {
-    const ref = normalizeRef(ui.refDrafts[recipient] ?? '');
-    showClaimHash(recipient, ref && state ? claimIdHex(state.programSalt, ref) : null);
+    const result = state && ui.refDrafts[recipient] ? checkedClaim(state, recipient) : undefined;
+    showClaimHash(recipient, result?.claim ?? null, ui.refErrors[recipient] ?? result?.error);
   }
 
   function attest(recipient: string): void {
     if (!state || !storage.current()) return;
     const reg = findRegistration(state, recipient);
     if (!reg || reg.status !== 'received') return;
-    const ref = ui.refDrafts[recipient] ?? '';
-    const problem = checkRef(state, ref, recipient);
-    if (problem) {
-      ui.refErrors[recipient] = { empty: copy.refEmpty, 'too-long': copy.refTooLong, 'in-use': copy.refInUse }[problem];
+    const result = checkedClaim(state, recipient);
+    if (result.error !== undefined) {
+      ui.refErrors[recipient] = result.error;
       render();
       return;
     }
@@ -380,8 +393,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
       return;
     }
-    const n = normalizeRef(ref);
-    const claim = claimIdHex(state.programSalt, n);
+    const { ref: n, claim } = result;
     const attestation = officerAttestation(keys().officer, contractId(), claim, recipient);
     if (!set(attestRegistration(state, recipient, { ref: n, claimId: claim, attestation, now: now() }))) return render();
     delete ui.refErrors[recipient];

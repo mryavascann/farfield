@@ -67,13 +67,7 @@ export interface SiteInput {
 export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
   const repo = repoUrl.replace(/\/+$/, '');
   const evidenceLink = repo ? `<p class="more">${ext(`${repo}/blob/main/docs/EVIDENCE.md`, 'Read the full recorded run')}</p>` : '';
-  const localRun = repo
-    ? `<div class="local">
-          <h3>Run it locally</h3>
-          <p>With Node.js 22.12 or newer: <code>npm install</code>, then <code>npm run demo</code> for the headless run, or <code>npm run kiosk</code> to register a real phone over local Wi-Fi.</p>
-          <p>${ext(`${repo}#try-it-yourself`, 'Instructions in the README')}</p>
-        </div>`
-    : '';
+  const readmeLink = repo ? `<p>${ext(`${repo}#try-it-yourself`, 'Instructions in the README')}</p>` : '';
   const txRows = EVIDENCE_TXS.map(
     (t) => `<li class="${t.status === 'FAILED' ? 'tx tx-failed' : 'tx'}"><span class="tx-label">${escape(t.label)}</span> ${ext(t.url, `<span class="visually-hidden">View transaction </span><code>${short(t.hash)}</code>`)}</li>`,
   ).join('\n            ');
@@ -295,8 +289,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
 
       <section id="try" class="band band-try" aria-labelledby="try-title">
         <div class="wrap">
-          <h2 id="try-title">Try it today, in your browser.</h2>
-          <p class="section-lede">Open both pages in separate tabs of the same browser. On a phone, use ${ext(`${SITE_URL}/recipient.html`, new URL(SITE_URL).hostname)} over HTTPS to scan a backup card with the camera.</p>
+          <h2 id="try-title">Try it today.</h2>
           <ol class="try-links">
             <li>
               <a class="try-card try-primary" href="org.html">
@@ -308,15 +301,31 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
             <li>
               <a class="try-card" href="recipient.html">
                 <span class="try-name">Recipient page</span>
-                <span class="try-what">Create a key, save the backup card and send the registration to the panel.</span>
+                <span class="try-what">Create a key, save the private backup card and show your registration QR.</span>
                 <span class="try-arrow" aria-hidden="true">&rarr;</span>
               </a>
             </li>
           </ol>
-          <p>Open the recipient page once while online; after that it opens with no signal.</p>
-          <p>Start the organisation first. On the recipient page, save the private backup and send the registration to the panel. Match the four digits, enter a programme number and choose <strong>Attest</strong>. In <strong>Programme manager</strong>, select the row, enter an amount and choose <strong>Send selected</strong>. Refresh the recipient page to see the payment.</p>
+          <div class="local">
+            <h3>With your phone and this site</h3>
+            <ol>
+              <li>On your phone, open the ${ext(`${SITE_URL}/recipient.html`, 'recipient page')} while online. The first visit needs internet. Wait for <strong>Ready offline on this phone</strong>.</li>
+              <li>Turn on airplane mode and switch off Wi-Fi if it stays on. Close the tab and reopen the same address to try the page offline.</li>
+              <li>Create a key and save the private backup card. Tick <strong>I saved my backup</strong> and choose <strong>Continue</strong>.</li>
+              <li>With the phone still in airplane mode, leave the registration QR on screen. On your laptop, start a demo organisation in the <a href="org.html">HTTPS panel</a> and use <strong>Scan QR</strong> to scan it with the camera.</li>
+            </ol>
+          </div>
+          <div class="local">
+            <h3>Field setup, no internet at all</h3>
+            <ol>
+              <li>Install the dependencies and start <code>npm run kiosk</code> while the laptop is online. Set up the demo organisation and leave the kiosk running.</li>
+              <li>Disconnect the internet but keep local Wi-Fi running. Put the phone in airplane mode, turn Wi-Fi back on, join the local network and open the kiosk address.</li>
+              <li>Create a key, save the private backup card and show the registration QR to the officer.</li>
+            </ol>
+            ${readmeLink}
+          </div>
+          <p>After the registration reaches the panel, match the four digits, enter a programme number and choose <strong>Attest</strong>. With the laptop online, open <strong>Programme manager</strong>, select the row, enter an amount and choose <strong>Send selected</strong>. Refresh the recipient page once online to see the payment.</p>
           <p>For wallets, ${ext(repo ? `${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet` : '#wallets', 'generate an FF1 token')} with the recipient’s own key.</p>
-          ${localRun}
         </div>
       </section>
 

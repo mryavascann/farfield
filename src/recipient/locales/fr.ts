@@ -160,5 +160,6 @@ export const fr = {
   memoId: 'identifiant',
   memoHash: 'empreinte',
   language: 'Langue',
+  registrationInternet: 'Connectez-vous une fois à Internet et rechargez cette page pour préparer votre QR d’inscription hors ligne.',
   readyOffline: 'Prêt hors ligne sur ce téléphone',
 } satisfies RecipientCopy;

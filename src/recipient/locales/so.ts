@@ -160,5 +160,6 @@ export const so = {
   memoId: 'aqoonsi',
   memoHash: 'hash',
   language: 'Luqadda',
+  registrationInternet: 'Hal mar ku xidh internetka oo dib u fur boggan si aad u diyaarin karto koodhka QR ee diiwaangelinta internet la’aan.',
   readyOffline: 'Diyaar u ah in lagu isticmaalo internet la’aan taleefankan',
 } satisfies RecipientCopy;

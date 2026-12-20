@@ -56,7 +56,7 @@ describe('anchor cash-out port', () => {
         status: 'pending_user_transfer_start', amount_in: '5', amount_out: '4.5',
         withdraw_anchor_account: server.publicKey(), withdraw_memo: 'MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=', withdraw_memo_type: 'hash',
       },
-      { id: 'w1', kind: 'withdrawal', status: 'completed', amount_out: '4.5' },
+      { id: 'w1', kind: 'withdrawal', status: 'completed', amount_out: '4.5', amount_out_asset: 'iso4217:EUR' },
     ]);
     const port = createAnchorCashOut({ homeDomain: HOME, networkPassphrase: Networks.TESTNET, asset: { code: USDC.code, issuer: USDC.issuer }, fetch: anchor.f });
     const started = await port.start({ secretKey: client.secret(), amount: '5' });
@@ -70,7 +70,7 @@ describe('anchor cash-out port', () => {
       status: 'pending_user_transfer_start', amountOut: '4.5',
       payment: { destination: server.publicKey(), amount: '5', memo: 'MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTI=', memoType: 'hash' },
     });
-    expect(await port.status('w1')).toEqual({ status: 'completed', amountOut: '4.5' });
+    expect(await port.status('w1')).toEqual({ status: 'completed', amountOut: '4.5', amountOutAsset: 'iso4217:EUR' });
     await expect(port.status('w1')).rejects.toThrow('unknown withdrawal');
     expect(anchor.calls.filter((c) => c.url.endsWith('stellar.toml'))).toHaveLength(1);
   });

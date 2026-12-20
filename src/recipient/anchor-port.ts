@@ -36,6 +36,7 @@ type PortStatus = Awaited<ReturnType<CashOutPort['status']>>;
 export function toPortStatus(s: WithdrawStatus): PortStatus {
   const out: PortStatus = { status: s.status };
   if (s.amountOut) out.amountOut = s.amountOut;
+  if (s.amountOutAsset) out.amountOutAsset = s.amountOutAsset;
   if (s.message) out.message = s.message;
   if (s.status === 'pending_user_transfer_start' && s.withdrawAnchorAccount && s.amountIn) {
     out.payment = { destination: s.withdrawAnchorAccount, amount: s.amountIn };

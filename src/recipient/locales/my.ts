@@ -160,5 +160,6 @@ export const my = {
   memoId: 'အမှတ်',
   memoHash: 'ဟက်ရှ်',
   language: 'ဘာသာစကား',
+  registrationInternet: 'အင်တာနက်မရှိချိန်တွင် မှတ်ပုံတင် QR ကုဒ် ပြင်ဆင်နိုင်ရန် အင်တာနက်တစ်ကြိမ်ချိတ်ပြီး ဤစာမျက်နှာကို ပြန်ဖွင့်ပါ။',
   readyOffline: 'ဤဖုန်းတွင် အင်တာနက်မလိုဘဲ အသုံးပြုရန် အသင့်ဖြစ်ပါပြီ',
 } satisfies RecipientCopy;

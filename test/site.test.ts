@@ -33,14 +33,30 @@ describe('landing page', () => {
     }
   });
 
-  it('links the two demo pages and hides the repository links while REPO_URL is empty', () => {
+  it('shows both phone routes and links the two demo pages', () => {
+    const trySection = page().split('<section id="try"')[1]!.split('</section>')[0]!;
+    expect(trySection).toMatch(/href="org\.html"[^>]*>\s*<span[^>]*>Organisation panel/);
+    expect(trySection).toMatch(/href="recipient\.html"[^>]*>\s*<span[^>]*>Recipient page/);
+    const hosted = trySection.split('With your phone and this site')[1]!.split('</ol>')[0]!;
+    expect(hosted.match(/<li>/g)).toHaveLength(4);
+    expect(hosted).toMatch(/online[\s\S]*Ready offline on this phone[\s\S]*airplane mode[\s\S]*close the tab and reopen/i);
+    const readme = readFileSync(resolve(root, 'README.md'), 'utf8').split('### 1. With your phone and this site')[1]!.split('Follow [steps')[0]!;
+    for (const steps of [hosted, readme]) {
+      expect(steps).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*HTTPS[\s\S]*Scan QR/i);
+      expect(steps).not.toMatch(/reconnect|try again/i);
+    }
+    const field = trySection.split('Field setup, no internet at all')[1]!.split('</ol>')[0]!;
+    expect(field.match(/<li>/g)).toHaveLength(3);
+    expect(field).toMatch(/npm run kiosk[\s\S]*local Wi-Fi/);
+  });
+
+  it('hides the README and evidence links while REPO_URL is empty', () => {
     const html = page();
-    expect(html).toContain('href="org.html"');
-    expect(html).toContain('href="recipient.html"');
-    expect(html).not.toContain('Run it locally');
+    expect(html).not.toContain('Instructions in the README');
+    expect(html).not.toContain('#try-it-yourself');
     expect(html).not.toContain('EVIDENCE.md');
     const withRepo = page('https://example.org/farfield/');
-    expect(withRepo).toContain('Run it locally');
+    expect(withRepo).toContain('href="https://example.org/farfield#try-it-yourself"');
     expect(withRepo).toContain('href="https://example.org/farfield/blob/main/docs/EVIDENCE.md"');
   });
 

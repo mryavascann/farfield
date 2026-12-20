@@ -111,6 +111,8 @@ export const strings = {
     claimHash: 'Claim hash {hash}',
     hashNote: 'Only this hash goes on chain.',
     refEmpty: 'Enter the programme number.',
+    refControl: 'Remove control characters from the programme number.',
+    refClaimError: 'Could not calculate the claim ID. Check the programme number and organisation settings.',
     refTooLong: 'Use at most 64 characters.',
     refInUse: 'This programme number is already given to another registration.',
     attest: 'Attest',

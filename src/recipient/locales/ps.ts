@@ -160,5 +160,6 @@ export const ps = {
   memoId: 'پېژندشمېره',
   memoHash: 'هش',
   language: 'ژبه',
+  registrationInternet: 'یو ځل له انټرنېټ سره وصل شئ او دا پاڼه بیا پرانیزئ ترڅو د نوم لیکنې QR کوډ بې له انټرنېټه چمتو کړئ.',
   readyOffline: 'په دې تلیفون کې پرته له انټرنېټه چمتو دی',
 } satisfies RecipientCopy;

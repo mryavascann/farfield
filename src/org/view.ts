@@ -583,8 +583,12 @@ function drawReceived(r: Registration, vm: ViewModel, h: Handlers): HTMLLIElemen
   const id = idFor('ref', r.recipient);
   const input = textInput(ui.refDrafts[r.recipient] ?? '', (v) => h.refDraft(r.recipient, v), { invalid: !!ui.refErrors[r.recipient] });
   const f = field(id, copy.refLabel, input, copy.refHint);
-  const err = errorFor(input, id, ui.refErrors[r.recipient]);
-  if (err) f.append(err);
+  const err = para(ui.refErrors[r.recipient] ?? '', undefined, 'field-error');
+  err.id = `${id}-error`;
+  err.hidden = !err.textContent;
+  err.setAttribute('aria-live', 'polite');
+  input.setAttribute('aria-describedby', `${id}-hint ${err.id}`);
+  f.append(err);
   const hashLine = el('p', undefined, 'claim-hash');
   hashLine.id = idFor('hash', r.recipient);
   hashLine.setAttribute('aria-live', 'polite');
@@ -602,7 +606,14 @@ function drawReceived(r: Registration, vm: ViewModel, h: Handlers): HTMLLIElemen
 }
 
 /** Fill the claim-hash line of a card without a redraw (called while typing). */
-export function showClaimHash(recipient: string, hash: string | null): void {
+export function showClaimHash(recipient: string, hash: string | null, error?: string): void {
+  const id = idFor('ref', recipient);
+  const warning = document.getElementById(`${id}-error`);
+  if (warning) {
+    warning.textContent = error ?? '';
+    warning.hidden = !error;
+    document.getElementById(id)?.setAttribute('aria-invalid', String(!!error));
+  }
   const line = document.getElementById(idFor('hash', recipient));
   if (!line) return;
   line.replaceChildren();

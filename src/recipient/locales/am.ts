@@ -160,5 +160,6 @@ export const am = {
   memoId: 'መለያ',
   memoHash: 'ሃሽ',
   language: 'ቋንቋ',
+  registrationInternet: 'ያለ ኢንተርኔት የምዝገባ QR ኮድ ለማዘጋጀት አንድ ጊዜ ከኢንተርኔት ጋር ይገናኙና ይህን ገጽ እንደገና ይጫኑ።',
   readyOffline: 'በዚህ ስልክ ላይ ያለ ኢንተርኔት ለመጠቀም ዝግጁ ነው',
 } satisfies RecipientCopy;

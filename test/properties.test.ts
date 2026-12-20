@@ -173,14 +173,25 @@ describe('payment and batching properties', () => {
   });
 
   it('keeps every selected item in order and limits each batch to 29 items', () => {
-    fc.assert(fc.property(fc.array(fc.integer(), { maxLength: 200 }), (amounts) => {
+    const selections = fc.array(fc.integer(), { maxLength: 200, size: 'max' });
+    const boundaries = [28, 29, 30, 58, 59, 200];
+    const lengths = new Set<number>();
+    fc.assert(fc.property(selections, (amounts) => {
+      lengths.add(amounts.length);
       const items = amounts.map((amount, index) => ({ amount, index }));
       const batches = splitBatches(items);
+      expect(batches).toHaveLength(Math.ceil(items.length / 29));
       expect(batches.flat()).toEqual(items);
       for (const batch of batches) {
         expect(batch.length).toBeGreaterThan(0);
         expect(batch.length).toBeLessThanOrEqual(29);
       }
-    }), { numRuns: 100 });
+    }), {
+      numRuns: 100,
+      examples: boundaries.map((length): [number[]] => [Array.from({ length }, (_, i) => i)]),
+    });
+    expect([...lengths]).toEqual(expect.arrayContaining(boundaries));
+    const sample = fc.sample(selections, { seed: 42, numRuns: 100 });
+    expect(sample.some((items) => items.length > 100)).toBe(true);
   });
 });

@@ -160,5 +160,6 @@ export const pt = {
   memoId: 'identificador',
   memoHash: 'hash',
   language: 'Idioma',
+  registrationInternet: 'Conecte-se à internet uma vez e recarregue esta página para poder gerar o QR de cadastro sem conexão.',
   readyOffline: 'Pronto para usar sem internet neste telefone',
 } satisfies RecipientCopy;
