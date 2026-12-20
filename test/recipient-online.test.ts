@@ -234,6 +234,7 @@ class TestElement extends EventTarget {
   append(...children: (TestElement | string)[]) { this.insertAt(this.children.length, children); }
   prepend(...children: (TestElement | string)[]) { this.insertAt(0, children); }
   before(...children: (TestElement | string)[]) { this.parent?.insertAt(this.parent.children.indexOf(this), children); }
+  after(...children: (TestElement | string)[]) { this.parent?.insertAt(this.parent.children.indexOf(this) + 1, children); }
   replaceChildren(...children: TestElement[]) { this.children = []; this.append(...children); }
   setAttribute() {}
   focus() {}
@@ -601,8 +602,11 @@ it('refuses a returned amount different from the requested Cash out amount', () 
 describe('recipient startup and recovery', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  async function page(saved: string | null, referenceLedger = 1_000_000, secure = true) {
+  async function page(saved: string | null, referenceLedger = 1_000_000, secure = true, serviceWorker?: object) {
     const root = new TestElement('main');
+    const body = new TestElement('body');
+    body.append(root);
+    if (serviceWorker) vi.stubGlobal('navigator', { serviceWorker });
     const memory = new Map<string, string>();
     if (saved !== null) memory.set('farfield/v1', saved);
     vi.stubGlobal('document', {
@@ -629,8 +633,29 @@ describe('recipient startup and recovery', () => {
       referenceLedger, referenceUnixSeconds: Math.floor(Date.now() / 1000), horizonUrl: TESTNET.horizonUrl,
     }));
     const click = (label: string) => root.find((node) => node.tag === 'button' && node.textContent === label)!.dispatchEvent(new Event('click'));
-    return { root, memory, fetch, click };
+    return { body, root, memory, fetch, click };
   }
+
+  it('does not register a service worker in an insecure context', async () => {
+    const register = vi.fn();
+    const p = await page(null, 1_000_000, false, { register });
+    expect(register).not.toHaveBeenCalled();
+    expect(p.body.text).not.toContain('Ready offline on this phone');
+  });
+
+  it('shows readiness in a footer only after activation and keeps it through page renders', async () => {
+    const register = vi.fn(async () => ({}));
+    let activate!: () => void;
+    const ready = new Promise<void>((resolve) => { activate = resolve; });
+    const p = await page(null, 1_000_000, true, { register, ready });
+    expect(register).toHaveBeenCalledExactlyOnceWith('sw.js');
+    expect(p.body.text).not.toContain('Ready offline on this phone');
+    activate();
+    await ready;
+    expect(p.body.find((node) => node.tag === 'footer')?.text).toContain('Ready offline on this phone');
+    p.click(copy.restore);
+    expect(p.body.find((node) => node.tag === 'footer')?.text).toContain('Ready offline on this phone');
+  });
 
   it('continues backup after a reload without querying the account', async () => {
     const p = await page(JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: false }));

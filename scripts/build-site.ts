@@ -1,42 +1,59 @@
 /**
  * Static demo site in site/: index.html (landing page), org.html (organisation panel),
- * recipient.html, disburser.wasm and the landing page's images in img/. Relative links only,
- * no server side: any static host works. Pages carry a CSP meta tag that allows only the
- * test-network services they call.
+ * recipient.html, disburser.wasm, the landing page's images, and the offline app files.
+ * Relative links only. Pages carry a CSP meta tag that allows the test-network services they call.
  */
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
+import { build } from 'esbuild';
 import { embedConfig } from '../server/kiosk-server';
 import { PRODUCT_NAME, REPO_URL } from '../src/core/brand';
 import { TEST_ANCHOR, TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { wasmSha256Hex } from '../src/core/org-setup';
 import { testnetPanelConfig } from '../src/org/config';
-import { SITE_IMAGES, siteIndexHtml } from '../src/site/page';
+import { SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import { bundlePage, ROOT } from './lib/page';
 
 const OUT = resolve(ROOT, 'site');
 const WASM = resolve(ROOT, 'contracts/disburser/artifacts/disburser.wasm');
 const SITE_SRC = resolve(ROOT, 'src/site');
+const THEME_COLOR = '#12393d';
+const BACKGROUND_COLOR = '#f5f3ee';
+const ICON_SIZES = [192, 512];
 
-export function siteCsp(): string {
+type SiteFile = string | Uint8Array;
+type LedgerReference = { ledger: number; unixSeconds: number };
+
+export function siteCsp(installable = false): string {
   return [
     "default-src 'none'",
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline'",
-    'img-src data: blob:',
+    installable ? "img-src 'self' data: blob:" : 'img-src data: blob:',
     `connect-src 'self' ${testnetConnectSources().join(' ')}`,
+    ...(installable ? ["worker-src 'self'", "manifest-src 'self'"] : []),
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; ');
 }
 
-function withCsp(html: string): string {
-  const meta = `<meta http-equiv="Content-Security-Policy" content="${siteCsp()}">`;
+function withCsp(html: string, policy = siteCsp()): string {
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`;
   if (!html.includes('<meta charset="utf-8">')) throw new Error('page has no charset meta to anchor the CSP');
   return html.replace('<meta charset="utf-8">', `<meta charset="utf-8">\n    ${meta}`);
 }
 
-async function latestLedger(): Promise<{ ledger: number; unixSeconds: number } | null> {
+function withManifest(html: string): string {
+  return html.replace('</head>', `  <link rel="manifest" href="manifest.webmanifest">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <meta name="theme-color" content="${THEME_COLOR}">
+  </head>`);
+}
+
+async function latestLedger(): Promise<LedgerReference | null> {
   try {
     const res = await fetch(`${TESTNET.horizonUrl}/`, { signal: AbortSignal.timeout(5_000) });
     const body = (await res.json()) as { history_latest_ledger: number; history_latest_ledger_closed_at: string };
@@ -51,16 +68,68 @@ async function indexHtml(): Promise<string> {
     readFile(resolve(SITE_SRC, 'styles.css'), 'utf8'),
     readFile(resolve(SITE_SRC, 'main.js'), 'utf8'),
   ]);
-  return siteIndexHtml({ styles, script: script.replace(/<\/(script)/gi, '<\\/$1'), repoUrl: REPO_URL });
+  const html = siteIndexHtml({ styles, script: script.replace(/<\/(script)/gi, '<\\/$1'), repoUrl: REPO_URL });
+  const policy = siteIndexCsp();
+  return withManifest(html.replace(`content="${policy}"`, `content="${policy}; manifest-src 'self'"`));
 }
 
-async function main(): Promise<void> {
+function pngChunk(type: string, data: Buffer): Buffer {
+  const payload = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const length = Buffer.alloc(4);
+  const checksum = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  checksum.writeUInt32BE(crc32(payload));
+  return Buffer.concat([length, payload, checksum]);
+}
+
+function pngIcon(size: number): Buffer {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 8; // Bits per channel.
+  header[9] = 2; // RGB.
+
+  const pixel = Buffer.from(THEME_COLOR.slice(1), 'hex');
+  const row = Buffer.alloc(1 + size * pixel.length);
+  row.fill(pixel, 1); // The first byte selects the unfiltered row format.
+  const pixels = Buffer.alloc(row.length * size, row);
+  return Buffer.concat([
+    Buffer.from('89504e470d0a1a0a', 'hex'),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(pixels)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+async function serviceWorker(files: ReadonlyMap<string, SiteFile>): Promise<string> {
+  const result = await build({
+    entryPoints: [resolve(ROOT, 'src/sw/sw.ts')],
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    format: 'iife',
+    target: ['es2020'],
+    minify: true,
+    legalComments: 'none',
+    define: { FARFIELD_PRECACHE: JSON.stringify([...files.keys()]) },
+  });
+  const script = result.outputFiles[0]!.text;
+  const digest = createHash('sha256').update(script);
+  for (const [name, body] of files) {
+    const size = typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength;
+    digest.update(`${name}\0${size}\0`).update(body);
+  }
+  const cache = `farfield-${digest.digest('hex').slice(0, 8)}`;
+  return `const FARFIELD_CACHE = ${JSON.stringify(cache)};\n${script}`;
+}
+
+export async function buildSite(output: string, ledger: LedgerReference | null = null): Promise<void> {
   const wasm = new Uint8Array(await readFile(WASM));
   const sha = wasmSha256Hex(wasm);
   const expected = (await readFile(`${WASM}.sha256`, 'utf8')).trim().split(/\s+/)[0];
   if (sha !== expected) throw new Error(`disburser.wasm sha256 ${sha} does not match its .sha256 file`);
 
-  const [org, recipient, ledger] = await Promise.all([bundlePage('src/org'), bundlePage('src/recipient'), latestLedger()]);
+  const [org, recipient, index] = await Promise.all([bundlePage('src/org'), bundlePage('src/recipient'), indexHtml()]);
   const recipientConfig: Record<string, unknown> = {
     networkPassphrase: TESTNET.networkPassphrase,
     usdcSac: USDC.sac,
@@ -76,23 +145,43 @@ async function main(): Promise<void> {
     recipientConfig.referenceUnixSeconds = ledger.unixSeconds;
   }
 
-  await mkdir(OUT, { recursive: true });
-  const files: Array<[string, string | Uint8Array]> = [
-    ['index.html', await indexHtml()],
+  const manifest = {
+    name: PRODUCT_NAME,
+    short_name: PRODUCT_NAME,
+    start_url: 'recipient.html',
+    display: 'standalone',
+    theme_color: THEME_COLOR,
+    background_color: BACKGROUND_COLOR,
+    icons: ICON_SIZES.map((size) => ({ src: `icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })),
+  };
+  const files = new Map<string, SiteFile>([
+    ['index.html', index],
     ['org.html', withCsp(embedConfig(org, testnetPanelConfig('hosted', sha, 'recipient.html')))],
-    ['recipient.html', withCsp(embedConfig(recipient, recipientConfig))],
-  ];
-  for (const [name, body] of files) await writeFile(resolve(OUT, name), body);
-  await copyFile(WASM, resolve(OUT, 'disburser.wasm'));
-  await mkdir(resolve(OUT, 'img'), { recursive: true });
+    ['recipient.html', withManifest(withCsp(embedConfig(recipient, recipientConfig), siteCsp(true)))],
+    ['disburser.wasm', wasm],
+    ['manifest.webmanifest', `${JSON.stringify(manifest, null, 2)}\n`],
+  ]);
+  for (const size of ICON_SIZES) files.set(`icon-${size}.png`, pngIcon(size));
   let imageBytes = 0;
   for (const name of SITE_IMAGES) {
-    await copyFile(resolve(SITE_SRC, 'img', name), resolve(OUT, 'img', name));
-    imageBytes += (await stat(resolve(OUT, 'img', name))).size;
+    const image = await readFile(resolve(SITE_SRC, 'img', name));
+    files.set(`img/${name}`, image);
+    imageBytes += image.byteLength;
   }
-  for (const [name, body] of files) console.log(`site/${name}: ${typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength} bytes`);
-  console.log(`site/img: ${SITE_IMAGES.length} images, ${imageBytes} bytes`);
-  console.log(`site/disburser.wasm: ${wasm.byteLength} bytes${ledger ? '' : ' (no ledger reference: Horizon unreachable at build time)'}`);
+  files.set('sw.js', await serviceWorker(files));
+  await mkdir(resolve(output, 'img'), { recursive: true });
+  for (const [name, body] of files) {
+    await writeFile(resolve(output, name), body);
+    if (output === OUT && !name.startsWith('img/')) {
+      console.log(`site/${name}: ${typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength} bytes`);
+    }
+  }
+  if (output === OUT) {
+    console.log(`site/img: ${SITE_IMAGES.length} images, ${imageBytes} bytes`);
+    if (!ledger) console.log('No ledger reference: Horizon unreachable at build time');
+  }
 }
 
-await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await buildSite(OUT, await latestLedger());
+}

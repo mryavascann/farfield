@@ -154,6 +154,7 @@ export const strings = {
     restoreConfirm: 'Confirm and restore aid key',
     paymentMemo: 'Memo ({type}): {value}',
     paymentNoMemo: 'Memo: none',
+    readyOffline: 'Ready offline on this phone',
   },
 } as const;
 

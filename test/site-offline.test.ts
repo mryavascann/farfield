@@ -1,0 +1,171 @@
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import vm from 'node:vm';
+import { inflateSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { buildSite } from '../scripts/build-site';
+import { ROOT } from '../scripts/lib/page';
+import { SITE_IMAGES } from '../src/site/page';
+
+const origin = 'https://www.farfield.cash';
+const reference = { ledger: 1_000_000, unixSeconds: 1_800_000_000 };
+const assets = [
+  'index.html', 'recipient.html', 'org.html', 'disburser.wasm', 'manifest.webmanifest',
+  'icon-192.png', 'icon-512.png', ...SITE_IMAGES.map((name) => `img/${name}`),
+];
+const site = resolve(ROOT, 'site');
+let output: string;
+
+beforeAll(async () => {
+  await mkdir(site, { recursive: true });
+  output = await mkdtemp(resolve(site, '.offline-test-'));
+  await buildSite(output, reference);
+}, 60_000);
+
+afterAll(async () => {
+  if (output && output.startsWith(resolve(site, '.offline-test-'))) {
+    await rm(output, { recursive: true, force: true });
+  }
+});
+
+async function worker(directory = output) {
+  const handlers = new Map<string, (event: unknown) => void>();
+  const addAll = vi.fn(async (_requests: Request[]) => {});
+  const open = vi.fn(async (_name: string) => ({ addAll }));
+  const keys = vi.fn(async () => ['farfield-00000000', 'another-app']);
+  const remove = vi.fn(async () => true);
+  const match = vi.fn(async (_url: string) => new Response('cached'));
+  const fetch = vi.fn(async (_request: Request, _options?: RequestInit): Promise<Response> => new Response('network'));
+  const skipWaiting = vi.fn(async () => {});
+  const claim = vi.fn(async () => {});
+  const script = await readFile(resolve(directory, 'sw.js'), 'utf8');
+  vm.runInNewContext(script, {
+    self: {
+      registration: { scope: `${origin}/` }, skipWaiting, clients: { claim },
+      addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler),
+    },
+    caches: { open, keys, delete: remove, match },
+    fetch,
+    setTimeout: (callback: () => void, delay: number) => setTimeout(callback, delay),
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => clearTimeout(timer),
+    AbortController, URL, Request, Response,
+  });
+  async function dispatch(name: string) {
+    const waitUntil = vi.fn<(work: Promise<unknown>) => void>();
+    handlers.get(name)!({ waitUntil });
+    await waitUntil.mock.calls[0]![0];
+  }
+  function request(path: string, mode = 'same-origin', method = 'GET') {
+    const respondWith = vi.fn<(response: Promise<Response>) => void>();
+    handlers.get('fetch')!({ request: { url: new URL(path, origin).href, mode, method }, respondWith });
+    return respondWith.mock.calls[0]?.[0];
+  }
+  return { dispatch, request, addAll, open, keys, remove, match, fetch, skipWaiting, claim };
+}
+
+describe('hosted offline build', () => {
+  it('precaches exactly the hosted pages and their assets, and removes only old Farfield caches', async () => {
+    const sw = await worker();
+    await sw.dispatch('install');
+    const name = sw.open.mock.calls[0]![0];
+    expect(name).toMatch(/^farfield-[a-f0-9]{8}$/);
+    expect(sw.addAll.mock.calls[0]![0].map((request) => request.url).sort()).toEqual(
+      assets.map((asset) => `${origin}/${asset}`).sort(),
+    );
+    expect(sw.skipWaiting).toHaveBeenCalledOnce();
+    for (const asset of assets) expect((await readFile(resolve(output, asset))).byteLength).toBeGreaterThan(0);
+    sw.keys.mockResolvedValueOnce(['farfield-00000000', name, 'another-app']);
+    await sw.dispatch('activate');
+    expect(sw.remove.mock.calls).toEqual([['farfield-00000000']]);
+    expect(sw.claim).toHaveBeenCalledOnce();
+  });
+
+  it('changes the cache version when generated page content changes', async () => {
+    const changed = resolve(output, 'changed');
+    await buildSite(changed, { ...reference, ledger: reference.ledger + 1 });
+    const first = await worker();
+    const second = await worker(changed);
+    await Promise.all([first.dispatch('install'), second.dispatch('install')]);
+    expect(second.open.mock.calls[0]![0]).not.toBe(first.open.mock.calls[0]![0]);
+  }, 60_000);
+
+  it('uses the network first for navigation and the saved page after failure or a three-second timeout', async () => {
+    const sw = await worker();
+    expect(await (await sw.request('/recipient.html', 'navigate'))?.text()).toBe('network');
+    expect(sw.match).not.toHaveBeenCalled();
+    sw.fetch.mockRejectedValueOnce(new Error('offline'));
+    expect(await (await sw.request('/recipient.html?source=home', 'navigate'))?.text()).toBe('cached');
+    expect(sw.match.mock.calls[0]![0]).toBe(`${origin}/recipient.html`);
+
+    vi.useFakeTimers();
+    try {
+      sw.fetch.mockImplementationOnce((_request, options) => new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('timeout')));
+      }));
+      const slow = sw.request('/', 'navigate');
+      const signal = sw.fetch.mock.calls.at(-1)?.[1]?.signal;
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await (await slow)?.text()).toBe('cached');
+      expect(sw.match.mock.calls.at(-1)?.[0]).toBe(`${origin}/index.html`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the cache first for static files and leaves external, POST and unlisted requests alone', async () => {
+    const sw = await worker();
+    expect(await (await sw.request('/disburser.wasm'))?.text()).toBe('cached');
+    expect(sw.fetch).not.toHaveBeenCalled();
+    expect(sw.request('https://horizon-testnet.stellar.org/recipient.html', 'navigate')).toBeUndefined();
+    expect(sw.request('https://example.org/disburser.wasm')).toBeUndefined();
+    expect(sw.request('/recipient.html', 'navigate', 'POST')).toBeUndefined();
+    expect(sw.request('/api/registrations')).toBeUndefined();
+    expect(sw.request('/other.html', 'navigate')).toBeUndefined();
+    expect(sw.match).toHaveBeenCalledOnce();
+  });
+
+  it('ships a manifest, full-size PNG icons and hosted head metadata without loosening network permissions', async () => {
+    const manifest = JSON.parse(await readFile(resolve(output, 'manifest.webmanifest'), 'utf8'));
+    expect(manifest).toMatchObject({
+      name: 'Farfield', short_name: 'Farfield', start_url: 'recipient.html', display: 'standalone',
+      theme_color: '#12393d', background_color: '#f5f3ee',
+    });
+    expect(manifest.icons).toHaveLength(2);
+    for (const size of [192, 512]) {
+      expect(manifest.icons).toContainEqual({ src: `icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' });
+      const png = await readFile(resolve(output, `icon-${size}.png`));
+      expect(png.subarray(0, 8)).toEqual(Buffer.from('89504e470d0a1a0a', 'hex'));
+      expect(png.toString('ascii', 12, 16)).toBe('IHDR');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+      expect(png.toString('ascii', 37, 41)).toBe('IDAT');
+      expect(inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)))).toHaveLength(size * (1 + size * 3));
+    }
+    const org = await readFile(resolve(output, 'org.html'), 'utf8');
+    const connectPolicy = org.match(/connect-src [^;"]+/)?.[0];
+    expect(connectPolicy).toBeDefined();
+    for (const name of ['index.html', 'recipient.html']) {
+      const html = await readFile(resolve(output, name), 'utf8');
+      const head = html.split('</head>')[0]!;
+      expect(head).toContain('<link rel="manifest" href="manifest.webmanifest">');
+      expect(head).toContain('<meta name="theme-color" content="#12393d">');
+      expect(head).toContain("manifest-src 'self'");
+      if (name === 'recipient.html') {
+        expect(head).toContain("worker-src 'self'");
+        expect(head.match(/connect-src [^;"]+/)?.[0]).toBe(connectPolicy);
+      } else {
+        expect(html).toContain('Open the recipient page once while online; after that it opens with no signal.');
+      }
+    }
+    expect(org).not.toContain("worker-src 'self'");
+    expect(org).not.toContain('<link rel="manifest"');
+    const vercel = JSON.parse(await readFile(resolve(ROOT, 'vercel.json'), 'utf8'));
+    expect(vercel.headers).toEqual(expect.arrayContaining([
+      { source: '/sw.js', headers: expect.arrayContaining([
+        { key: 'Cache-Control', value: 'no-cache' }, { key: 'Service-Worker-Allowed', value: '/' },
+      ]) },
+      { source: '/manifest.webmanifest', headers: [{ key: 'Content-Type', value: 'application/manifest+json' }] },
+    ]));
+  });
+});

@@ -313,6 +313,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               </a>
             </li>
           </ol>
+          <p>Open the recipient page once while online; after that it opens with no signal.</p>
           <p>Start the organisation first. On the recipient page, save the private backup and send the registration to the panel. Match the four digits, enter a programme number and choose <strong>Attest</strong>. In <strong>Programme manager</strong>, select the row, enter an amount and choose <strong>Send selected</strong>. Refresh the recipient page to see the payment.</p>
           <p>For wallets, ${ext(repo ? `${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet` : '#wallets', 'generate an FF1 token')} with the recipient’s own key.</p>
           ${localRun}

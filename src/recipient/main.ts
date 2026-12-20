@@ -176,6 +176,16 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
     else {
       const online = readOnlineConfig(JSON.parse(embedded));
       startOnline(root, online, cashOutPort ?? anchorPortFor(online));
+      if (online.served === 'hosted' && window.isSecureContext && 'serviceWorker' in navigator) {
+        void navigator.serviceWorker.register('sw.js').catch(() => {});
+        void navigator.serviceWorker.ready.then(() => {
+          const footer = element('footer');
+          const status = element('p', copy.readyOffline);
+          status.setAttribute('role', 'status');
+          footer.append(status);
+          root.after(footer);
+        });
+      }
     }
   } catch (error) {
     const message = element('p', error instanceof RecipientNetworkError ? copy.testnetOnly : copy.configError);
