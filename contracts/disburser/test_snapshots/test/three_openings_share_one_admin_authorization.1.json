@@ -128,7 +128,7 @@
                             "symbol": "attestation"
                           },
                           "val": {
-                            "bytes": "92c85a922948279c8fc777c2254ffee1db2706e57d86bec36b4e6bd2b143c8ed4a5c64a3b72575a1af8d160a2cb936340d8cf351a50a8b843cc86f9285e1dc0c"
+                            "bytes": "d13415fd3c54372ced63a6d91764c69656eee46428c4f6c66762e125a3c9ef1757f5465d639e6a527ece0065cd324a4568a02eaf42063d57852fe7237227ec00"
                           }
                         },
                         {
@@ -172,7 +172,7 @@
                             "symbol": "attestation"
                           },
                           "val": {
-                            "bytes": "8f92ca0dbbe63453a51f221e2e9e333e73121f9bbe2bae1759ce1b91bbadf707108c135b31273f23898c07f792f4147756ed6b4572be492010a591a9ff4ebb02"
+                            "bytes": "83d02b24faea575e9f0924eb3b405b690529938af6c33eb987d58e72d8fbb1b13ecd3867e39d41822844bf10cf5baf388070cc528b156880cedda2597346ba0f"
                           }
                         },
                         {
@@ -216,7 +216,7 @@
                             "symbol": "attestation"
                           },
                           "val": {
-                            "bytes": "bc3ac5bd3719b0da61815b7f25f98b80f706ecb4e5f03334b5de54e14db335acea29fb720001804828c2a32c87daa3b9c8980c37461633be57e039910dbe2501"
+                            "bytes": "8bc6d78fd7a0d2fbb89ab48215c515943e4fc620c23c9d32b356735eef5fd851be8513199107312f5100c6ecdf20632c906e7d1fb7d610779a20d1ffc4ca0f07"
                           }
                         },
                         {

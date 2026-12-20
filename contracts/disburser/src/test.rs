@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 const OPENING_XLM: i128 = 15_000_000;
 const FUND: i128 = 1_000_000_000;
-const CAP: i128 = 100;
+pub(crate) const CAP: i128 = 100;
 const AMOUNT: i128 = 80;
 const PAYLOAD_SIZE: usize = 170;
 
@@ -65,19 +65,22 @@ fn fund_native(env: &Env, contract: &Address) -> Address {
     native
 }
 
-struct Fixture {
-    env: Env,
-    client: DisburserClient<'static>,
+pub(crate) struct Fixture {
+    pub(crate) env: Env,
+    pub(crate) client: DisburserClient<'static>,
     admin: Address,
     xlm: Address,
-    usdc: Address,
+    pub(crate) usdc: Address,
     signer: SigningKey,
-    officer: BytesN<32>,
+    pub(crate) officer: BytesN<32>,
 }
 
 impl Fixture {
     fn new() -> Self {
-        let env = Env::default();
+        Self::with_env(Env::default())
+    }
+
+    pub(crate) fn with_env(env: Env) -> Self {
         env.ledger().set_base_reserve(5_000_000);
         env.mock_all_auths();
         let admin = Address::generate(&env);
@@ -105,7 +108,7 @@ impl Fixture {
         }
     }
 
-    fn opening(&self, id: u8, recipient: u8) -> Opening {
+    pub(crate) fn opening(&self, id: u8, recipient: u8) -> Opening {
         let claim_id = BytesN::from_array(&self.env, &[id; 32]);
         let recipient = account(&self.env, recipient);
         let payload = self.client.attestation_payload(&claim_id, &recipient);
@@ -127,7 +130,7 @@ impl Fixture {
         item
     }
 
-    fn balance(&self, token: &Address, who: &Address) -> i128 {
+    pub(crate) fn balance(&self, token: &Address, who: &Address) -> i128 {
         token::Client::new(&self.env, token).balance(who)
     }
 

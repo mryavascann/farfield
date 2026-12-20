@@ -3,6 +3,7 @@
 //! aid in one transaction. The recipient signs trust offline, the officer signs
 //! an attestation offline, and the admin authorizes the payout.
 
+#[cfg(test)] mod prop_test;
 #[cfg(test)]
 mod test;
 mod types;

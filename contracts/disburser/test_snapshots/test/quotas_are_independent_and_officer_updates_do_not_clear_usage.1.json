@@ -151,7 +151,7 @@
                             "symbol": "attestation"
                           },
                           "val": {
-                            "bytes": "92c85a922948279c8fc777c2254ffee1db2706e57d86bec36b4e6bd2b143c8ed4a5c64a3b72575a1af8d160a2cb936340d8cf351a50a8b843cc86f9285e1dc0c"
+                            "bytes": "d13415fd3c54372ced63a6d91764c69656eee46428c4f6c66762e125a3c9ef1757f5465d639e6a527ece0065cd324a4568a02eaf42063d57852fe7237227ec00"
                           }
                         },
                         {
@@ -311,7 +311,7 @@
                             "symbol": "attestation"
                           },
                           "val": {
-                            "bytes": "76e87261d08063c3ba0a0afb87046da213a07651615cb310636bf5b091546dde16e99d44c6b3874c7041da5e27714362327fe274d8d97a21f3b83fbac0642606"
+                            "bytes": "fea4957f56543011b78ee36a3b7984eccbb43f2ff985f198e4c488b95935d29b98b66f3be0d6924de1d90d03401da244544c03c2ff82ea3c705f177273b0550b"
                           }
                         },
                         {

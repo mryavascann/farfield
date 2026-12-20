@@ -237,14 +237,26 @@ The officer can scan or paste it into the panel. The wallet needs the network pa
 
 ## Tests
 
+On every push and pull request, GitHub Actions checks TypeScript, runs Vitest and the Python measurement tests, builds the site, tests the Rust contract and verifies the bundled Wasm checksum.
+
+Property tests cover these rules.
+
+- FF1 tokens preserve the signed XDR byte for byte and reject a change to any one payload byte.
+- Stroop amounts round-trip exactly, malformed amounts are rejected and distinct salt and reference pairs must produce distinct claim IDs.
+- Move shares XLM only under the destination and reserve rules, and the panel keeps each item in order in batches of at most 29.
+- Random contract calls check consecutive tranches, claim totals and the contract's USDC balance, plus daily officer quotas and the first-tranche cap.
+
 | Working directory | Command | Coverage |
 |---|---|---|
-| Repository root after installation | `npm test` | Vitest checks for payments, recovery, the kiosk and published evidence |
-| [contracts/disburser](contracts/disburser) | `cargo test` | 30 Rust contract tests |
-| [contracts/disburser](contracts/disburser) | `stellar contract build --optimize=false` | Rebuild the contract with the Stellar CLI |
+| Repository root after `npm ci` | `npm test -- --pool=threads` | TypeScript tests |
+| Repository root | `npx tsc --noEmit` | Type checking |
+| Repository root | `npm run build:site` | Static site build |
+| Repository root | `python -m unittest discover -s scripts/measurements -p "test_*.py"` | Measurement tests |
+| [contracts/disburser](contracts/disburser) | `cargo test` | Rust contract tests. Use `cargo test --offline` after dependencies are cached. |
+| [contracts/disburser/artifacts](contracts/disburser/artifacts) | `sha256sum -c disburser.wasm.sha256` | Bundled Wasm checksum |
+| [contracts/disburser](contracts/disburser) | `stellar contract build --optimize=false` | Optional local Wasm rebuild with the Stellar CLI |
 
-Compare the rebuilt Wasm's SHA-256 with the [checksum file](contracts/disburser/artifacts/disburser.wasm.sha256) for the [bundled contract](contracts/disburser/artifacts/disburser.wasm).
-The demo checks the bundled file against that checksum before deploying a new contract.
+Run the networked demo locally with `npm run demo`. The demo checks the bundled Wasm checksum before deploying a new contract.
 
 ## Mocked
 
