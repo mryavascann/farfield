@@ -2,23 +2,26 @@
 
 Aid registration where the signal doesn't reach.
 
-[UNDP reported][haiti] in February 2026 that during a digital payments pilot in Cap-Haïtien, Haiti, the cellular network went down completely, and a Starlink Mini carried as a contingency became the only source of connectivity. In May 2026, Mercy Corps Ventures (now Prosper Global Ventures) [announced a pilot][fonkoze] in Northwest Haiti that planned to equip two municipalities with satellite connections, because mobile data there is unreliable and costly.
-Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
+During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026; a Starlink Mini carried as a contingency became the only source of connectivity. Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
 
-Put your phone in airplane mode and turn Wi-Fi back on. The field officer's device serves one page over local Wi-Fi.
-Your phone creates a key and signs only “accept USDC” without going online.
-When the organisation reconnects, **one transaction** opens your Stellar account, creates its USDC trustline and deposits the aid.
-When you have internet, you can move the balance to another wallet or try cash-out through a test anchor.
+With Farfield, the recipient's phone can stay in airplane mode. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
 
-![One phone in airplane mode, one transaction on the ledger](docs/img/cover.png)
+When the organisation is back online, it sets the amount and sends **one transaction**: it opens the recipient's Stellar account, creates its trustline (the account's permission to hold USDC) and pays the aid. The organisation pays the network fee, and later payments need nothing from the recipient.
 
-**Testnet demo** · [Try Farfield](https://www.farfield.cash) · [Two-tab walkthrough](#1-two-tabs-no-phone) · [`npm run demo`](#2-one-command-npm-run-demo) · [`npm run kiosk`](docs/TRYING.md#field-setup-no-internet-at-all) · [What is simulated](#mocked) · [Roadmap](#roadmap)
+![A recipient's phone shows a registration QR and the code 7607; the programme manager's screen shows one transaction for the same code: account created, USDC trustline created, USDC credited](docs/img/cover.png)
 
-[Recorded run](docs/EVIDENCE.md) · [Offline token][tx-opening] · [One-transaction opening][tx-opening] · [Next tranche][tx-nextTranche] · [Batch][tx-batch8] · [Cash out][tx-cashOut] · [Move][tx-moveWithFeeShare] · [Rejections][tx-rejection.a]
+**Try it** on Stellar testnet
+- **2 minutes, one browser, nothing to install:** open [farfield.cash](https://www.farfield.cash) and follow the [two-tab walkthrough](#1-two-tabs-no-phone)
+- **4 minutes, one command:** `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
+- [With your phone in airplane mode, or a local field setup](docs/TRYING.md)
+
+**Proof:** [one transaction opens and pays][tx-opening] · [a plain payment to the same address fails][tx-todayFailed] · [29 accounts in one transaction][tx-batch29] · [what is simulated](#mocked)
+
+**New in 2026:** [Protocol 26][protocol] ([CAP-73][cap]) lets a contract create the USDC trustline inside the transaction that pays it. [Why not without it?](#why-not-without-cap-73)
 
 ## Who pays
 
-The organisation paid network fees of **≈0.17 XLM per new recipient** in the [29-account batch][tx-batch29] and **≈0.002 XLM** for the [next tranche][tx-nextTranche], while the contract separately transferred **1.6 XLM** to each new account (1.5 XLM locked for the account and trustline, 0.1 XLM available for the recipient's own fees).
+The organisation paid network fees of **≈0.17 XLM per new recipient** in the [29-account batch][tx-batch29] of 18 December 2026, **≈0.27 XLM** for a [single opening][tx-opening] on 22 December and **≈0.002 XLM** for the [next tranche][tx-nextTranche]. Separately, the contract transferred **1.6 XLM** to each new account (1.5 XLM locked for the account and trustline, 0.1 XLM available for the recipient's own fees).
 
 ## How it works
 
@@ -48,8 +51,8 @@ Two to three minutes on the hosted site. Keep both tabs in the same browser.
 
 Use Node.js 22.12 or newer and run `npm install` once from the repository root. In Windows PowerShell, use `npm.cmd` if the script execution policy blocks `npm`. The compiled contract is included.
 
-Run `npm run demo`. It takes about three minutes. On first use the script funds test accounts, buys test USDC on the Stellar exchange, deploys the contract and registers an officer.
-It prints transaction links, checks effects through Horizon and ends with a summary. Expect eight rows for the six numbered flows, including both exits and a separate comparison.
+Run `npm run demo`. It takes about four minutes. On first use the script funds test accounts, buys test USDC on the Stellar exchange, deploys the contract and registers an officer.
+It prints transaction links, checks effects through Horizon and ends with a summary. Expect nine rows: the six numbered flows, including both exits, and two comparisons.
 The failed transactions in flow 6 are expected. If the anchor is unreachable, the script marks cash-out `SKIPPED` and continues.
 
 ![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
@@ -202,7 +205,7 @@ The officer can scan or paste it into the panel. The wallet needs the network pa
 
 ## Tests
 
-On every push and pull request, GitHub Actions checks TypeScript, runs Vitest and the Python measurement tests, builds the site, tests the Rust contract and verifies the bundled Wasm checksum.
+On every push and pull request, GitHub Actions checks TypeScript, runs Vitest and the Python measurement tests, opens the built pages in a real browser, builds the site, tests the Rust contract and verifies the bundled Wasm checksum.
 
 Property tests cover these rules.
 
@@ -214,6 +217,7 @@ Property tests cover these rules.
 | Working directory | Command | Coverage |
 |---|---|---|
 | Repository root after `npm ci` | `npm test -- --pool=threads` | TypeScript tests |
+| Repository root | `npm run test:browser` | The two-tab walkthrough up to registration, in installed Chrome or Edge with the network limited to this computer |
 | Repository root | `npx tsc --noEmit` | Type checking |
 | Repository root | `npm run build:site` | Static site build |
 | Repository root | `python -m unittest discover -s scripts/measurements -p "test_*.py"` | Measurement tests |
@@ -265,16 +269,16 @@ Logic from those prototypes went into [lib.rs](contracts/disburser/src/lib.rs), 
 <!-- tx-links:start -->
 
 [tx-opening]: https://stellar.expert/explorer/testnet/tx/95c41975ece6a5049d7aca47eed8b294d3a3669e61a7f5bf1644e1a4f1b9c190
+[tx-todayFailed]: https://stellar.expert/explorer/testnet/tx/27a6f45f83324cc98c56e007944510cfec8fa8e80cf9c2773a50d5bca3569b80
+[tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
 [tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/4af5771915771fa9b6618f91ed8408205d6ed3c2e5a67f0a38f50f4e3eef1b6e
 [tx-batch8]: https://stellar.expert/explorer/testnet/tx/cbfa9de2de820a73f789c69bad243ab4e5e9f659e016f11a7595fb22079d8055
-[tx-cashOut]: https://stellar.expert/explorer/testnet/tx/a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0
-[tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/99ff0fbfb6c47dbe4ba024bb93812a8487c4b67ca3625f7a05b10838253ba59d
-[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/e19793e1771d37c812673718d3033a87abb9446ea32f01e7c8152e641290fe98
-[tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
-[tx-todayFailed]: https://stellar.expert/explorer/testnet/tx/27a6f45f83324cc98c56e007944510cfec8fa8e80cf9c2773a50d5bca3569b80
 [tx-todayOpened]: https://stellar.expert/explorer/testnet/tx/f0eabc147c16bf58d1c0952f7c0e1399eb179d3c4f16a09bd66fc9b78b523dab
 [tx-classicPresigned]: https://stellar.expert/explorer/testnet/tx/a2eb74d23e2e258c3a0ab18acd07e554d7a1a825b661ee20a257e297f21bed51
+[tx-cashOut]: https://stellar.expert/explorer/testnet/tx/a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0
+[tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/99ff0fbfb6c47dbe4ba024bb93812a8487c4b67ca3625f7a05b10838253ba59d
 [tx-moveWithoutFeeShare]: https://stellar.expert/explorer/testnet/tx/1ab7b319177948390312ede31123609f3c4ec757d28b4d500c107ac61d653a79
+[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/e19793e1771d37c812673718d3033a87abb9446ea32f01e7c8152e641290fe98
 [tx-batch30]: https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2
 
 <!-- tx-links:end -->

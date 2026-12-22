@@ -62,7 +62,7 @@ describe('landing page', () => {
     const guide = readFileSync(resolve(root, 'docs/TRYING.md'), 'utf8');
     const section = readme.split('## Try it yourself\n')[1]!.split('\n## ')[0]!;
     expect(section.match(/^### .+$/gm)).toEqual(['### 1. Two tabs, no phone', '### 2. One command: `npm run demo`']);
-    expect(section).toMatch(/three minutes/);
+    expect(section).toMatch(/four minutes/);
     expect(section).toContain('](docs/TRYING.md)');
     for (const kept of ['npm run kiosk', 'airplane mode', 'FARFIELD_KIOSK_PORT', "connect-src 'self'", 'Six phone checks', 'Send selected', 'Pay next tranche']) {
       expect(guide, kept).toContain(kept);
@@ -80,10 +80,9 @@ describe('landing page', () => {
         if (anchor && file.endsWith('.md')) expect(anchors(readFileSync(file, 'utf8')), `${name}: ${target}`).toContain(anchor);
       }
     }
-    const first = readme.split('\n').find((line) => line.startsWith('**Testnet demo**'))!;
-    for (const target of ['(#1-two-tabs-no-phone)', '(#2-one-command-npm-run-demo)', '(docs/TRYING.md#field-setup-no-internet-at-all)']) {
-      expect(first).toContain(target);
-    }
+    // The first screen offers the same routes before anything else.
+    const first = readme.split('**Try it** on Stellar testnet\n')[1]!.split('\n\n')[0]!;
+    for (const route of ['(#1-two-tabs-no-phone)', '`npm run demo`', '(docs/TRYING.md)']) expect(first).toContain(route);
   });
 
   it('hides the README and evidence links while REPO_URL is empty', () => {
@@ -108,8 +107,9 @@ describe('landing page', () => {
     const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
     const intro = readme.split('\n').slice(0, 25).join('\n');
     const hero = html.split('<section id="top"')[1]!.split('</section>')[0]!;
+    expect(hero).toContain('Testnet demo');
+    expect(intro).toContain('on Stellar testnet');
     for (const text of [intro, hero]) {
-      expect(text).toContain('Testnet demo');
       expect(text).not.toMatch(/no mainnet|no real funds|to be added|MoneyGram/i);
     }
     expect(SITE_URL).toBe('https://www.farfield.cash');
