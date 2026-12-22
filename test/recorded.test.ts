@@ -14,13 +14,23 @@ const html = (repoUrl = '', recorded = run) => recordedRunHtml({
   run: recorded, outcome: (hash) => checkFrozen(hash, readFrozen(hash)), styles: source('recorded.css'), script: source('recorded-page.js'), repoUrl,
 });
 const data = (page: string) => JSON.parse(/<script type="application\/json" id="run">([\s\S]*?)<\/script>/.exec(page)![1]!) as {
-  steps: Array<{ html: string; transactions: Array<{ label: string; failed: boolean; ledger: number; record?: string }> }> };
+  steps: Array<{ html: string; transactions: Array<{ label: string; failed: boolean; ledger: number; time: string; record?: string }> }> };
 
 describe('recorded run', () => {
   it('says what it is, above every screen', () => {
     expect(recordedLabel(run.recordedAt)).toBe('Recorded run, 22 Dec 2026. Real testnet transactions, not live.');
     expect(html()).toContain(`id="recorded-label">${recordedLabel(run.recordedAt)}</p>`);
     expect(source('recorded.css')).toMatch(/\.recorded-label \{\s*position: sticky; top: 0;/);
+  });
+
+  it('says which clock the screens and the ledger show', () => {
+    expect(html()).toContain('<p class="recorded-note">The screens show local time, UTC+3. Ledger times are UTC.</p>');
+    // Read from the recording: another place, or none where the two clocks agree.
+    const at = (shown: string) => html('', { ...run, steps: run.steps.map((step) => ({ ...step, html: step.html.replace('12/22/2026, 2:52:02 PM', shown) })) });
+    expect(at('12/22/2026, 6:22:02 AM')).toContain('local time, UTC−5:30.');
+    expect(at('12/22/2026, 11:52:02 AM')).not.toContain('class="recorded-note"');
+    // Every step that lists transactions gives their time in UTC, as the note says.
+    for (const { transactions } of data(html()).steps) for (const { time } of transactions) expect(time).toMatch(/^\d\d:\d\d:\d\d UTC$/);
   });
 
   it('shows only transactions whose ledger record holds', () => {

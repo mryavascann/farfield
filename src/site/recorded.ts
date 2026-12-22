@@ -33,6 +33,15 @@ export const recordedLabel = (recordedAt: string) => label('Recorded run', recor
 /** Next to screens that are drawn again with the values of the run. */
 export const valuesLabel = (recordedAt: string) => label('Values from the recorded run', recordedAt);
 
+/** How far the clock on the screens is from UTC, read from a payment that a screen shows: its time as written and as data. */
+function clockNote(steps: RecordedStep[]): string {
+  const [, moment = '', shown = ''] = steps.map(({ html }) => /<time datetime="([^"]+)">([^<]+)</.exec(html)).find(Boolean) ?? [];
+  const minutes = Math.round((Date.parse(`${shown} UTC`) - Date.parse(moment)) / 60_000);
+  if (!minutes) return '';
+  const [hours, rest] = [Math.floor(Math.abs(minutes) / 60), Math.abs(minutes) % 60];
+  return `The screens show local time, UTC${minutes < 0 ? '−' : '+'}${hours}${rest ? `:${String(rest).padStart(2, '0')}` : ''}. Ledger times are UTC.`;
+}
+
 export const recordedPolicy = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -54,6 +63,7 @@ export function recordedRunHtml(input: {
       };
     }),
   }));
+  const note = clockNote(run.steps);
   const data = JSON.stringify({ styles: run.styles, steps }).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="en">
@@ -84,7 +94,8 @@ export function recordedRunHtml(input: {
         <p class="recorded-nav">
           <button type="button" id="previous">Back</button>
           <button type="button" id="next">Next</button>
-        </p>
+        </p>${note && `
+        <p class="recorded-note">${note}</p>`}
       </section>
       <figure class="recorded-screen">
         <figcaption id="screen-name"></figcaption>

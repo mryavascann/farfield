@@ -38,6 +38,7 @@
 .recorded-txs .failed strong { color: var(--err); }
 .recorded-txs a { margin-right: 20px; padding: 11px 0; font-weight: 700; text-underline-offset: 4px; }
 
+.recorded .recorded-note { margin-top: 20px; color: var(--muted); font-size: 1rem; font-weight: 500; text-wrap: balance; }
 .recorded-nav { display: flex; }
 .recorded-text .recorded-nav { margin-top: 28px; }
 .recorded-nav button {
