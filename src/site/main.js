@@ -23,6 +23,14 @@
 
   /* ---------------------------------------------------------------- the rest of the page */
 
+  // A photograph that cannot come leaves its colours, not the sign of a broken picture over a heading without its foot.
+  for (const image of all('img')) {
+    const show = () => image.parentElement.classList.toggle('bare', !image.naturalWidth);
+    image.addEventListener('error', show);
+    image.addEventListener('load', show);
+    if (image.complete && image.currentSrc) show();
+  }
+
   // A link into closed details opens them first.
   const openLinkedDetails = () => {
     const target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));

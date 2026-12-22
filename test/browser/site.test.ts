@@ -37,13 +37,15 @@ let origin: string;
 let browser: Browser;
 let page: Page;
 let served: string[] = [];
+/** Files the server does not have for now. */
+let missing = /^$/;
 
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), 'farfield-site-'));
   await buildSite(folder);
   server = createServer((request, response) => {
     const name = new URL(request.url!, 'http://localhost').pathname.slice(1) || 'index.html';
-    readFile(join(folder, name)).then((body) => {
+    (missing.test(name) ? Promise.reject(new Error(name)) : readFile(join(folder, name))).then((body) => {
       served.push(name);
       response.writeHead(200, { 'content-type': TYPES[extname(name)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
     }, () => response.writeHead(404).end());
@@ -65,6 +67,8 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
+  missing = /^$/;
+  await page.send('Network.setBypassServiceWorker', { bypass: false });
   await motion('no-preference');
   await page.send('Emulation.setScriptExecutionDisabled', { value: false });
 });
@@ -300,9 +304,11 @@ async function hardToRead(): Promise<string[]> {
   const picture = async () => (await page.screenshot()).toString('base64');
   const words = await page.run(() => {
     const found: { name: string; color: string; need: number; boxes: number[][] }[] = [];
+    // Before the payment opens, its half of the ledger is cut away.
+    const closed = parseFloat(document.querySelector<HTMLElement>('.stage')!.style.getPropertyValue('--open')) < 1;
     for (const e of document.querySelectorAll<HTMLElement>('body *')) {
       const style = getComputedStyle(e);
-      if (e.closest('.visually-hidden, .split, .phone, .panel') || style.visibility !== 'visible') continue;
+      if (e.closest('.visually-hidden, .split, .phone, .panel') || style.visibility !== 'visible' || (closed && e.closest('.after'))) continue;
       const boxes: number[][] = [];
       for (const node of e.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE || !node.textContent!.trim()) continue;
@@ -342,7 +348,7 @@ async function hardToRead(): Promise<string[]> {
     for (const { name, color, need, boxes } of list) {
       const [r = 0, g = 0, b = 0, alpha = 1] = color.match(/[\d.]+/g)!.map(Number);
       const all: number[] = [];
-      let pixels = 0;
+      let [pixels, lost] = [0, 0];
       for (const [left, top, right, bottom] of boxes) {
         const area = [left!, top!, right! - left!, bottom! - top!] as const;
         pixels += area[2] * area[3];
@@ -350,6 +356,8 @@ async function hardToRead(): Promise<string[]> {
         for (let i = 0; i < a.length; i += 4) {
           const back = [z[i]!, z[i + 1]!, z[i + 2]!] as const;
           const own = [r, g, b].map((value, at) => value * alpha + back[at]! * (1 - alpha)) as [number, number, number];
+          // Words in the colour of what is behind them leave no letters to find.
+          if (Math.max(...own.map((value, at) => Math.abs(value - back[at]!))) < 24) lost += 1;
           // The middle of a stroke: the letter's own colour is there, and it was not there without the words.
           if (Math.max(...own.map((value, at) => Math.abs(value - a[i + at]!))) > 24) continue;
           if (Math.max(...back.map((value, at) => Math.abs(value - a[i + at]!))) < 12) continue;
@@ -357,8 +365,11 @@ async function hardToRead(): Promise<string[]> {
           all.push((high! + 0.05) / (low! + 0.05));
         }
       }
-      // Fewer than this are not letters of this text: it is under something else.
-      if (all.length < pixels * 0.03) continue;
+      // Fewer than this are not letters of this text: it is under something else, or nobody can see it.
+      if (all.length < pixels * 0.03) {
+        if (lost > pixels / 2) hard.push(`not to be seen: ${name}`);
+        continue;
+      }
       // One bright leaf behind a letter does not make a word hard to read.
       const worst = all.sort((p, q) => p - q)[Math.floor(all.length * 0.03)];
       if (worst !== undefined && worst < need) hard.push(`${worst.toFixed(2)} of ${need}: ${name}`);
@@ -420,8 +431,8 @@ describe('every window', () => {
     expect(found).toEqual({});
   });
 
-  it.each([[320, 640], [390, 844], [768, 1024], [1440, 900], [1920, 1080]])('%i × %i keeps the words readable on the photographs', async (width, height) => {
-    await open(width, height);
+  /** Go through the whole page, and through every stop of the visit, and note what is hard to read. */
+  async function readAll(height: number): Promise<Record<string, string[]>> {
     // Pictures are taken at once, so nothing may be on its way from one colour to another.
     await page.run(() => {
       const still = document.createElement('style');
@@ -433,13 +444,14 @@ describe('every window', () => {
       const problems = await hardToRead();
       if (problems.length) found[label] = problems;
     };
-    if (await live()) {
+    const inOnePlace = await live();
+    if (inOnePlace) {
       for (const point of STOPS) {
         await scrollToPoint(point);
         await note(`the visit at ${point}`);
       }
     }
-    const [from, to] = await page.run(() => [document.querySelector<HTMLElement>('#signal')!.offsetTop, document.documentElement.scrollHeight - innerHeight]);
+    const [from, to] = await page.run((first) => [document.querySelector<HTMLElement>(first)!.offsetTop, document.documentElement.scrollHeight - innerHeight], inOnePlace ? '#signal' : '#visit');
     for (let top = from!; ; top += height * 0.6) {
       await page.run((y) => scrollTo({ top: y, behavior: 'instant' }), Math.min(top, to!));
       await until(() => page.run(() => [...document.images].every((image) => {
@@ -450,7 +462,23 @@ describe('every window', () => {
       await note(`${Math.round(Math.min(top, to!))} px down`);
       if (top >= to!) break;
     }
-    expect(found).toEqual({});
+    return found;
+  }
+
+  it.each([[320, 640], [390, 844], [768, 1024], [844, 390], [1440, 900], [1920, 1080]])('%i × %i keeps the words readable on the photographs', async (width, height) => {
+    await open(width, height);
+    expect(await readAll(height)).toEqual({});
+  });
+
+  // A laptop or a phone on its side has no photograph while it is offline: only the small ones are kept.
+  it.each([[390, 844], [768, 1024], [844, 390], [1024, 768], [1440, 900]])('%i × %i keeps the words readable when no photograph comes', async (width, height) => {
+    missing = /^img\//;
+    await page.send('Network.setBypassServiceWorker', { bypass: true });
+    await open(width, height);
+    expect(await page.run(() => [...document.images].filter((image) => image.naturalWidth > 0).length)).toBe(0);
+    expect(await readAll(height)).toEqual({});
+    // No sign of a broken picture and no description lies over the heading; a screen reader still has the description.
+    expect(await page.run(() => [...document.images].filter((image) => image.complete && getComputedStyle(image).opacity !== '0').map((image) => image.currentSrc))).toEqual([]);
   });
 
   it.each([[1440, 900], [390, 844]])('reaches every control with the keyboard at %i × %i and shows where it is', async (width, height) => {

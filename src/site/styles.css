@@ -92,6 +92,14 @@ ul { list-style: none; }
 }
 .photo, .photo > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .photo > img { object-fit: cover; object-position: var(--x) var(--y); }
+/* Before a photograph comes, and where none can, its sky and its land are there as colours: the words stay readable. */
+.valley-evening, .valley-morning { --sky-ends: calc(120px + var(--title) * 0.981); --land: calc(var(--sky-ends) + 60px); }
+.valley-evening { background: linear-gradient(#f3eae1, #efdfcd var(--sky-ends), #1f453f var(--land), #27301f); }
+.valley-morning { background: linear-gradient(#d2e0ec, #e8e8e6 var(--sky-ends), #3a564f var(--land), #2f3826); }
+.valley-night { background: linear-gradient(#014255, #254853 37%, #0c2127 52%, #151e18); }
+.far { background: #1d140d; }
+.bare > img { opacity: 0 !important; }
+.bare ~ .sky { -webkit-mask: none; mask: none; }
 
 /* The heading stands in the sky: the mountains cover its foot. */
 .sky {
@@ -460,6 +468,8 @@ button.attest::after { content: ""; position: absolute; top: -16px; left: -14px;
   .title small { margin-bottom: 8px; font-size: 26px; }
   .scene-night .title, .scene-table .title, .scene-morning .title { --size: min(21.4vw, calc(var(--vh) * 11.4)); }
   .hand { left: calc(50% - var(--hand) * 0.643); }
+  .valley-evening, .valley-morning { --sky-ends: var(--hand-top); --land: calc(var(--hand-top) + 120px); }
+  .after .photo { --sky-ends: 60%; --land: 100%; }
 
   .words, .scene-table .words, .scene-morning .words { top: var(--words); right: var(--gutter); bottom: 0; width: auto; font-size: 16.5px; line-height: 1.36; pointer-events: none; }
   .words a, .words button { pointer-events: auto; }
@@ -561,6 +571,7 @@ button.attest::after { content: ""; position: absolute; top: -16px; left: -14px;
 @media (max-height: 500px) and (min-aspect-ratio: 301/400) {
   .visit { --title: min(15.2vw, 120px); --hand: 384px; }
   .scene { --seen: calc(var(--u) * 700); height: 480px; min-height: 0; }
+  .valley-evening, .valley-morning { --sky-ends: calc(68px + var(--title) * 0.87); --land: calc(var(--sky-ends) + 24px); }
   .hand { left: auto; right: calc(var(--gutter) * 0.5); }
   .words, .scene-morning .words { top: 196px; width: 46vw; font-size: 15.5px; }
   .words .go { flex-direction: row; align-items: center; margin-top: 0.8em; white-space: nowrap; }

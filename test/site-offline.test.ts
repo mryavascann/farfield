@@ -84,7 +84,8 @@ describe('hosted offline build', () => {
     );
     expect(sw.skipWaiting).toHaveBeenCalledOnce();
     for (const asset of assets) expect((await readFile(resolve(output, asset))).byteLength).toBeGreaterThan(0);
-    // The photographs for larger windows are published but not stored: a phone never shows them.
+    // The photographs for larger windows are published but not stored. A phone on its side asks for them too;
+    // offline it shows their colours instead (see the tests of the landing page in a browser).
     for (const name of LARGE_IMAGES) expect((await readFile(resolve(output, `img/${name}`))).byteLength).toBeGreaterThan(0);
     const stored = await Promise.all(PHONE_IMAGES.map(async (name) => (await readFile(resolve(output, `img/${name}`))).byteLength));
     expect(stored.reduce((sum, bytes) => sum + bytes, 0)).toBeLessThan(600_000);
