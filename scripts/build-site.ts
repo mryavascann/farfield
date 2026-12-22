@@ -10,11 +10,13 @@ import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { embedConfig } from '../server/kiosk-server';
-import { PRODUCT_NAME, REPO_URL } from '../src/core/brand';
+import { PRODUCT_NAME, RECORDED_PAGE, REPO_URL } from '../src/core/brand';
 import { TEST_ANCHOR, TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { wasmSha256Hex } from '../src/core/org-setup';
 import { testnetPanelConfig } from '../src/org/config';
 import { SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
+import { recordedRunHtml, type RecordedRun } from '../src/site/recorded';
+import { checkFrozen, readFrozen } from './lib/frozen';
 import { bundlePage, ROOT } from './lib/page';
 
 const OUT = resolve(ROOT, 'site');
@@ -71,6 +73,15 @@ async function indexHtml(): Promise<string> {
   const html = siteIndexHtml({ styles, script: script.replace(/<\/(script)/gi, '<\\/$1'), repoUrl: REPO_URL });
   const policy = siteIndexCsp();
   return withManifest(html.replace(`content="${policy}"`, `content="${policy}; manifest-src 'self'"`));
+}
+
+/** Every transaction the recorded run shows is checked against its ledger record; one that does not hold stops the build. */
+async function recordedHtml(): Promise<string> {
+  const [run, base, own, script] = await Promise.all(
+    ['recorded-run.json', 'styles.css', 'recorded.css', 'recorded-page.js'].map((name) => readFile(resolve(SITE_SRC, name), 'utf8')));
+  return recordedRunHtml({
+    run: JSON.parse(run!) as RecordedRun, outcome: (hash) => checkFrozen(hash, readFrozen(hash)), styles: `${base}\n${own}`, script: script!, repoUrl: REPO_URL,
+  });
 }
 
 function pngChunk(type: string, data: Buffer): Buffer {
@@ -169,6 +180,8 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
     imageBytes += image.byteLength;
   }
   files.set('sw.js', await serviceWorker(files));
+  // After the service worker, so a phone does not store it for offline use.
+  files.set(RECORDED_PAGE, await recordedHtml());
   await mkdir(resolve(output, 'img'), { recursive: true });
   for (const [name, body] of files) {
     await writeFile(resolve(output, name), body);

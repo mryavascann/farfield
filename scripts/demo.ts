@@ -22,7 +22,7 @@
  * Results: .farfield/runs/<time>.json and .farfield/runs/latest.json (no secret keys,
  * no JWT, no recovery words).
  */
-import { PRODUCT_NAME } from '../src/core/brand';
+import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../src/core/brand';
 import { Account, Asset, Keypair, Operation, TransactionBuilder } from '@stellar/stellar-sdk';
 import { createHorizon } from '../src/recipient/horizon';
 import { FEE_SHARE_XLM, MIN_KEEP_XLM, buildMovePayment, validateMove } from '../src/recipient/move';
@@ -43,6 +43,7 @@ import { claimId } from '../src/core/claim';
 import { checkPayoutEffects } from '../src/core/effects';
 import { openingToScVal, trancheToScVal, type CallResult, type Opening } from '../src/core/disburser';
 import { failureMentions } from '../src/core/host-errors';
+import { openingRent, readPrice } from '../src/core/rent';
 import { ACCOUNT_OPENING_STROOPS, TESTNET, USDC, fromStroops, toStroops } from '../src/core/network';
 import {
   accountExists,
@@ -953,11 +954,25 @@ function indexOf(hay: Uint8Array, needle: Uint8Array): number {
 
 // ---------------------------------------------------------------- main
 
+/** The recorded run stays checkable whatever the test network does today. */
+const RECORDED = `The published run does not depend on today's test network. Check its transactions without a network:
+  npm run evidence:verify
+or watch it: ${SITE_URL}/${RECORDED_PAGE}`;
+
+/** Storage rent is almost all of an opening's fee, and testnet's price moves a hundredfold with the state it holds. */
+async function showPrice(): Promise<void> {
+  const price = await readPrice(rpcServer).catch(() => undefined);
+  if (!price) return console.log('The test network did not return its prices.\n');
+  const xlm = Number(openingRent(price.settings)) / 10_000_000;
+  console.log(`Opening one account costs about ${xlm.toFixed(2)} test XLM in storage rent now. The sender starts with 10,000 test XLM; --fresh makes a new one.\n`);
+}
+
 async function main(): Promise<number> {
   const fresh = process.argv.includes('--fresh');
   const startedAt = new Date().toISOString();
   const t0 = Date.now();
   console.log(`${PRODUCT_NAME} demo on Stellar TESTNET\n`);
+  await showPrice();
   const minimumUsdc = FLOW2_AMOUNT + FLOW3_AMOUNT + BigInt(BATCH_SIZE) * BATCH_AMOUNT + toStroops(COMPARISON_AMOUNT)
     + 2n * CAP_PREPARATION_AMOUNT + REJECTION_SIMULATION_FLOAT;
   const org = await ensureOrganization({ fresh, minimumUsdc });
@@ -1016,6 +1031,7 @@ async function main(): Promise<number> {
       .join(', ')})`,
   );
   console.log(`Run saved to ${file}`);
+  if (!pass) console.log(`\n${RECORDED}`);
   if (process.argv.includes('--write-evidence')) console.log(`Evidence written to ${writeEvidence(file)}`);
   return pass ? 0 : 1;
 }
@@ -1023,7 +1039,8 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (err: unknown) => {
-    console.error('demo failed:', err instanceof Error ? err.message : err);
+    console.error('demo failed during setup:', err instanceof Error ? err.message : err);
+    console.error(`\n${RECORDED}`);
     process.exit(1);
   },
 );

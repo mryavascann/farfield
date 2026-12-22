@@ -29,7 +29,7 @@ import {
   type WriteRequest,
 } from './chain';
 import { readPanelConfig, type PanelConfig } from './config';
-import { explainError } from './errors';
+import { explainError, isNetworkTrouble, type Explained } from './errors';
 import {
   STORAGE_KEY,
   addRegistration,
@@ -88,6 +88,13 @@ function start(root: HTMLElement, config: PanelConfig): void {
     if (!storage.save(next)) return false;
     state = next;
     return true;
+  }
+
+  /** Explain why a step was not completed. */
+  function explain(e: unknown): Explained {
+    const x = explainError(e);
+    ui.networkTrouble = isNetworkTrouble(x);
+    return x;
   }
 
   function current(org: OrgState): boolean {
@@ -175,10 +182,11 @@ function start(root: HTMLElement, config: PanelConfig): void {
         const s = state!.setup;
         if (!set({ ...state!, setup: { ...s, done: [...s.done, step], txs: { ...s.txs, ...res.txs }, contractId: res.contractId ?? s.contractId } })) break;
         ui.stepStatus[step] = res.skipped ? 'skipped' : 'done';
+        ui.networkTrouble = false;
       } catch (e) {
         if (!current(org)) break;
         ui.stepStatus[step] = 'failed';
-        set({ ...state!, setup: { ...state!.setup, error: { step, message: explainError(e).text } } });
+        set({ ...state!, setup: { ...state!.setup, error: { step, message: explain(e).text } } });
         break;
       }
       render();
@@ -467,6 +475,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         ui.submitting = false;
       }
       if (!current(org) || !set(settleWrite(state!, true, now()))) throw new TxUnknownError(pending.hash);
+      ui.networkTrouble = false;
       for (const it of pending.items) {
         delete ui.claims[it.recipient];
         if (request.kind === 'opening') clearSelection(it.recipient, false);
@@ -631,7 +640,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         render();
         checks.push(checkEffects(block, hash, batch));
       } catch (e) {
-        const x = explainError(e);
+        const x = explain(e);
         block.title = e instanceof TxUnknownError ? copy.checkingEarlier :
           fill(copy.batchFailed, { ...label, name: x.name, text: x.text });
         if (x.hash) block.hash = x.hash;
@@ -685,7 +694,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (!current(org)) return;
       if (!credited) ui.rowMessages[recipient] = { text: fill(copy.effectsMissing, { problems: 'account_credited' }), kind: 'alert', hash };
     } catch (e) {
-      const x = explainError(e);
+      const x = explain(e);
       ui.rowMessages[recipient] = { text: errorLine(x), kind: 'alert', hash: x.hash };
     } finally {
       ui.rowBusy[recipient] = false;
@@ -708,7 +717,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.officerNotice = { text: copy.unbound, kind: 'status' };
       ui.rowMessages[recipient] = { text: copy.unbound, kind: 'status', hash };
     } catch (e) {
-      const x = explainError(e);
+      const x = explain(e);
       ui.rowMessages[recipient] = { text: errorLine(x), kind: 'alert', hash: x.hash };
     } finally {
       ui.rowBusy[recipient] = false;
@@ -757,7 +766,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       }));
     } catch (e) {
       if (e instanceof Error && e.message === copy.alreadyOpen) ui.accountStatus[reg.recipient] = 'open';
-      ui.compareError = errorLine(explainError(e));
+      ui.compareError = errorLine(explain(e));
     } finally {
       ui.compareBusy = null;
       render();
@@ -793,7 +802,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         ui.compareResult = { recipient: reg.recipient, effects: { warning: errorLine(explainError(e)) } };
       }
     } catch (e) {
-      ui.compareError = errorLine(explainError(e));
+      ui.compareError = errorLine(explain(e));
     } finally {
       ui.compareBusy = null;
       void checkEarlier();

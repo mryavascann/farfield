@@ -1,0 +1,66 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
+import { TxFailedError, TxUnknownError } from '../src/core/submit';
+import { NetworkTooExpensive } from '../src/core/rent';
+import { explainError, isNetworkTrouble } from '../src/org/errors';
+import { recordedLabel, recordedRunHtml, type RecordedRun } from '../src/site/recorded';
+
+const source = (name: string) => readFileSync(resolve(import.meta.dirname, '../src/site', name), 'utf8');
+const run = JSON.parse(source('recorded-run.json')) as RecordedRun;
+const html = (repoUrl = '', recorded = run) => recordedRunHtml({
+  run: recorded, outcome: (hash) => checkFrozen(hash, readFrozen(hash)), styles: source('recorded.css'), script: source('recorded-page.js'), repoUrl,
+});
+const data = (page: string) => JSON.parse(/<script type="application\/json" id="run">([\s\S]*?)<\/script>/.exec(page)![1]!) as {
+  steps: Array<{ html: string; transactions: Array<{ label: string; failed: boolean; ledger: number; record?: string }> }> };
+
+describe('recorded run', () => {
+  it('says what it is, above every screen', () => {
+    expect(recordedLabel(run.recordedAt)).toBe('Recorded run, 22 Dec 2026. Real testnet transactions, not live.');
+    expect(html()).toContain(`id="recorded-label">${recordedLabel(run.recordedAt)}</p>`);
+    expect(source('recorded.css')).toMatch(/\.recorded-label \{\s*position: sticky; top: 0;/);
+  });
+
+  it('shows only transactions whose ledger record holds', () => {
+    const shown = data(html()).steps.flatMap((step) => step.transactions);
+    expect(shown.length).toBe(run.steps.flatMap((step) => step.transactions).length);
+    expect(shown.filter((tx) => tx.failed).map((tx) => tx.label)).toEqual(['Plain payment']);
+    expect(shown.find((tx) => tx.label === 'Opening and first payment')).toMatchObject({ failed: false, ledger: 6_382_437 });
+    const changed = structuredClone(run);
+    changed.steps[5]!.transactions[0]!.hash = 'a'.repeat(64);
+    expect(() => html('', changed)).toThrow();
+  });
+
+  it('holds no private data, no scripts in the screens and nothing to operate', () => {
+    const page = html();
+    expect(page).not.toMatch(/\bS[A-Z2-7]{55}\b/);
+    expect(page).not.toMatch(/https?:\/\/(?!stellar\.expert\/)/);
+    expect(page.match(/<script/g)).toHaveLength(2);
+    for (const step of data(page).steps) {
+      expect(step.html).not.toMatch(/<script|\son[a-z]+=/i);
+      expect(step.html).not.toMatch(/<(?:a|button|input|select|summary|textarea)(?! tabindex="-1")[\s>]/);
+    }
+  });
+
+  it('links the kept records once the repository has an address', () => {
+    expect(html()).not.toContain('docs/ledger');
+    expect(data(html('https://example.org/farfield/')).steps[5]!.transactions[0]!.record).toMatch(/^https:\/\/example\.org\/farfield\/blob\/main\/docs\/ledger\/[0-9a-f]{64}\.json$/);
+  });
+});
+
+describe('when the panel points to it', () => {
+  it.each<[string, unknown, boolean]>([
+    ['a price the account cannot pay', new NetworkTooExpensive(2n, 1n), true],
+    ['no network', new TypeError('Failed to fetch'), true],
+    ['an overloaded Horizon', new Error('Horizon 504 for /accounts'), true],
+    ['no answer from friendbot', new Error('friendbot failed for G: 503'), true],
+    ['an unknown outcome', new TxUnknownError('a'.repeat(64)), true],
+    ['a transaction the network dropped', new TxFailedError('send ERROR', 'a'.repeat(64)), true],
+    ['the contract\'s own refusal', new Error('HostError: Error(Contract, #4)'), false],
+    ['a used signature', new Error('nonce already exists for address'), false],
+    ['a problem in this browser', new Error('This browser did not save the registration.'), false],
+  ])('%s', (_what, error, expected) => {
+    expect(isNetworkTrouble(explainError(error))).toBe(expected);
+  });
+});

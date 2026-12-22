@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "setup": "tsx scripts/setup.ts",
     "demo": "tsx scripts/demo.ts",
+    "rent": "tsx scripts/rent-price.ts",
     "evidence:sync": "node --experimental-strip-types scripts/evidence-sync.ts",
     "evidence": "tsx scripts/evidence.ts",
     "evidence:freeze": "tsx scripts/evidence-freeze.ts",

@@ -21,7 +21,9 @@ When the organisation is back online, it sets the amount and sends **one transac
 
 ## Who pays
 
-The organisation paid network fees of **≈0.17 XLM per new recipient** in the [29-account batch][tx-batch29] of 18 December 2026, **≈0.27 XLM** for a [single opening][tx-opening] on 22 December and **≈0.002 XLM** for the [next tranche][tx-nextTranche]. Separately, the contract transferred **1.6 XLM** to each new account (1.5 XLM locked for the account and trustline, 0.1 XLM available for the recipient's own fees).
+The organisation pays the network fee. On Stellar's **test network** that was **≈0.17 XLM per new recipient** in the [29-account batch][tx-batch29] of 18 December 2026, **≈0.27 XLM** for a [single opening][tx-opening] and **≈0.002 XLM** for the [next tranche][tx-nextTranche] on the morning of 22 December. Separately, the contract transferred **1.6 XLM** to each new account (1.5 XLM locked for the account and trustline, 0.1 XLM available for the recipient's own fees).
+
+*Testnet fees are not mainnet fees (22 December 2026).* Almost all of an opening's fee is rent for the records it stores, and each network prices rent by how much it already holds. Testnet passed its target size that morning, so the same kind of opening cost 13 test XLM less than two hours later. By mainnet's settings, read the same day, that rent is **≈0.03 XLM**. `npm run rent` reads both prices again.
 
 ## How it works
 
@@ -53,7 +55,7 @@ Use Node.js 22.12 or newer and run `npm install` once from the repository root. 
 
 Run `npm run demo`. It takes about four minutes. On first use the script funds test accounts, buys test USDC on the Stellar exchange, deploys the contract and registers an officer.
 It prints transaction links, checks effects through Horizon and ends with a summary. Expect nine rows: the six numbered flows, including both exits, and two comparisons.
-The failed transactions in flow 6 are expected. If the anchor is unreachable, the script marks cash-out `SKIPPED` and continues.
+The failed transactions in flow 6 are expected. If the anchor is unreachable, the script marks cash-out `SKIPPED` and continues. When testnet is down or too expensive, `npm run evidence:verify` checks the published run without a network, and the site shows [a recorded run](https://www.farfield.cash/recorded.html).
 
 ![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
 
