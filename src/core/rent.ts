@@ -107,9 +107,10 @@ export function feeWithRoom(simulated: bigint, settings: RentSettings): bigint {
   return simulated + simulated / 4n + ceilDiv(LEDGERS_TO_LAND * EXTENDED_KB * rentPerKb(settings), settings.denominator);
 }
 
-/** The resource fee to declare, with room, within what the payer holds. */
-export async function resourceFeeWithRoom(server: rpc.Server, simulated: bigint, inclusionFee: bigint, payer: Keypair): Promise<bigint> {
-  const { settings, available } = await readPrice(server, payer);
+/** The resource fee to declare, with room, within what the payer holds beyond the XLM that the call itself moves. */
+export async function resourceFeeWithRoom(server: rpc.Server, simulated: bigint, inclusionFee: bigint, payer: Keypair, moved = 0n): Promise<bigint> {
+  const { settings, available: held } = await readPrice(server, payer);
+  const available = held - moved;
   const offered = envelopeFee(inclusionFee);
   if (simulated + offered > available) throw new NetworkTooExpensive(simulated + offered, available);
   const fee = feeWithRoom(simulated, settings);
@@ -153,11 +154,11 @@ export function signForFee(
 }
 
 /** The SDK's `prepareTransaction` with room in the declared fee, signed by the account that pays it. */
-export async function signWithRoom(server: rpc.Server, tx: Transaction, payer: Keypair): Promise<Transaction | FeeBumpTransaction> {
+export async function signWithRoom(server: rpc.Server, tx: Transaction, payer: Keypair, moved = 0n): Promise<Transaction | FeeBumpTransaction> {
   const simulation = await server.simulateTransaction(tx);
   if (!rpc.Api.isSimulationSuccess(simulation)) throw new Error('error' in simulation ? simulation.error : 'simulation failed');
   const inclusionFee = BigInt(tx.fee);
-  const fee = await resourceFeeWithRoom(server, BigInt(simulation.minResourceFee), inclusionFee, payer);
+  const fee = await resourceFeeWithRoom(server, BigInt(simulation.minResourceFee), inclusionFee, payer, moved);
   return signForFee((resourceFee) => {
     simulation.transactionData.setResourceFee(resourceFee);
     return rpc.assembleTransaction(tx, simulation).build();

@@ -2,10 +2,10 @@ import { Keypair } from '@stellar/stellar-sdk';
 import type { Disburser } from '../src/core/disburser';
 import { USDC } from '../src/core/network';
 import { openingRent, readPrice, type RentSettings } from '../src/core/rent';
-import { fundWithFriendbot, sacBalance, sacTransfer, submitClassic, usdcBalance } from '../src/core/testnet';
+import { accountExists, fundWithFriendbot, sacBalance, sacTransfer, submitClassic, usdcBalance } from '../src/core/testnet';
 
 vi.mock('../src/core/testnet', () => ({
-  sacBalance: vi.fn(), sacTransfer: vi.fn(), usdcBalance: vi.fn(), fundWithFriendbot: vi.fn(), submitClassic: vi.fn(), rpcServer: {},
+  accountExists: vi.fn(), sacBalance: vi.fn(), sacTransfer: vi.fn(), usdcBalance: vi.fn(), fundWithFriendbot: vi.fn(), submitClassic: vi.fn(), rpcServer: {},
 }));
 vi.mock('../src/core/rent', async (original) => ({ ...await original<object>(), readPrice: vi.fn() }));
 
@@ -69,11 +69,13 @@ describe('test XLM for a new organisation', () => {
     while (openingRent(settings(bytes)) < BigInt(Math.round(xlm * 1e7))) bytes += 1_000_000n;
     return settings(bytes);
   };
-  const funded = async (xlm: number | Error) => {
+  /** `held`: spendable XLM of an account that an interrupted setup left behind. */
+  const funded = async (xlm: number | Error, held?: number) => {
+    vi.mocked(accountExists).mockResolvedValue(held !== undefined);
     vi.mocked(fundWithFriendbot).mockReset().mockResolvedValue();
     vi.mocked(submitClassic).mockReset().mockResolvedValue({ hash: 'hash' });
     if (xlm instanceof Error) vi.mocked(readPrice).mockRejectedValue(xlm);
-    else vi.mocked(readPrice).mockResolvedValue({ settings: costing(xlm), available: 0n });
+    else vi.mocked(readPrice).mockResolvedValue({ settings: costing(xlm), available: BigInt(held ?? 9_999) * 10_000_000n });
     const owner = Keypair.random().publicKey();
     await fundForPrice(owner, 10n);
     return { owner, accounts: vi.mocked(fundWithFriendbot).mock.calls.map(([key]) => key), merges: vi.mocked(submitClassic).mock.calls };
@@ -85,6 +87,25 @@ describe('test XLM for a new organisation', () => {
       expect(accounts).toEqual([owner]);
       expect(merges).toEqual([]);
     }
+  });
+
+  it('is completed when an earlier attempt stopped halfway', async () => {
+    for (const [price, held, extra] of [[1_500, 9_999, 1], [2_500, 19_998, 1], [1_500, 19_998, 0], [50_000, 29_997, 2], [50_000, 49_995, 0], [14.5, 200, 0]] as const) {
+      const { owner, accounts, merges } = await funded(price, held);
+      expect(accounts).not.toContain(owner);
+      expect([price, held, accounts.length, merges.length]).toEqual([price, held, extra, extra]);
+    }
+    vi.mocked(accountExists).mockResolvedValue(false);
+    vi.mocked(readPrice).mockResolvedValue({ settings: costing(50_000), available: 99_990_000_000n });
+    vi.mocked(fundWithFriendbot).mockReset().mockResolvedValueOnce().mockRejectedValueOnce(new Error('friendbot failed for G: 429')).mockResolvedValue();
+    let merged = 0;
+    vi.mocked(submitClassic).mockReset().mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      merged++;
+      return { hash: 'hash' };
+    });
+    await expect(fundForPrice(Keypair.random().publicKey(), 10n)).rejects.toThrow('friendbot failed');
+    expect(merged).toBe(3); // the others have finished, so a new attempt counts what they brought
   });
 
   it('is topped up from more test accounts, five in all at most, when storage is dear', async () => {

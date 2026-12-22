@@ -1,11 +1,13 @@
 /**
  * Ledger records kept in the repository, so the evidence can be checked after the test network is
- * reset or unreachable. Checking uses only the files: no network, no trust in an explorer.
+ * reset or unreachable. Checking uses only the files. What ties them to the network is the hash of each
+ * ledger header, which any other copy of testnet's history also holds.
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { Address, FeeBumpTransaction, TransactionBuilder, hash, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { Address, FeeBumpTransaction, Keypair, TransactionBuilder, hash, scValToNative, xdr, type Transaction } from '@stellar/stellar-sdk';
 import type { EffectRecord } from '../../src/core/effects';
+import { authEntryAddress } from '../../src/core/disburser';
 import { readHostFailure, type HostFailure } from '../../src/core/host-errors';
 import { TESTNET, USDC, fromStroops, toStroops } from '../../src/core/network';
 import { decodeRegistrationToken, encodeRegistrationToken } from '../../src/core/token';
@@ -44,6 +46,12 @@ function same(what: string, a: unknown, b: unknown): void {
   if (a !== b) throw new Error(`${what}: ${String(a)} is not ${String(b)}`);
 }
 
+/** The account that a transaction spends from has signed it. */
+function signedBy(tx: Transaction | FeeBumpTransaction, account: string): void {
+  const key = Keypair.fromPublicKey(account);
+  if (!tx.signatures.some(({ signature }) => key.verify(tx.hash(), signature.toXdr().slice(4)))) throw new Error(`the envelope has no valid signature of ${account}`);
+}
+
 function meta(record: FrozenTransaction) {
   const parsed = xdr.TransactionMeta.fromXdr(record.rpc.resultMetaXdr, 'base64');
   if (parsed.type !== 'v4') throw new Error(`unexpected metadata version ${parsed.type}`);
@@ -73,10 +81,13 @@ export function checkFrozen(expectedHash: string, record: FrozenTransaction): Ch
   same('hash of the signed envelope', hex(tx.hash()), expectedHash);
   /** The transaction that does the work. A fee-bump envelope only pays for the one inside it. */
   const inner = tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx;
+  if (tx instanceof FeeBumpTransaction) signedBy(tx, tx.feeSource);
+  signedBy(inner, inner.source);
 
   const header = xdr.LedgerHeader.fromXdr(ledger.headerXdr, 'base64');
   same('ledger', header.ledgerSeq, transaction.ledger);
   same('hash of the ledger header', sha256(header), ledger.hash);
+  same('closing time', Date.parse(transaction.created_at) / 1000, Number(header.scpValue.closeTime));
   const results = xdr.TransactionResultSet.fromXdr(ledger.resultSetXdr, 'base64');
   same('hash of the ledger\'s results', sha256(results), hex(header.txSetResultHash));
   const mine = results.results.find((pair) => hex(pair.transactionHash) === expectedHash);
@@ -112,13 +123,18 @@ export function checkFrozen(expectedHash: string, record: FrozenTransaction): Ch
   }
   const call = inner.operations[0];
   if (call?.type === 'invokeHostFunction') {
+    const others = new Set<string | null>();
     for (const entry of call.auth ?? []) {
       try {
         // A registration token can hold only this one scope, and decoding it verifies the signature.
         const token = decodeRegistrationToken(encodeRegistrationToken(entry, TESTNET.networkPassphrase), TESTNET.networkPassphrase);
         if (token.usdcSac === USDC.sac) checked.trustOnly.push(token.recipient);
-      } catch { /* The manager's authorization, or a signature that a rejection flow broke on purpose. */ }
+      } catch {
+        // The manager's authorization, or a signature that a rejection flow broke on purpose.
+        others.add(authEntryAddress(entry));
+      }
     }
+    checked.trustOnly = checked.trustOnly.filter((account) => !others.has(account));
   }
   return checked;
 }
@@ -131,7 +147,9 @@ export function creditsMatchPayments({ effects, payments }: CheckedTransaction):
 }
 
 export function readFrozen(hash: string): FrozenTransaction {
-  return JSON.parse(readFileSync(resolve(FROZEN_DIR, `${hash}.json`), 'utf8')) as FrozenTransaction;
+  const file = resolve(FROZEN_DIR, `${hash}.json`);
+  if (!existsSync(file)) throw new Error('docs/ledger holds no record of it; npm run evidence:freeze adds it');
+  return JSON.parse(readFileSync(file, 'utf8')) as FrozenTransaction;
 }
 
 export function frozenHashes(): string[] {

@@ -1,3 +1,4 @@
+import { NetworkError } from '@stellar/stellar-sdk';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -54,6 +55,11 @@ describe('when the panel points to it', () => {
     ['a price the account cannot pay', new NetworkTooExpensive(2n, 1n), true],
     ['no network', new TypeError('Failed to fetch'), true],
     ['an overloaded Horizon', new Error('Horizon 504 for /accounts'), true],
+    ['an overloaded RPC', new Error('Request failed with status code 503'), true],
+    ['a rate limit', new Error('classic payment submission failed: Error: Request failed with status code 429'), true],
+    ['an internal error of the RPC', { code: -32603, message: 'internal error' }, true],
+    ['an account the RPC did not return', new Error('Account not found: GABC'), true],
+    ['a Horizon error without text', new NetworkError('', { status: 503 } as never), true],
     ['no answer from friendbot', new Error('friendbot failed for G: 503'), true],
     ['an unknown outcome', new TxUnknownError('a'.repeat(64)), true],
     ['a transaction the network dropped', new TxFailedError('send ERROR', 'a'.repeat(64)), true],

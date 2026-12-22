@@ -34,7 +34,7 @@ const FRIENDBOT_USABLE = toStroops('9900');
 const MOST_FRIENDBOT_ACCOUNTS = 5n;
 /** Rent each account should be able to pay for: the manager deploys and registers, the sender opens accounts. */
 const ADMIN_OPENINGS = 3n;
-const SENDER_OPENINGS = 10n;
+const SENDER_OPENINGS = 15n;
 
 export type Progress = (msg: string) => void;
 
@@ -68,20 +68,30 @@ export function disburserAt(contractId: string): Disburser {
 }
 
 /**
- * Fund a new account with test XLM. One friendbot account is enough at usual prices. When testnet's
+ * Fund an account with test XLM. One friendbot account is enough at usual prices. When testnet's
  * storage rent is so high that `openings` accounts would cost more, further test accounts are merged into it.
+ * Counts what the account already holds, so it also completes an attempt that stopped halfway.
+ * Returns whether anything was missing.
  */
-export async function fundForPrice(publicKey: string, openings: bigint): Promise<void> {
-  await fundWithFriendbot(publicKey);
-  const price = await readPrice(rpcServer).catch(() => undefined);
-  const needed = price ? openingRent(price.settings) * openings : 0n;
-  const accounts = (needed + FRIENDBOT_USABLE - 1n) / FRIENDBOT_USABLE;
-  const extra = (accounts < MOST_FRIENDBOT_ACCOUNTS ? accounts : MOST_FRIENDBOT_ACCOUNTS) - 1n;
-  await Promise.all(Array.from({ length: Math.max(0, Number(extra)) }, async () => {
+export async function fundForPrice(publicKey: string, openings: bigint): Promise<boolean> {
+  const opened = !(await accountExists(publicKey));
+  if (opened) await fundWithFriendbot(publicKey);
+  const price = await readPrice(rpcServer, Keypair.fromPublicKey(publicKey)).catch(() => undefined);
+  if (!price) return opened;
+  const wanted = openingRent(price.settings) * openings;
+  const most = FRIENDBOT_USABLE * MOST_FRIENDBOT_ACCOUNTS;
+  // The RPC can be a ledger behind friendbot and not know a new account yet.
+  const held = opened && price.available < FRIENDBOT_USABLE ? FRIENDBOT_USABLE : price.available;
+  const missing = (wanted < most ? wanted : most) - held;
+  if (missing <= 0n) return opened;
+  const added = await Promise.allSettled(Array.from({ length: Number((missing + FRIENDBOT_USABLE - 1n) / FRIENDBOT_USABLE) }, async () => {
     const helper = Keypair.random();
     await fundWithFriendbot(helper.publicKey());
     await submitClassic(helper, [Operation.accountMerge({ destination: publicKey })]);
   }));
+  const failed = added.find((result) => result.status === 'rejected');
+  if (failed) throw failed.reason;
+  return true;
 }
 
 export async function createOrganization(o: CreateOrganizationOptions): Promise<OrgSetupState> {
@@ -225,9 +235,7 @@ export function remainingSetupSeconds(done: readonly string[]): number {
 }
 
 async function fundOnce(publicKey: string, openings: bigint): Promise<SetupStepResult> {
-  if (await accountExists(publicKey)) return { txs: {}, skipped: true };
-  await fundForPrice(publicKey, openings);
-  return { txs: {}, skipped: false };
+  return { txs: {}, skipped: !(await fundForPrice(publicKey, openings)) };
 }
 
 function needContract(ctx: SetupContext): string {

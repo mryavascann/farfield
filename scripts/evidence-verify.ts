@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { failureMentions } from '../src/core/host-errors';
+import { linkedTransactions } from './evidence-freeze';
 import { EVIDENCE_JSON, type EvidenceTransaction, type Transactions } from './evidence-sync';
 import { checkFrozen, creditsMatchPayments, frozenHashes, readFrozen, type CheckedTransaction, type FrozenTransaction } from './lib/frozen';
 
@@ -45,9 +46,10 @@ export function verifyClaim(key: string, claim: EvidenceTransaction, tx: Checked
 export function verifyEvidence(
   evidence: { transactions: Transactions }, hashes: string[], read: (hash: string) => FrozenTransaction,
 ): Array<{ key: string; hash: string; text: string; ok: boolean }> {
-  const keys = new Map(Object.entries(evidence.transactions).map(([key, tx]) => [tx.hash, key]));
-  return [...new Set([...keys.keys(), ...hashes])].map((hash) => {
-    const key = keys.get(hash);
+  const named = Object.entries(evidence.transactions).map(([key, tx]) => ({ key, hash: tx.hash }));
+  const names = new Set(named.map(({ hash }) => hash));
+  const linked = [...new Set(hashes)].filter((hash) => !names.has(hash)).map((hash) => ({ key: undefined, hash }));
+  return [...named, ...linked].map(({ key, hash }) => {
     try {
       const tx = checkFrozen(hash, read(hash));
       const text = key ? verifyClaim(key, evidence.transactions[key]!, tx) : `${tx.successful ? 'succeeded' : 'refused'}: ${tx.resultCode}`;
@@ -59,10 +61,11 @@ export function verifyEvidence(
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const rows = verifyEvidence(JSON.parse(readFileSync(EVIDENCE_JSON, 'utf8')) as { transactions: Transactions }, frozenHashes(), readFrozen);
+  const rows = verifyEvidence(JSON.parse(readFileSync(EVIDENCE_JSON, 'utf8')) as { transactions: Transactions },
+    [...frozenHashes(), ...linkedTransactions()], readFrozen);
   for (const { key, hash, text, ok } of rows) console.log(`${ok ? 'ok ' : '!! '} ${key.padEnd(20)} ${hash.slice(0, 10)}…  ${text}`);
   const failed = rows.filter((row) => !row.ok).length;
   console.log(failed ? `\nFAIL: ${failed} of ${rows.length} records do not hold`
-    : `\nPASS: ${rows.length} testnet transactions, each followed from its signed envelope to the hash of its ledger header, without a network`);
+    : `\nPASS: ${rows.length} kept records, each followed from its signed envelope to the hash of its ledger header, without a network`);
   process.exitCode = failed ? 1 : 0;
 }

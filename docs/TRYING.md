@@ -8,6 +8,7 @@ The [README](../README.md#try-it-yourself) has the two shortest routes: two tabs
 - [Paying without the comparison](#paying-without-the-comparison)
 - [A second person in the same browser](#a-second-person-in-the-same-browser)
 - [Six phone checks for the field demo](#six-phone-checks-for-the-field-demo)
+- [When testnet is expensive](#when-testnet-is-expensive)
 
 ## With your phone and the hosted site
 
@@ -75,3 +76,11 @@ On the hosted site, once the panel has the first registration, the recipient pag
 4. Attest while disconnected. Reconnect the laptop and send the first payment with the phone offline.
 5. On a second device, open the HTTPS recipient page. Scan the kiosk backup card privately, compare the address and code, restore and check the balance.
 6. Start restoring the other test card. Review the different address, cancel and check that the original account is still selected.
+
+## When testnet is expensive
+
+Testnet prices storage by how much it already holds, so an opening that cost 0.27 test XLM in the morning of 22 December 2026 cost 13 less than two hours later. `npm run rent` reads today's price.
+
+- **Funding.** Friendbot gives 10,000 free test XLM to a new account. When that would not pay for enough openings, setup [merges up to five friendbot accounts](../src/core/org-setup.ts) into the account that pays.
+- **Shared contract code.** Every demo organisation deploys the same code, which testnet keeps only while its rent is paid. On 22 December we [paid 120 days of it in test XLM](https://stellar.expert/explorer/testnet/tx/ae248fdf59a0107ae1b19797aa2c45e3739957b1a24c16579e464db33ac35ebc), so that a new organisation does not have to.
+- **Too expensive or down.** A step that the paying account cannot afford is not sent. The panel then points to the [recorded run](https://www.farfield.cash/recorded.html), and `npm run evidence:verify` checks the published transactions without a network.

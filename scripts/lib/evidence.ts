@@ -167,7 +167,7 @@ export function renderEvidence(run: SavedRun, batch: Batch | null): string {
   out.push('# Evidence');
   out.push('');
   out.push(
-    'Check it without a network: `npm run evidence:verify` reads the ledger records of every linked transaction in [`docs/ledger`](ledger) and follows each one from the signed envelope to the hash of its ledger header.',
+    'Check it without a network: `npm run evidence:verify` reads the ledger records of every linked transaction in [`docs/ledger`](ledger) and follows each one from the signed envelope to the hash of its ledger header. That hash is what to compare with any other copy of testnet\'s history. The reasons for refusals come from the RPC\'s diagnostic events, and the opened accounts and trustlines from Horizon\'s effects.',
     '',
     'Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.farfield/runs/latest.json`). Then run `npm run evidence:freeze` to keep the new records.',
   );

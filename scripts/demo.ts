@@ -964,8 +964,10 @@ async function showPrice(): Promise<void> {
   const price = await readPrice(rpcServer).catch(() => undefined);
   if (!price) return console.log('The test network did not return its prices.\n');
   const xlm = Number(openingRent(price.settings)) / 10_000_000;
-  console.log(`Opening one account costs about ${xlm.toFixed(2)} test XLM in storage rent now. The sender starts with 10,000 test XLM; --fresh makes a new one.\n`);
+  console.log(`Opening one account costs about ${xlm.toFixed(2)} test XLM in storage rent now. If the demo accounts run out of test XLM, --fresh makes and funds new ones.\n`);
 }
+
+let stage = 'the setup';
 
 async function main(): Promise<number> {
   const fresh = process.argv.includes('--fresh');
@@ -977,6 +979,7 @@ async function main(): Promise<number> {
     + 2n * CAP_PREPARATION_AMOUNT + REJECTION_SIMULATION_FLOAT;
   const org = await ensureOrganization({ fresh, minimumUsdc });
   const setupSeconds = Math.round((Date.now() - t0) / 1000);
+  stage = 'the run';
   const ctx: Ctx = { org, runId: `demo/${startedAt}` };
 
   const results: FlowResult[] = [];
@@ -1032,6 +1035,7 @@ async function main(): Promise<number> {
   );
   console.log(`Run saved to ${file}`);
   if (!pass) console.log(`\n${RECORDED}`);
+  stage = 'writing the evidence';
   if (process.argv.includes('--write-evidence')) console.log(`Evidence written to ${writeEvidence(file)}`);
   return pass ? 0 : 1;
 }
@@ -1039,7 +1043,7 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (err: unknown) => {
-    console.error('demo failed during setup:', err instanceof Error ? err.message : err);
+    console.error(`demo failed during ${stage}:`, err instanceof Error ? err.message : err);
     console.error(`\n${RECORDED}`);
     process.exit(1);
   },

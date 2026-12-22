@@ -296,7 +296,7 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
     p.append(' ', txLink(vm.config, result.hash));
     main.append(p);
   }
-  if (vm.ui.networkTrouble || (vm.state?.setup.error && !vm.ui.setupRunning)) {
+  if (vm.ui.networkTrouble) {
     const p = para(`${copy.recordedRun} `, 'status', 'notice recorded-run');
     p.append(link(copy.recordedRunLink, vm.config.served === 'hosted' ? RECORDED_PAGE : `${SITE_URL}/${RECORDED_PAGE}`));
     main.append(p);

@@ -237,7 +237,7 @@ Run the networked demo locally with `npm run demo`. The demo checks the bundled 
 | Part | What the demo uses |
 |---|---|
 | Ledger | Real Stellar testnet transactions. No mainnet deployment or real money. |
-| XLM for fees | Free test XLM from friendbot, 10,000 per account. When testnet storage is expensive, setup merges [up to five friendbot accounts](src/core/org-setup.ts) into the account that pays. On 22 December 2026 we also used test XLM to [keep the shared contract code stored for 120 days](https://stellar.expert/explorer/testnet/tx/ae248fdf59a0107ae1b19797aa2c45e3739957b1a24c16579e464db33ac35ebc). |
+| XLM for fees | Free test XLM from friendbot, 10,000 per account. [When testnet is expensive](docs/TRYING.md#when-testnet-is-expensive), setup merges up to five friendbot accounts into the account that pays. |
 | Asset | Circle's TEST USDC from the testnet exchange. [Issuer and asset contract](src/core/network.ts). |
 | Cash out | SDF's `testanchor.stellar.org`. No MoneyGram connection, bank transfer or cash delivery. |
 | Interactive form | The browser opens the test form. The headless demo submits invented identity and bank details through the reference service. |

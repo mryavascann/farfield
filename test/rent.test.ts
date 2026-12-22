@@ -104,6 +104,14 @@ describe('declared fee', () => {
     expect(explainError(refused)).toEqual({ name: 'NetworkTooExpensive', text: expect.stringMatching(/430\.01 XLM.*398\.50 XLM.*Nothing was sent/) });
   });
 
+  it('leaves the XLM that the call itself moves out of what can pay the fee', async () => {
+    const tx = new TransactionBuilder(new Account(admin.publicKey(), '1'), { fee: '1000', networkPassphrase: TESTNET.networkPassphrase })
+      .setTimeout(120).addOperation(Operation.invokeContractFunction({ contract: USDC.sac, function: 'unbind', args: [], auth: [own()] })).build();
+    const [fee, balance, moved] = [3_000_000_000n, 8_500_000_000n, 6_000_000_000n];
+    await expect(signWithRoom(server(fee, balance), tx, admin, moved)).rejects.toMatchObject({ name: 'NetworkTooExpensive', needed: fee + 1_000n, available: balance - 15_000_000n - moved });
+    expect(BigInt((await signWithRoom(server(fee, balance + 600_000_000n), tx, admin, moved)).fee)).toBe(balance + 600_000_000n - 15_000_000n - moved);
+  });
+
   it('is the same for deployment and funding', async () => {
     const tx = new TransactionBuilder(new Account(admin.publicKey(), '1'), { fee: '1000', networkPassphrase: TESTNET.networkPassphrase })
       .setTimeout(120)

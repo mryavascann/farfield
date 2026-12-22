@@ -12,7 +12,7 @@ import type { Handlers, ViewModel } from '../src/org/view';
 const fake = vi.hoisted(() => ({
   claim: vi.fn(), prepare: vi.fn(), submit: vi.fn(), lookup: vi.fn(), classic: vi.fn(), exists: vi.fn(),
   post: vi.fn(), receive: (_m: HandoffMessage) => {}, draw: vi.fn(), poll: vi.fn(), horizon: vi.fn(), codes: vi.fn(), setup: vi.fn(),
-  focused: vi.fn(), scrolled: vi.fn(), top: (_id: string): number => 0, scrollBy: vi.fn(),
+  counters: vi.fn(), focused: vi.fn(), scrolled: vi.fn(), top: (_id: string): number => 0, scrollBy: vi.fn(),
 }));
 vi.mock('../src/core/handoff', async (load) => ({
   ...await load<typeof import('../src/core/handoff')>(),
@@ -34,8 +34,7 @@ vi.mock('../src/core/org-setup', async (load) => ({
 vi.mock('../src/org/chain', async (load) => ({
   ...await load<typeof import('../src/org/chain')>(),
   latestLedgerReference: async () => ({ ledger: 101, unixSeconds: Date.now() / 1000 }),
-  readCounters: async () => ({ stats: { accountsOpened: 1, totalPaid: 1n }, xlm: 100n, usdc: toStroops('500'),
-    config: { firstTrancheCap: toStroops('250'), openingXlm: 1n } }),
+  readCounters: fake.counters,
   verifyCredit: async () => true, verifyOpenings: async () => new Map(),
 }));
 vi.mock('../src/org/view', async (load) => {
@@ -87,7 +86,7 @@ async function org(paid = false) {
   return register(state, key, paid, id);
 }
 const bound = { recipient: who, tranchesPaid: 1, bound: true, totalPaid: 1n };
-async function boot(initial: OrgState | string | null, unavailable = false, served: 'hosted' | 'kiosk' = 'hosted') {
+async function boot(initial: OrgState | string | null, unavailable = false, served: 'hosted' | 'kiosk' = 'hosted', unreadable = false) {
   vi.resetModules();
   const data = new Map<string, string>();
   if (initial !== null) data.set(STORAGE_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial));
@@ -114,6 +113,9 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
   fake.prepare.mockResolvedValue({ tx: { hash: () => Buffer.from(hash, 'hex') }, maxTime: 400 });
   fake.submit.mockResolvedValue({ hash });
   fake.lookup.mockResolvedValue({ status: 'NOT_FOUND', txHash: hash, latestLedgerCloseTime: 300, oldestLedger: 1, latestLedger: 102 });
+  if (unreadable) fake.counters.mockRejectedValue(new Error('Request failed with status code 503'));
+  else fake.counters.mockResolvedValue({ stats: { accountsOpened: 1, totalPaid: 1n }, xlm: 100n, usdc: toStroops('500'),
+    config: { firstTrancheCap: toStroops('250'), openingXlm: 1n } });
   fake.exists.mockResolvedValue(false);
   fake.classic.mockResolvedValue({ hash, submitStatus: 'success' });
   await import('../src/org/main');
@@ -614,4 +616,63 @@ it('points a second person at the comparison after the first was paid directly',
   await tick();
   expect(p.vm().ui.compareTarget).toBe(second.publicKey());
   expect(p.field('compare-today')?.disabled).toBe(false);
+});
+
+const RECORDED_NOTICE = 'did not complete this step';
+
+it('points to the recorded run only until the step is completed after all', async () => {
+  const later = await boot(await org(true));
+  fake.submit.mockRejectedValueOnce(Error('lost response'));
+  later.h.payTranche(who);
+  await tick();
+  expect(later.text()).toContain(RECORDED_NOTICE);
+  fake.lookup.mockResolvedValue({ status: 'SUCCESS', txHash: hash, ledger: 111 });
+  later.h.refresh();
+  await tick(); await tick();
+  expect(later.saved().registrations[0]!.payments).toHaveLength(2);
+  expect(later.text()).not.toContain(RECORDED_NOTICE);
+
+  const again = await boot(await org());
+  await tick();
+  fake.classic.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  again.h.compareToday();
+  await tick(); await tick();
+  expect(again.text()).toContain(RECORDED_NOTICE);
+  fake.classic.mockResolvedValue({ hash, submitStatus: 'failed', resultCodes: { operations: ['op_no_destination'] } });
+  fake.horizon.mockResolvedValue({ hash, successful: false, result_xdr: '' });
+  fake.codes.mockReturnValue(['op_no_destination']);
+  again.h.compareToday();
+  await tick(); await tick(); await tick();
+  expect(again.saved().registrations[0]!.comparison).toMatchObject({ resultCode: 'op_no_destination', ledgerFailed: true });
+  expect(again.text()).not.toContain(RECORDED_NOTICE);
+});
+
+it('does not blame the network for a closed page or a wrong contract file', async () => {
+  const unfinished = { ...await org(), registrations: [] };
+  unfinished.setup = { done: ['fund-admin'], txs: {} };
+  const p = await boot(unfinished);
+  expect(p.text()).not.toContain(RECORDED_NOTICE);
+  fake.setup.mockRejectedValue(new Error('the contract file does not match its checksum'));
+  p.h.startSetup();
+  await tick(); await tick();
+  expect(p.text()).toContain('does not match its checksum');
+  expect(p.text()).not.toContain(RECORDED_NOTICE);
+  fake.setup.mockRejectedValue(new Error('friendbot failed for G: 503'));
+  p.h.startSetup();
+  await tick(); await tick();
+  expect(p.text()).toContain(RECORDED_NOTICE);
+});
+
+it('says that the network did not answer when the contract balance cannot be read', async () => {
+  for (const [paid, act] of [
+    [false, (h: Handlers) => { h.toggle(who, true); h.sendSelected(); }],
+    [true, (h: Handlers) => h.payTranche(who)],
+  ] as const) {
+    const p = await boot(await org(paid), false, 'hosted', true);
+    act(p.h);
+    await tick(); await tick(); await tick();
+    expect(p.text()).toMatch(/Could not reach the Stellar test network/);
+    expect(p.text()).toContain(RECORDED_NOTICE);
+    expect(fake.submit).not.toHaveBeenCalled();
+  }
 });

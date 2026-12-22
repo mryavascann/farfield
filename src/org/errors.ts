@@ -2,6 +2,7 @@
  * Turn what the network or the contract said into a name and one plain sentence.
  * Pure: works on error objects already thrown by the core clients.
  */
+import { NetworkError } from '@stellar/stellar-sdk';
 import { contractErrorName, SimulationFailed } from '../core/disburser';
 import { NetworkTooExpensive } from '../core/rent';
 import { TxFailedError, TxUnknownError } from '../core/submit';
@@ -67,12 +68,18 @@ export function explainError(e: unknown): Explained {
     const host = e.detail ? hostCondition(e.detail) : undefined;
     return { name: host?.name ?? 'TransactionFailed', text: host?.text ?? `The transaction did not succeed (${e.message}).`, hash: e.hash };
   }
-  const message = e instanceof Error ? e.message : String(e);
+  // The RPC client throws the server's own JSON-RPC error, a plain object, as it is.
+  const answer = typeof e === 'object' && e !== null && !(e instanceof Error) ? e as { code?: unknown; message?: unknown } : undefined;
+  const message = e instanceof Error ? e.message : String(answer?.message ?? e);
   const name = contractErrorName(message);
   if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };
   const host = hostCondition(message);
   if (host) return host;
-  if (e instanceof TypeError || /failed to fetch|networkerror|load failed|timed? ?out|^horizon (429|5\d\d)|^friendbot failed/i.test(message)) {
+  if (/^account not found/i.test(message)) {
+    return { name: 'NetworkError', text: 'The Stellar test network did not return the paying account. Check the connection and try again. If the network was reset, reset the demo organisation.' };
+  }
+  if (e instanceof TypeError || e instanceof NetworkError || typeof answer?.code === 'number' ||
+      /failed to fetch|networkerror|load failed|timed? ?out|(^horizon|status code) (429|5\d\d)|^friendbot failed/i.test(message)) {
     return { name: 'NetworkError', text: 'Could not reach the Stellar test network. Check the connection and try again.' };
   }
   return { name: 'Error', text: firstLine(message) };

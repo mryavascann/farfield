@@ -494,6 +494,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (outcome === 'unknown' || !current(org) || state?.pending !== pending) return;
       const success = outcome === 'success';
       if (!set(settleWrite(state, success, now()))) return;
+      if (success) ui.networkTrouble = false;
       for (const item of pending.items) {
         delete ui.claims[item.recipient];
         delete ui.rowMessages[item.recipient];
@@ -517,6 +518,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   let refreshing: Promise<void> | null = null;
+  let countersFailure: unknown = new Error(copy.refreshing);
 
   function refresh(): Promise<void> {
     if (!refreshing) {
@@ -541,6 +543,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (ref) ui.ledgerRef = ref;
     } catch (e) {
       if (!current(org)) return;
+      countersFailure = e;
       ui.counters = { ...ui.counters, state: 'error', error: explainError(e).text };
     }
     render();
@@ -566,10 +569,11 @@ function start(root: HTMLElement, config: PanelConfig): void {
     if (paid.length && current(org)) render();
   }
 
+  /** What the contract holds. Throws the reason when it cannot be read. */
   async function funds() {
     if (!ui.counters.data) await refresh();
     const d = ui.counters.data;
-    if (!d) return null;
+    if (!d) throw countersFailure;
     return { usdc: d.usdc, xlm: d.xlm, firstTrancheCap: d.config.firstTrancheCap, openingXlm: d.config.openingXlm };
   }
 
@@ -601,10 +605,6 @@ function start(root: HTMLElement, config: PanelConfig): void {
     render();
     try {
       const f = await funds();
-      if (!f) {
-        ui.selectionError = ui.counters.error ?? copy.countersError;
-        return;
-      }
       const check = checkSelection(items, f);
       if (!check.ok) {
         for (const [who, p] of Object.entries(check.problems)) ui.amountErrors[who] = amountText(p);
@@ -615,6 +615,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
       }
       const openings = chosen.map((r, i) => openingItem(r, items[i]!.amount));
       await sendBatches(openings);
+    } catch (e) {
+      ui.selectionError = explain(e).text;
     } finally {
       ui.sending = false;
       void checkEarlier();
@@ -679,9 +681,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
     render();
     try {
       const f = await funds();
-      const problem = checkTrancheAmount(text, f?.usdc ?? 0n);
+      const problem = checkTrancheAmount(text, f.usdc);
       if (problem) {
-        ui.rowMessages[recipient] = { text: amountText(problem, f?.usdc), kind: 'alert' };
+        ui.rowMessages[recipient] = { text: amountText(problem, f.usdc), kind: 'alert' };
         return;
       }
       const amount = toStroops(text);
@@ -761,6 +763,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
     render();
     try {
       const r = await enqueue(org, () => todaysPath(keys(), reg.recipient, '1'));
+      ui.networkTrouble = false;
       if (current(org)) set(recordComparison(state!, reg.recipient, {
         classicHash: r.hash, resultCode: r.resultCode, ledgerFailed: r.ledgerFailed, verified: r.verified,
       }));
@@ -784,10 +787,11 @@ function start(root: HTMLElement, config: PanelConfig): void {
     render();
     try {
       const f = await funds();
-      const check = f ? checkSelection([{ recipient: reg.recipient, amount: text }], f) : null;
-      if (!check?.ok) {
-        const p = check?.problems[reg.recipient];
-        ui.compareError = p ? amountText(p) : check?.overall === 'usdc' ? fill(copy.amountUsdc, { have: displayUsdc(f!.usdc) }) : copy.selectionXlm;
+      const check = checkSelection([{ recipient: reg.recipient, amount: text }], f);
+      if (!check.ok) {
+        const p = check.problems[reg.recipient];
+        ui.compareError = p ? amountText(p) : check.overall === 'usdc' ? fill(copy.amountUsdc, { have: displayUsdc(f.usdc) }) :
+          fill(copy.selectionXlm, { count: Number(f.xlm / f.openingXlm) });
         return;
       }
       const amount = toStroops(text);
