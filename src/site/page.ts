@@ -175,7 +175,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
                 <picture>
                   <source media="(max-width: 48rem)" srcset="img/shot-compare-card.webp" width="616" height="356">
                   <img src="img/shot-compare.webp" width="1296" height="616" loading="lazy"
-                    alt="Comparison in the panel: today’s path failed on the ledger with op_no_destination; Farfield created the account and trustline and credited 4.5 USDC in one transaction.">
+                    alt="Comparison in the panel: today’s path failed on the ledger with op_no_destination; Farfield created the account and trustline and credited 37.42 USDC in one transaction.">
                 </picture>
                 <figcaption>Organisation panel, comparison with today’s path</figcaption>
               </figure>

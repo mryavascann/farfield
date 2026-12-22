@@ -37,7 +37,7 @@ describe('rent price', () => {
   });
 
   it('gives the rent an opening was charged on the ledger', () => {
-    // The opening of the recorded run (ledger 6382437) paid 132,254,613 stroops in rent; the network's average state was 7,024,905,124 bytes.
+    // An opening on 22 December 2026 (ledger 6382437) paid 132,254,613 stroops in rent; the network's average state was 7,024,905,124 bytes.
     const rent = openingRent(settings(7_024_905_124n));
     expect(Number(rent) / 132_254_613).toBeCloseTo(1, 2);
     // Mainnet's settings on 22 December 2026: the same prices, a target of 3 GB and 1.63 GB in use.

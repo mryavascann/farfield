@@ -27,7 +27,9 @@ describe('recorded run', () => {
     const shown = data(html()).steps.flatMap((step) => step.transactions);
     expect(shown.length).toBe(run.steps.flatMap((step) => step.transactions).length);
     expect(shown.filter((tx) => tx.failed).map((tx) => tx.label)).toEqual(['Plain payment']);
-    expect(shown.find((tx) => tx.label === 'Opening and first payment')).toMatchObject({ failed: false, ledger: 6_382_437 });
+    const opening = run.steps.flatMap((step) => step.transactions).find((tx) => tx.label === 'Opening and first payment')!;
+    const { transaction } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../docs/ledger', `${opening.hash}.json`), 'utf8')) as { transaction: { ledger: number } };
+    expect(shown.find((tx) => tx.label === opening.label)).toMatchObject({ failed: false, ledger: transaction.ledger });
     const changed = structuredClone(run);
     changed.steps[5]!.transactions[0]!.hash = 'a'.repeat(64);
     expect(() => html('', changed)).toThrow();
