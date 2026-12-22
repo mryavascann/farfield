@@ -191,7 +191,7 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
   const executable = findBrowser();
   const profile = await mkdtemp(join(tmpdir(), 'farfield-browser-'));
   const child = spawn(executable, [
-    `--user-data-dir=${profile}`, '--headless=new', '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`, '--headless=new', '--disable-gpu', '--remote-debugging-port=0',
     '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--window-size=1440,900',
     ...(respond ? ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] : []),
@@ -208,8 +208,13 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
     connection?.close();
     // The profile is thrown away, so there is nothing for an orderly shutdown to save.
     child.kill('SIGKILL');
-    await exited;
-    await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    // Windows can list a killed browser for minutes. The run does not wait for that; the system clears the profile later.
+    child.unref();
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<boolean>((resolve) => { timer = setTimeout(resolve, 10_000, false); });
+    const gone = await Promise.race([exited.then(() => true), late]);
+    clearTimeout(timer);
+    if (gone) await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 
   async function answer(session: string, params: Json): Promise<void> {
