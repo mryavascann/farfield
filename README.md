@@ -150,15 +150,16 @@ The recipient page is available in English, Français, Kreyòl ayisyen, Español
 
 ### Why not without CAP-73?
 
-Three other routes on Stellar can pay someone who was offline when they registered. We ran each of them on testnet. [Alternatives](docs/ALTERNATIVES.md) has the steps and transactions.
+Four other routes on Stellar can pay someone who was offline when they registered. We ran each of them on testnet. [Alternatives](docs/ALTERNATIVES.md) has the steps and transactions.
 
 | Alternative | What the recipient signs or does | What breaks or costs |
 |---|---|---|
-| **One classic transaction** with `createAccount`, `changeTrust` and `payment` | Signs the whole transaction offline | [It works][tx-classicPresigned] if nothing changes. The signature fixes the amount, the source account and the sequence number. A changed amount was refused with `op_bad_auth`, and a second recipient's transaction with `tx_bad_seq` once the source account had moved on. Both were rejected at submission and are not recorded on the ledger. In practice each recipient needs a separate source account, or the submission order is fixed. In its favour, the organisation can [sponsor the reserves][sponsor], the fee was 300 stroops and the signature has no ledger expiry. |
+| **One classic transaction** with `createAccount`, `changeTrust` and `payment` | Signs the whole transaction offline | [It works][tx-classicPresigned] if nothing changes. The signature fixes the amount, the organisation's account and its sequence number. A changed amount was refused with `op_bad_auth`, and a second recipient's transaction with `tx_bad_seq` once the source account had moved on. Both were rejected at submission and are not recorded on the ledger. In practice each recipient needs a separate source account, or the submission order is fixed. In its favour, the organisation can [sponsor the reserves][sponsor], the fee was 300 stroops and the signature has no ledger expiry. |
+| **A classic trustline signed in advance**, from the recipient's own future account | Signs one `changeTrust` offline, with a [minimum sequence number][min-sequence] of 0 | [It works](docs/ALTERNATIVES.md#a-trustline-signed-in-advance), leaves amount, sender and order open, and cost 400 stroops per recipient. Opening, trustline and payment are separate transactions: if the sequence stops halfway, an account is open without its aid. Who is paid, how much and how often is left to the organisation's own system. |
 | **Claimable balance** | Comes online later with an open account, a USDC trustline and a paid fee, then [claims][claimable] | The organisation can send without a signature. The aid stays outside the recipient's account until the claim. |
 | **USDC to a contract (`C…`) address** before its contract exists | Nothing before the payment | [It works](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists). The contract we later deployed there cashed out through the test anchor, and no XLM is locked for the recipient. The balance entry lives about 30 days unless extended, then it is [archived][archival] until a paid transaction restores it. A contract address cannot start a transaction, so another account pays for every spend. In our trial the deployer set the address. Tying it to the recipient's key takes an extra factory contract. |
 
-With CAP-73 the recipient signs only the permission to hold USDC. The amount, sender and submission order stay open until the organisation reconnects, and the recipient gets a standard account that can pay its own fees.
+With CAP-73 the account, the permission to hold USDC and the first payment succeed or fail together, for [29 people in one transaction][tx-batch29]. The contract enforces the programme's rules on the ledger: an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The recipient signs only the permission, and gets a standard account that can pay its own fees.
 When amounts and order are settled before the field visit, the classic transaction is the simpler choice. When recipients will use a wallet whose provider pays the fees, as in the [SDP's embedded wallets][embedded], a contract address fits better.
 
 ### Aid on Stellar today
@@ -267,6 +268,7 @@ Logic from those prototypes went into [lib.rs](contracts/disburser/src/lib.rs), 
 [cost]: https://stellar.org/press/undp-and-stellar-development-foundation-extend-partnership-to-scale-proven-digital-payment-solutions
 [speed]: https://www.givedirectly.org/venezuela-earthquakes-blog
 [unhcr]: https://stellar.org/aidassist
+[min-sequence]: https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions#minimum-sequence-number
 [sponsor]: https://developers.stellar.org/docs/build/guides/transactions/sponsored-reserves
 [claimable]: https://developers.stellar.org/docs/build/guides/transactions/claimable-balances
 [archival]: https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival
