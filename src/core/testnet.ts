@@ -17,7 +17,7 @@ import {
 } from '@stellar/stellar-sdk';
 import { bestStrictReceivePath, type ChosenPath, type StrictReceiveRecord } from './dex';
 import { TESTNET, USDC } from './network';
-import { prepareWithRoom } from './rent';
+import { signWithRoom } from './rent';
 import { submitAndWait, type SubmitResult } from './submit';
 
 export { TxFailedError, type SubmitResult } from './submit';
@@ -143,9 +143,7 @@ export async function sacTransfer(from: Keypair, sac: string, to: string, amount
       }),
     )
     .build();
-  const prepared = await prepareWithRoom(rpcServer, tx);
-  prepared.sign(from);
-  return submitAndWait(rpcServer, prepared);
+  return submitAndWait(rpcServer, await signWithRoom(rpcServer, tx, from));
 }
 
 /** Balance of `holder` in a SAC, in stroops (works for G and C addresses). */

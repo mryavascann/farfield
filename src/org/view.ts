@@ -3,7 +3,7 @@
  * every input has a stable id so focus and typing survive a redraw.
  */
 import qrcode from 'qrcode-generator';
-import { PRODUCT_NAME } from '../core/brand';
+import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
 import type { Claim } from '../core/disburser';
 import { MAX_OPENINGS_PER_TX } from '../core/limits';
 import { toStroops } from '../core/network';
@@ -49,6 +49,8 @@ export interface Ui {
   stepStatus: Partial<Record<SetupStepId, StepStatus>>;
   resetPending: boolean;
   recovery?: Notice & { hash: string };
+  /** The live network stopped the last step: point to the recorded run. */
+  networkTrouble?: boolean;
   defaultDraft?: string;
   defaultError?: string;
   accountStatus: Record<string, 'checking' | 'open' | 'missing' | 'error'>;
@@ -296,6 +298,11 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
   if (result) {
     const p = notice(result)!;
     p.append(' ', txLink(vm.config, result.hash));
+    main.append(p);
+  }
+  if (vm.ui.networkTrouble || (vm.state?.setup.error && !vm.ui.setupRunning)) {
+    const p = para(`${copy.recordedRun} `, 'status', 'notice recorded-run');
+    p.append(link(copy.recordedRunLink, vm.config.served === 'hosted' ? RECORDED_PAGE : `${SITE_URL}/${RECORDED_PAGE}`));
     main.append(p);
   }
   main.append(drawGuide(vm, h), drawSetup(vm, h));

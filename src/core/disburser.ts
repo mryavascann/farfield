@@ -24,10 +24,11 @@ import {
   rpc,
   scValToNative,
   xdr,
+  type FeeBumpTransaction,
   type Transaction,
 } from '@stellar/stellar-sdk';
 import { contractEventsBytes, type TxMetrics } from './limits';
-import { prepareWithRoom, resourceFeeWithRoom } from './rent';
+import { resourceFeeWithRoom, signForFee, signWithRoom } from './rent';
 import { submitAndWait, type SubmitResult } from './submit';
 
 /** Error codes of `contracts/disburser/src/types.rs`. */
@@ -227,7 +228,9 @@ export interface Signers {
 export interface PreparedCall {
   fn: string;
   /** Signed by the sender, ready to submit. */
-  tx: Transaction;
+  tx: Transaction | FeeBumpTransaction;
+  /** Latest close time the network accepts it in, in Unix seconds. */
+  maxTime: number;
   metrics: TxMetrics;
   events: xdr.DiagnosticEvent[];
   /** Addresses that authorize this transaction (source-account auth shown as `source:<G...>`). */
@@ -299,9 +302,7 @@ export class Disburser {
         .setTimeout(120)
         .addOperation(op)
         .build();
-      const prepared = await prepareWithRoom(p.server, tx);
-      prepared.sign(p.deployer);
-      return submitAndWait(p.server, prepared);
+      return submitAndWait(p.server, await signWithRoom(p.server, tx, p.deployer));
     };
     const uploadTx = existing.entries.length > 0 ? null : await prepareSignSubmit(Operation.uploadContractWasm({ wasm: p.wasm }));
 
@@ -448,10 +449,14 @@ export class Disburser {
     const ok = enforced as rpc.Api.SimulateTransactionSuccessResponse;
 
     const simulatedFee = BigInt(ok.minResourceFee);
-    const data = ok.transactionData.setResourceFee(await resourceFeeWithRoom(this.server, simulatedFee, this.inclusionFee)).build();
-    // The builder adds the resource fee to the inclusion fee.
-    const tx = build(auth, data, this.inclusionFee.toString());
-    tx.sign(sender);
+    const data = ok.transactionData.build();
+    let maxTime = 0;
+    const tx = signForFee((resourceFee) => {
+      // The builder adds the resource fee to the inclusion fee.
+      const call = build(auth, ok.transactionData.setResourceFee(resourceFee).build(), this.inclusionFee.toString());
+      maxTime = Number(call.timeBounds?.maxTime);
+      return call;
+    }, await resourceFeeWithRoom(this.server, simulatedFee, this.inclusionFee, sender), this.inclusionFee, sender, this.networkPassphrase);
 
     const fp = data.resources.footprint;
     const all = [...fp.readOnly, ...fp.readWrite];
@@ -468,7 +473,7 @@ export class Disburser {
       resourceFee: simulatedFee,
     };
     const authorizers = auth.map((e) => authEntryAddress(e) ?? `source:${sender.publicKey()}`);
-    return { fn, tx, metrics, events: ok.events, authorizers };
+    return { fn, tx, maxTime, metrics, events: ok.events, authorizers };
   }
 
   async submit(prepared: PreparedCall): Promise<CallResult> {

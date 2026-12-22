@@ -199,6 +199,8 @@ export const strings = {
     unbound: 'Unbound. The programme number can be attested for a new registration.',
     unboundTitle: 'Unbound',
     errorLine: '{name}: {text}',
+    recordedRun: 'The live test network did not complete this step. The same screens are kept from a recorded run with real testnet transactions.',
+    recordedRunLink: 'Watch the recorded run',
 
     // comparison
     compareTitle: 'Compare with today’s path',

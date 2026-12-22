@@ -113,7 +113,7 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
   vi.stubGlobal('requestAnimationFrame', vi.fn());
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
   fake.claim.mockResolvedValue(typeof initial === 'object' && initial?.registrations[0]?.status === 'paid' ? bound : null);
-  fake.prepare.mockResolvedValue({ tx: { hash: () => Buffer.from(hash, 'hex'), timeBounds: { maxTime: '400' } } });
+  fake.prepare.mockResolvedValue({ tx: { hash: () => Buffer.from(hash, 'hex') }, maxTime: 400 });
   fake.submit.mockResolvedValue({ hash });
   fake.lookup.mockResolvedValue({ status: 'NOT_FOUND', txHash: hash, latestLedgerCloseTime: 300, oldestLedger: 1, latestLedger: 102 });
   fake.exists.mockResolvedValue(false);
@@ -285,7 +285,7 @@ it.each(['tranche', 'unbind', 'opening'])('rechecks the binding after simulation
   const p = await boot(await org(kind !== 'opening'));
   fake.prepare.mockImplementationOnce(async () => {
     fake.claim.mockResolvedValue({ ...bound, recipient: Keypair.random().publicKey() });
-    return { tx: { hash: () => Buffer.from(hash, 'hex'), timeBounds: { maxTime: '400' } } };
+    return { tx: { hash: () => Buffer.from(hash, 'hex') }, maxTime: 400 };
   });
   if (kind === 'opening') { p.h.toggleAll(true); p.h.sendSelected(); }
   else if (kind === 'unbind') p.h.confirmUnbind(who);

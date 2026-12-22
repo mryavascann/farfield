@@ -227,3 +227,38 @@ it('never writes over a key that another tab saved in the meantime', async () =>
   await tab.waitText(words.accountTitle);
   expect(await tab.run(() => (JSON.parse(localStorage.getItem('farfield/v1')!) as { mnemonic: string }).mnemonic)).toBe(words12);
 });
+
+it('offers the recorded run when the live network stops a step, and says there that it is not live', async () => {
+  const page = browser.pages[0]!;
+  await page.goto(`${origin}/blank`);
+  await page.run(() => localStorage.clear());
+  await page.goto(`${origin}/org.html`);
+  expect(await page.text()).not.toContain(copy.recordedRunLink);
+  // Friendbot has no canned answer, so the first setup step fails.
+  await page.click({ selector: '#setup-start' });
+  await page.waitText(copy.recordedRunLink, 40_000);
+  // It opens beside the panel, which keeps its state.
+  const target = await page.run((text) => {
+    const a = [...document.querySelectorAll('a')].find((link) => link.innerText === text)!;
+    return { href: a.href, tab: a.target };
+  }, copy.recordedRunLink);
+  expect(target).toEqual({ href: `${origin}/recorded.html`, tab: '_blank' });
+  await page.goto(target.href);
+  const label = 'Recorded run, 22 Dec 2026. Real testnet transactions, not live.';
+  await page.waitText(label);
+  const screen = () => page.run(() => {
+    const at = document.getElementById('recorded-label')!.getBoundingClientRect();
+    const frame = (document.getElementById('screen') as HTMLIFrameElement).contentDocument;
+    return { title: document.getElementById('step-title')!.textContent!, text: frame?.body?.innerText ?? '', labelInView: at.top >= 0 && at.bottom <= innerHeight };
+  });
+  const seen: string[] = [];
+  for (let step = 1; step <= 8; step++) {
+    await until(async () => (await screen()).text.length > 100, `the recorded screen of step ${step}`);
+    const now = await screen();
+    expect(now.labelInView).toBe(true);
+    seen.push(now.title);
+    if (step === 6) expect(now.text).toMatch(/FAILED on the ledger[\s\S]*Account created/);
+    if (step < 8) await page.click({ selector: '#next' });
+  }
+  expect(new Set(seen).size).toBe(8);
+});

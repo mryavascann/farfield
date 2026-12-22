@@ -1,14 +1,18 @@
 import { Keypair } from '@stellar/stellar-sdk';
 import type { Disburser } from '../src/core/disburser';
 import { USDC } from '../src/core/network';
-import { sacBalance, sacTransfer, usdcBalance } from '../src/core/testnet';
+import { openingRent, readPrice, type RentSettings } from '../src/core/rent';
+import { fundWithFriendbot, sacBalance, sacTransfer, submitClassic, usdcBalance } from '../src/core/testnet';
 
-vi.mock('../src/core/testnet', () => ({ sacBalance: vi.fn(), sacTransfer: vi.fn(), usdcBalance: vi.fn(), rpcServer: {} }));
+vi.mock('../src/core/testnet', () => ({
+  sacBalance: vi.fn(), sacTransfer: vi.fn(), usdcBalance: vi.fn(), fundWithFriendbot: vi.fn(), submitClassic: vi.fn(), rpcServer: {},
+}));
+vi.mock('../src/core/rent', async (original) => ({ ...await original<object>(), readPrice: vi.fn() }));
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { organizationUsable, topUpOrganization, wasmSha256Hex } from '../src/core/org-setup';
+import { fundForPrice, organizationUsable, topUpOrganization, wasmSha256Hex } from '../src/core/org-setup';
 
 const source = (f: string) => readFileSync(new URL(`../src/core/${f}`, import.meta.url), 'utf8');
 const imports = (text: string) => [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]!);
@@ -54,4 +58,46 @@ it('tops up a reusable contract with insufficient USDC for the demo', async () =
   const admin = Keypair.random();
   await topUpOrganization(admin, USDC.sac, undefined, 124_500_000n);
   expect(sacTransfer).toHaveBeenCalledWith(admin, USDC.sac, USDC.sac, 300_000_000n);
+});
+
+describe('test XLM for a new organisation', () => {
+  /** Settings at which one opening's rent is about `xlm`. */
+  const costing = (xlm: number): RentSettings => {
+    const settings = (stateBytes: bigint) =>
+      ({ low: -17_000n, high: 10_000n, growth: 5_000n, targetBytes: 7_000_000_000n, denominator: 1_215n, temporaryDenominator: 2_430n, stateBytes });
+    let bytes = 7_000_000_000n;
+    while (openingRent(settings(bytes)) < BigInt(Math.round(xlm * 1e7))) bytes += 1_000_000n;
+    return settings(bytes);
+  };
+  const funded = async (xlm: number | Error) => {
+    vi.mocked(fundWithFriendbot).mockReset().mockResolvedValue();
+    vi.mocked(submitClassic).mockReset().mockResolvedValue({ hash: 'hash' });
+    if (xlm instanceof Error) vi.mocked(readPrice).mockRejectedValue(xlm);
+    else vi.mocked(readPrice).mockResolvedValue({ settings: costing(xlm), available: 0n });
+    const owner = Keypair.random().publicKey();
+    await fundForPrice(owner, 10n);
+    return { owner, accounts: vi.mocked(fundWithFriendbot).mock.calls.map(([key]) => key), merges: vi.mocked(submitClassic).mock.calls };
+  };
+
+  it('is one friendbot account while that is enough, or when the price is unknown', async () => {
+    for (const price of [0.27, 14.5, 800, new Error('RPC timed out')]) {
+      const { owner, accounts, merges } = await funded(price);
+      expect(accounts).toEqual([owner]);
+      expect(merges).toEqual([]);
+    }
+  });
+
+  it('is topped up from more test accounts, five in all at most, when storage is dear', async () => {
+    for (const [price, extra] of [[1_500, 1], [2_500, 2], [50_000, 4]] as const) {
+      const { owner, accounts, merges } = await funded(price);
+      expect(accounts[0]).toBe(owner);
+      expect(new Set(accounts).size).toBe(1 + extra);
+      expect(merges).toHaveLength(extra);
+      for (const [from, ops] of merges) {
+        expect(accounts).toContain(from.publicKey());
+        const { body } = ops[0]!;
+        expect(body.type).toBe('accountMerge');
+      }
+    }
+  });
 });

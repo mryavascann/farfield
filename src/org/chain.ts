@@ -175,7 +175,7 @@ export async function prepareWrite(contractId: string, keys: LiveKeys, request: 
   const { prepared, items, recheck } = request.kind === 'opening'
     ? await prepareOpenings(contractId, keys, request.items)
     : await prepareBound(contractId, keys, request);
-  const maxTime = Number(prepared.tx.timeBounds?.maxTime);
+  const { maxTime } = prepared;
   const beforeLedger = (await rpcServer.getLatestLedger()).sequence;
   if (!Number.isSafeInteger(maxTime) || maxTime < 1 || !Number.isSafeInteger(beforeLedger) || beforeLedger < 1) {
     throw new Error(copy.invalidWindow);

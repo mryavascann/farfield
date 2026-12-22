@@ -3,6 +3,7 @@
  * Pure: works on error objects already thrown by the core clients.
  */
 import { contractErrorName, SimulationFailed } from '../core/disburser';
+import { NetworkTooExpensive } from '../core/rent';
 import { TxFailedError, TxUnknownError } from '../core/submit';
 import { copy } from './strings';
 
@@ -48,7 +49,12 @@ function firstLine(s: string): string {
   return s.split('\n').find((l) => l.trim())?.trim().slice(0, 200) ?? s.slice(0, 200);
 }
 
+/** The live network, not the request, stopped the step: what it asked for would work on another day. */
+export const isNetworkTrouble = ({ name }: Explained): boolean =>
+  ['NetworkTooExpensive', 'NetworkError', 'TransactionFailed', 'SimulationFailed', 'Unknown'].includes(name);
+
 export function explainError(e: unknown): Explained {
+  if (e instanceof NetworkTooExpensive) return { name: e.name, text: e.message };
   if (e instanceof TxUnknownError) return { name: 'Unknown', text: copy.checkingEarlier, hash: e.hash };
   if (e instanceof SimulationFailed) {
     const name = e.contractError ?? contractErrorName(e.detail);
@@ -66,7 +72,7 @@ export function explainError(e: unknown): Explained {
   if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };
   const host = hostCondition(message);
   if (host) return host;
-  if (e instanceof TypeError || /failed to fetch|networkerror|load failed|timed? ?out/i.test(message)) {
+  if (e instanceof TypeError || /failed to fetch|networkerror|load failed|timed? ?out|^horizon (429|5\d\d)|^friendbot failed/i.test(message)) {
     return { name: 'NetworkError', text: 'Could not reach the Stellar test network. Check the connection and try again.' };
   }
   return { name: 'Error', text: firstLine(message) };

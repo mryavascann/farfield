@@ -80,7 +80,7 @@ interface Batch {
   boundary?: Measurement;
 }
 
-function publicEvidence(text: string): string {
+export function publicEvidence(text: string): string {
   if (/\bS[A-Z2-7]{55}\b/.test(text) || /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(text)) {
     throw new Error('refusing to write evidence: it contains something that looks like a secret key or a JWT');
   }
@@ -167,7 +167,9 @@ export function renderEvidence(run: SavedRun, batch: Batch | null): string {
   out.push('# Evidence');
   out.push('');
   out.push(
-    'Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.farfield/runs/latest.json`).',
+    'Check it without a network: `npm run evidence:verify` reads the ledger records of every linked transaction in [`docs/ledger`](ledger) and follows each one from the signed envelope to the hash of its ledger header.',
+    '',
+    'Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.farfield/runs/latest.json`). Then run `npm run evidence:freeze` to keep the new records.',
   );
   out.push('');
   out.push(`- Run: ${run.startedAt} to ${run.finishedAt} (UTC)${run.totalSeconds ? `, ${run.totalSeconds} s` : ''}`);

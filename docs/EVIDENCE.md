@@ -1,6 +1,8 @@
 # Evidence
 
-Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.farfield/runs/latest.json`).
+Check it without a network: `npm run evidence:verify` reads the ledger records of every linked transaction in [`docs/ledger`](ledger) and follows each one from the signed envelope to the hash of its ledger header.
+
+Regenerate with `npm run demo -- --write-evidence` (new run on testnet), or `npm run evidence` to rewrite this file from the last saved run (`.farfield/runs/latest.json`). Then run `npm run evidence:freeze` to keep the new records.
 
 - Run: 2026-12-22T08:42:19.378Z to 2026-12-22T08:46:16.316Z (UTC), 237 s
 - Network: Stellar testnet
