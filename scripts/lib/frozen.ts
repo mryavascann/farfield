@@ -71,7 +71,8 @@ export function checkFrozen(expectedHash: string, record: FrozenTransaction): Ch
   same('recorded hash', transaction.hash, expectedHash);
   const tx = TransactionBuilder.fromXDR(transaction.envelope_xdr, TESTNET.networkPassphrase);
   same('hash of the signed envelope', hex(tx.hash()), expectedHash);
-  if (tx instanceof FeeBumpTransaction) throw new Error('fee-bump transactions are not used');
+  /** The transaction that does the work. A fee-bump envelope only pays for the one inside it. */
+  const inner = tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx;
 
   const header = xdr.LedgerHeader.fromXdr(ledger.headerXdr, 'base64');
   same('ledger', header.ledgerSeq, transaction.ledger);
@@ -81,7 +82,10 @@ export function checkFrozen(expectedHash: string, record: FrozenTransaction): Ch
   const mine = results.results.find((pair) => hex(pair.transactionHash) === expectedHash);
   if (!mine) throw new Error('the ledger\'s results do not hold this transaction');
   same('result', transaction.result_xdr, mine.result.toXdr('base64'));
-  const { result, feeCharged } = mine.result;
+  const { result: outer, feeCharged } = mine.result;
+  const bumped = outer.type === 'txFeeBumpInnerSuccess' || outer.type === 'txFeeBumpInnerFailed' ? outer.innerResultPair : undefined;
+  if (bumped) same('hash of the transaction inside the envelope', hex(bumped.transactionHash), hex(inner.hash()));
+  const result = bumped ? bumped.result.result : outer;
   same('success', transaction.successful, result.type === 'txSuccess');
   same('fee', transaction.fee_charged, String(feeCharged));
 
@@ -102,11 +106,11 @@ export function checkFrozen(expectedHash: string, record: FrozenTransaction): Ch
   }
 
   if (transaction.successful) {
-    for (const op of tx.operations) {
+    for (const op of inner.operations) {
       if (op.type === 'payment' && op.asset.code === USDC.code && op.asset.issuer === USDC.issuer) checked.payments.push({ to: op.destination, amount: op.amount });
     }
   }
-  const call = tx.operations[0];
+  const call = inner.operations[0];
   if (call?.type === 'invokeHostFunction') {
     for (const entry of call.auth ?? []) {
       try {

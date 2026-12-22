@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { linkedTransactions } from '../scripts/evidence-freeze';
 import { verifyEvidence } from '../scripts/evidence-verify';
-import { frozenHashes, readFrozen, type FrozenTransaction } from '../scripts/lib/frozen';
+import { checkFrozen, frozenHashes, readFrozen, type FrozenTransaction } from '../scripts/lib/frozen';
 
 const evidence = JSON.parse(readFileSync('docs/evidence.json', 'utf8'));
 const opening: string = evidence.transactions.opening.hash;
@@ -45,6 +45,15 @@ describe('ledger records in the repository', () => {
   ])('do not pass after a change to %s', (_what, change) => {
     expect(only(opening, () => {}).ok).toBe(true);
     expect(only(opening, change).ok).toBe(false);
+  });
+
+  it('follow a fee-bump envelope to the transaction inside it', () => {
+    const hash = 'ae248fdf59a0107ae1b19797aa2c45e3739957b1a24c16579e464db33ac35ebc';
+    const record = readFrozen(hash);
+    expect(checkFrozen(hash, record)).toMatchObject({ successful: true, resultCode: 'extendFootprintTtlSuccess', feeStroops: 49_065_637_804 });
+    const changed = structuredClone(record);
+    changed.transaction.envelope_xdr = flip(changed.transaction.envelope_xdr);
+    expect(() => checkFrozen(hash, changed)).toThrow();
   });
 
   it('do not pass when a refusal has another reason', () => {
