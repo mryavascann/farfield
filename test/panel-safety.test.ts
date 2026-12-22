@@ -12,7 +12,7 @@ import type { Handlers, ViewModel } from '../src/org/view';
 const fake = vi.hoisted(() => ({
   claim: vi.fn(), prepare: vi.fn(), submit: vi.fn(), lookup: vi.fn(), classic: vi.fn(), exists: vi.fn(),
   post: vi.fn(), receive: (_m: HandoffMessage) => {}, draw: vi.fn(), poll: vi.fn(), horizon: vi.fn(), codes: vi.fn(), setup: vi.fn(),
-  focused: vi.fn(), scrolled: vi.fn(),
+  focused: vi.fn(), scrolled: vi.fn(), top: (_id: string): number => 0, scrollBy: vi.fn(),
 }));
 vi.mock('../src/core/handoff', async (load) => ({
   ...await load<typeof import('../src/core/handoff')>(),
@@ -58,6 +58,7 @@ class ElementStub extends EventTarget {
   setAttribute() {}
   focus() { fake.focused(this.id); }
   scrollIntoView() { fake.scrolled(this.id); }
+  getBoundingClientRect() { return { top: fake.top(this.id) }; }
   async play() {}
   all(): ElementStub[] { return [this, ...this.children.flatMap((child) => child.all())]; }
 }
@@ -102,7 +103,7 @@ async function boot(initial: OrgState | string | null, unavailable = false) {
     getElementById: (name: string) => name === 'org' ? root : name === 'farfield-config' ? config : field(name),
   });
   vi.stubGlobal('document', doc);
-  vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage, setInterval: fake.poll, clearInterval() {} }));
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage, setInterval: fake.poll, clearInterval() {}, scrollBy: fake.scrollBy }));
   vi.stubGlobal('location', { hash: '#manager' });
   vi.stubGlobal('history', { replaceState() {} });
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn() } });
@@ -119,7 +120,7 @@ async function boot(initial: OrgState | string | null, unavailable = false) {
   await tick();
   const vm = () => fake.draw.mock.lastCall![1] as ViewModel;
   const h = fake.draw.mock.lastCall![2] as Handlers;
-  return { data, localStorage, vm, h, doc, field, text: () => root.all().map((e) => e.textContent).join(' '),
+  return { data, localStorage, vm, h, doc, field, order: () => root.all().map((e) => e.id), text: () => root.all().map((e) => e.textContent).join(' '),
     saved: () => JSON.parse(data.get(STORAGE_KEY)!) as OrgState };
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
@@ -311,6 +312,28 @@ it.each(['op_no_destination', 'op_no_trust', 'missing XDR'])('gates the second s
   p.h.compareFarfield();
   await tick();
   expect(fake.submit).toHaveBeenCalledTimes(verified ? 1 : 0);
+});
+
+it('keeps the comparison in place while the row above it moves to the paid list', async () => {
+  const p = await boot(await org());
+  let scrolled = 0;
+  // Every element above the comparison pushes it down by ten pixels.
+  fake.top = (name) => p.order().indexOf(name) * 10 - scrolled;
+  fake.scrollBy.mockImplementation((_x: number, y: number) => { scrolled += y; });
+  fake.classic.mockResolvedValue({ hash, submitStatus: 'failed', resultCodes: { operations: ['op_no_destination'] } });
+  fake.horizon.mockResolvedValue({ hash, successful: false, result_xdr: 'result' });
+  fake.codes.mockReturnValue(['op_no_destination']);
+  const before = { top: fake.top('compare'), above: p.order().indexOf('compare') };
+  p.h.compareToday();
+  await tick();
+  p.h.compareFarfield();
+  await tick();
+  expect(p.saved().registrations[0]?.status).toBe('paid');
+  expect(p.order().indexOf('compare')).toBeLessThan(before.above);
+  expect(fake.top('compare')).toBe(before.top);
+  const settled = scrolled;
+  p.h.showView('manager');
+  expect(scrolled, 'an ordinary redraw leaves the page where it is').toBe(settled);
 });
 
 it('rechecks the unopened address when the manager starts the comparison', async () => {

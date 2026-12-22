@@ -102,7 +102,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ? fill(copy.storageDamaged, { key: result.backupKey }) : copy.backupFailed)
       : result.status === 'changed' ? copy.stalePanel : copy.storageError;
     if (storageOk && ui.view === 'manager') checkComparisonAccount();
+    // A paid row leaves the list above the comparison: the two results stay where the person is watching.
+    const comparisonTop = () => document.getElementById('compare')?.getBoundingClientRect().top;
+    const before = ui.compareBusy ? comparisonTop() : undefined;
     drawPanel(root, { config, state, ui, storageOk, storageError }, handlers);
+    const after = before === undefined ? undefined : comparisonTop();
+    if (before !== undefined && after !== undefined) window.scrollBy(0, after - before);
     if (state) for (const r of byStatus(state, 'received')) updateHash(r.recipient);
   }
 

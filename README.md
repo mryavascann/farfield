@@ -225,6 +225,8 @@ Property tests cover these rules.
 | [contracts/disburser/artifacts](contracts/disburser/artifacts) | `sha256sum -c disburser.wasm.sha256` | Bundled Wasm checksum |
 | [contracts/disburser](contracts/disburser) | `stellar contract build --optimize=false` | Optional local Wasm rebuild with the Stellar CLI |
 
+On 22 December 2026 we also walked the hosted recipient page (first visit, offline reopening, key, backup, registration QR, restore, Arabic and Pashto) at two iPhone sizes and the full two-tab route in Playwright's WebKit: WebKit engine, not a physical iPhone.
+
 Run the networked demo locally with `npm run demo`. The demo checks the bundled Wasm checksum before deploying a new contract.
 
 ## Mocked
