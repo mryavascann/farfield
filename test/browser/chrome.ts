@@ -191,7 +191,7 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
   const executable = findBrowser();
   const profile = await mkdtemp(join(tmpdir(), 'farfield-browser-'));
   const child = spawn(executable, [
-    `--user-data-dir=${profile}`, '--headless=new', '--disable-gpu', '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`, '--headless=new', '--disable-gpu', '--lang=en-US', '--remote-debugging-port=0',
     '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--window-size=1440,900',
     ...(respond ? ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] : []),
