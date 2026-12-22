@@ -6,8 +6,13 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { screen } from '../../scripts/lib/screen';
+import { addressCode } from '../../src/core/address-code';
+import { keypairFromMnemonic } from '../../src/core/mnemonic';
 import { direction } from '../../src/recipient/language';
 import { strings, type Language } from '../../src/recipient/strings';
+import type { RecordedRun, RecordedStep } from '../../src/site/recorded';
+import { storyFacts } from '../../src/site/story';
 import { audit, ring } from './audit';
 import { launch, until, type Browser, type Page } from './chrome';
 import { galleryHtml, pageHtml } from './gallery';
@@ -329,4 +334,40 @@ it.each(['org-broken', 'recipient-broken', 'org-loading', 'recipient-loading'])(
   expect(seen.top).toBeGreaterThanOrEqual(12);
   expect(seen.size).toBeGreaterThanOrEqual(14);
   expect(await page.run(audit, 44)).toEqual([]);
+});
+
+describe('a recording of these screens', () => {
+  // The run is recorded again when the pages change. The landing page has to read the same facts from it.
+  it('tells the landing page what it needs to know', async () => {
+    const [plain, paid] = ['94c6446a1dfc748b4ceca2aa5ba336e1609f044eeca6f3112f60b3f77c344237', '09bfa983596b8206b4245c637a7a878634ae391b4a33e0d9bb2358f83c594656'];
+    const address = keypairFromMnemonic('abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about').publicKey();
+    const steps: RecordedStep[] = [];
+    const keep = async (of: RecordedStep['page'], name: string, transactions: RecordedStep['transactions'] = []) => {
+      await open(of === 'panel' ? 'org' : 'recipient', of === 'panel' ? 1440 : 390);
+      await show(name);
+      steps.push({ page: of, title: name, text: '', html: (await page.run(screen)).html, transactions });
+    };
+    await keep('recipient', 'welcome');
+    await keep('recipient', 'registration');
+    await keep('panel', 'officer-one');
+    await keep('panel', 'compare-refused', [{ hash: plain!, label: 'Plain payment' }]);
+    await keep('panel', 'compare-paid', [{ hash: paid!, label: 'Opening and first payment' }]);
+    await keep('recipient', 'account');
+    const run: RecordedRun = { recordedAt: '2026-12-22T13:00:00Z', site: origin, contract: '', styles: { panel: '', recipient: '' }, steps };
+    const facts = (recorded: RecordedRun) => storyFacts(recorded, (hash) => ({
+      ledger: 1, closedAt: '2026-12-22T12:52:02Z', successful: hash === paid, resultCode: hash === paid ? 'txSuccess' : 'paymentNoDestination',
+      payments: hash === paid ? [{ to: address, amount: '37.4200000' }] : [],
+    }));
+
+    expect(facts(run)).toMatchObject({
+      address, code: addressCode(address), programme: 'HH-0001', amount: '37.42', allowance: '0.1', receivedAt: '2026-12-22T12:52:02Z',
+      token: expect.stringMatching(/^FF1\.[A-Z2-7]{232}$/), claimHash: expect.stringMatching(/^[0-9a-f]{8}…[0-9a-f]{8}$/), received: expect.stringMatching(/^12\/22\/2026, /),
+      effects: ['Account created', 'USDC trustline created', '37.42 USDC credited'], refused: { hash: plain, result: 'op_no_destination' }, paid: { hash: paid },
+    });
+    // A screen that no longer shows a fact still stops the build.
+    for (const [name, what] of [['address-code', 'code on the phone'], ['ask-code', 'code on the panel'], ['claim-hash', 'claim hash'], ['outcome failed', 'result'], ['account-balance', 'amount'], ['spendable', 'fee allowance'], ['effects', 'result']] as const) {
+      const changed = { ...run, steps: steps.map((step) => ({ ...step, html: step.html.replaceAll(`class="${name}"`, 'class="other"') })) };
+      expect(() => facts(changed), name).toThrow(what);
+    }
+  });
 });

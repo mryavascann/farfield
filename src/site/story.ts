@@ -45,6 +45,9 @@ export function storyFacts(run: RecordedRun, outcome: (hash: string) => StoryOut
     if (!found) throw new Error(`the recorded run does not show the ${what}`);
     return found;
   };
+  // Lines are read by their class and their words: the markup between the words may change with the look of the pages.
+  const inside = (html: string, name: string) => new RegExp(`<(\\w+)[^>]* class="${name}"[^>]*>([\\s\\S]*?)</\\1>`).exec(html)?.[2] ?? '';
+  const words = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   const same = (what: string, shown: unknown, known: unknown) => {
     if (shown !== known) throw new Error(`the ${what} in the recorded run is ${String(shown)}, not ${String(known)}`);
   };
@@ -54,32 +57,32 @@ export function storyFacts(run: RecordedRun, outcome: (hash: string) => StoryOut
     return found.hash;
   };
 
-  const token = read('registration token', registration, /aria-label="Registration token">(FF1\.[A-Z2-7]+)</);
+  const token = read('registration token', registration, /aria-label="Registration token"[^>]*>(FF1\.[A-Z2-7]+)</);
   const { recipient: address } = decodeRegistrationToken(token, TESTNET.networkPassphrase);
   const code = addressCode(address);
-  same('code on the phone', read('code on the phone', registration, /class="address-code">[^<]*<strong[^>]*>(\d+)</), code);
-  same('code on the panel', read('code on the panel', officer, /class="ask-code">[^<]*<strong[^>]*>(\d+)</), code);
+  same('code on the phone', read('code on the phone', words(inside(registration, 'address-code')), /(\d+)/), code);
+  same('code on the panel', read('code on the panel', words(inside(officer, 'ask-code')), /(\d+)/), code);
   const programme = read('programme number', officer, /<input [^>]*id="ref-[^>]* value="([^"]+)"/);
-  const claimHash = read('claim hash', officer, /class="claim-hash"[^>]*>Claim hash ([0-9a-f]+…[0-9a-f]+)/);
+  const claimHash = read('claim hash', words(inside(officer, 'claim-hash')), /^Claim hash ([0-9a-f]+…[0-9a-f]+)/);
 
   const refused = transaction('Plain payment');
   const plain = outcome(refused);
   same('outcome of the plain payment', plain.successful, false);
-  const result = read('result of the plain payment', comparison, /class="outcome failed">[^<]* result (op_[a-z_]+)</);
+  const result = read('result of the plain payment', words(inside(comparison, 'outcome failed')), / result (op_[a-z_]+)$/);
   same('result of the plain payment', result.replace(/^op_|_/g, ''), plain.resultCode.replace(/^payment/, '').toLowerCase());
 
   const paid = transaction('Opening and first payment');
   const opening = outcome(paid);
   same('outcome of the opening', opening.successful, true);
-  const amount = read('amount', account, /class="account-balance">([\d.]+) USDC</);
+  const amount = read('amount', words(inside(account, 'account-balance')), /^([\d.]+) USDC$/);
   const [payment, ...others] = opening.payments;
   same('number of payments', others.length, 0);
   same('address that was paid', payment?.to, address);
   same('amount', Number(amount), Number(payment?.amount));
   const [, receivedAt = '', received = ''] = /<time datetime="([^"]+)">([^<]+)</.exec(account) ?? [];
   same('time of the payment', Date.parse(receivedAt), Date.parse(opening.closedAt));
-  const allowance = read('fee allowance', account, /class="spendable">[^<]*<bdi[^>]*>([\d.]+) XLM</);
-  const effects = [...comparison.matchAll(/class="effect-mark"[^>]*>[^<]*<\/span><span>([^<]+)</g)].map(([, effect]) => effect!);
+  const allowance = read('fee allowance', words(inside(account, 'spendable')), /([\d.]+) XLM/);
+  const effects = [...inside(comparison, 'effects').matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(([, effect]) => words(effect!.replace(/<span class="effect-mark"[\s\S]*?<\/span>/, '')));
   if (!effects.some((effect) => effect.startsWith(`${amount} USDC`))) throw new Error(`the comparison does not show the amount ${amount}`);
 
   return { label: valuesLabel(run.recordedAt), address, code, token, programme, claimHash, amount, allowance, received, receivedAt, effects, refused: { hash: refused, result }, paid: { hash: paid } };

@@ -10,22 +10,10 @@ import type { RecordedRun, RecordedStep } from '../src/site/recorded';
 import { copy as words } from '../src/recipient/strings';
 import { launch, until, type Page } from '../test/browser/chrome';
 import { publicEvidence } from './lib/evidence';
+import { screen } from './lib/screen';
 
 const SITE = process.argv[2] ?? 'https://www.farfield.cash';
 const FILE = resolve(import.meta.dirname, '..', 'src', 'site', 'recorded-run.json');
-
-/** The page's own markup: no scripts, and what fields and boxes hold written into it. */
-const screen = (page: Page) => page.run(() => {
-  const body = document.body.cloneNode(true) as HTMLElement;
-  const fields = 'input, textarea, select';
-  const live = document.body.querySelectorAll<HTMLInputElement>(fields);
-  body.querySelectorAll<HTMLInputElement>(fields).forEach((copy, i) => {
-    copy.setAttribute('value', live[i]!.value);
-    copy.toggleAttribute('checked', live[i]!.checked);
-  });
-  body.querySelectorAll('script, video').forEach((node) => node.remove());
-  return { html: body.innerHTML, styles: [...document.querySelectorAll('style')].map((s) => s.textContent).join('\n') };
-});
 
 const browser = await launch();
 try {
@@ -34,7 +22,7 @@ try {
   const styles = {} as RecordedRun['styles'];
   const state = () => panel.run((key) => JSON.parse(localStorage.getItem(key)!) as OrgState, STORAGE_KEY);
   async function keep(of: RecordedStep['page'], page: Page, title: string, text: string, transactions: RecordedStep['transactions'] = [], focus?: string): Promise<void> {
-    const { html, styles: css } = await screen(page);
+    const { html, styles: css } = await page.run(screen);
     styles[of] = css;
     steps.push({ page: of, title, text, html, transactions, ...(focus ? { focus } : {}) });
     console.log(`${steps.length}. ${title}`, transactions.map(({ hash }) => hash.slice(0, 10)).join(' '));
