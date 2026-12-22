@@ -10,10 +10,11 @@
  * Secret keys are never passed to `progress`.
  */
 import { sha256 } from '@noble/hashes/sha2.js';
-import { Contract, type Keypair } from '@stellar/stellar-sdk';
+import { Contract, Keypair, Operation } from '@stellar/stellar-sdk';
 import { Disburser } from './disburser';
 import { ACCOUNT_OPENING_STROOPS, TESTNET, USDC, XLM_SAC, fromStroops, toStroops } from './network';
-import { accountExists, buyUsdc, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, usdcBalance } from './testnet';
+import { openingRent, readPrice } from './rent';
+import { accountExists, buyUsdc, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, submitClassic, usdcBalance } from './testnet';
 
 /** First-tranche cap: 250 USDC. */
 export const FIRST_TRANCHE_CAP = toStroops('250');
@@ -27,6 +28,13 @@ const CONTRACT_USDC_MIN = toStroops('10');
 const CONTRACT_USDC_TOPUP = toStroops('30');
 /** Classic USDC the admin keeps for the "today's path" comparison. */
 const ADMIN_USDC_MIN = toStroops('5');
+
+/** Friendbot's 10,000 XLM, less a little for the account's reserve and the merge. */
+const FRIENDBOT_USABLE = toStroops('9900');
+const MOST_FRIENDBOT_ACCOUNTS = 5n;
+/** Rent each account should be able to pay for: the manager deploys and registers, the sender opens accounts. */
+const ADMIN_OPENINGS = 3n;
+const SENDER_OPENINGS = 10n;
 
 export type Progress = (msg: string) => void;
 
@@ -59,6 +67,23 @@ export function disburserAt(contractId: string): Disburser {
   return new Disburser({ server: rpcServer, networkPassphrase: TESTNET.networkPassphrase, contractId });
 }
 
+/**
+ * Fund a new account with test XLM. One friendbot account is enough at usual prices. When testnet's
+ * storage rent is so high that `openings` accounts would cost more, further test accounts are merged into it.
+ */
+export async function fundForPrice(publicKey: string, openings: bigint): Promise<void> {
+  await fundWithFriendbot(publicKey);
+  const price = await readPrice(rpcServer).catch(() => undefined);
+  const needed = price ? openingRent(price.settings) * openings : 0n;
+  const accounts = (needed + FRIENDBOT_USABLE - 1n) / FRIENDBOT_USABLE;
+  const extra = (accounts < MOST_FRIENDBOT_ACCOUNTS ? accounts : MOST_FRIENDBOT_ACCOUNTS) - 1n;
+  await Promise.all(Array.from({ length: Math.max(0, Number(extra)) }, async () => {
+    const helper = Keypair.random();
+    await fundWithFriendbot(helper.publicKey());
+    await submitClassic(helper, [Operation.accountMerge({ destination: publicKey })]);
+  }));
+}
+
 export async function createOrganization(o: CreateOrganizationOptions): Promise<OrgSetupState> {
   const log = o.progress ?? (() => {});
   const { admin, sender, officer } = o.keys;
@@ -66,8 +91,8 @@ export async function createOrganization(o: CreateOrganizationOptions): Promise<
   const save = () => o.checkpoint?.(state);
   log(`keys: admin ${admin.publicKey()}, sender ${sender.publicKey()}, officer ${officer.publicKey()} (no account)`);
 
-  await fundWithFriendbot(admin.publicKey());
-  await fundWithFriendbot(sender.publicKey());
+  await fundForPrice(admin.publicKey(), ADMIN_OPENINGS);
+  await fundForPrice(sender.publicKey(), SENDER_OPENINGS);
   log('friendbot funded admin and sender');
 
   const usdcToBuy = fromStroops(CONTRACT_USDC_TOPUP + ADMIN_USDC_MIN * 2n);
@@ -199,9 +224,9 @@ export function remainingSetupSeconds(done: readonly string[]): number {
   return SETUP_STEPS.filter((s) => !done.includes(s)).reduce((sum, s) => sum + SETUP_STEP_SECONDS[s], 0);
 }
 
-async function fundOnce(publicKey: string): Promise<SetupStepResult> {
+async function fundOnce(publicKey: string, openings: bigint): Promise<SetupStepResult> {
   if (await accountExists(publicKey)) return { txs: {}, skipped: true };
-  await fundWithFriendbot(publicKey);
+  await fundForPrice(publicKey, openings);
   return { txs: {}, skipped: false };
 }
 
@@ -222,9 +247,9 @@ export async function runSetupStep(step: SetupStepId, ctx: SetupContext): Promis
   const funding = ctx.funding ?? DEMO_FUNDING;
   switch (step) {
     case 'fund-admin':
-      return fundOnce(admin.publicKey());
+      return fundOnce(admin.publicKey(), ADMIN_OPENINGS);
     case 'fund-sender':
-      return fundOnce(sender.publicKey());
+      return fundOnce(sender.publicKey(), SENDER_OPENINGS);
     case 'buy-usdc': {
       const want = toStroops(funding.contractUsdc) + toStroops(funding.adminUsdc);
       const have = toStroops((await usdcBalance(admin.publicKey())) ?? '0');
