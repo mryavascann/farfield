@@ -114,5 +114,9 @@ describe('declared fee', () => {
     expect(BigInt(signed.fee)).toBe(feeWithRoom(2_000_000n, FULL) + 1_000n);
     expect(signed.signatures).toHaveLength(1);
     expect(BigInt((await signWithRoom(server(5_000_000_000n), tx, admin)).fee)).toBe(feeWithRoom(5_000_000_000n, FULL) + 1_000n);
+    // The envelope's own minimum counts too, when the room is cut to what the account holds.
+    const cheap = new TransactionBuilder(new Account(admin.publicKey(), '1'), { fee: '100', networkPassphrase: TESTNET.networkPassphrase })
+      .setTimeout(120).addOperation((tx.toEnvelope().value as xdr.TransactionV1Envelope).tx.operations[0]!).build();
+    expect(BigInt((await signWithRoom(server(5_000_000_000n, 5_020_000_000n), cheap, admin)).fee)).toBe(5_005_000_000n);
   });
 });

@@ -14,6 +14,7 @@ const LOWEST_RENT_PER_KB = 1_000n;
 export const MAX_TRANSACTION_FEE = 4_294_967_295n;
 /** The least the envelope offers on top of the resource fee. */
 const LOWEST_ENVELOPE_FEE = 1_000n;
+const envelopeFee = (inclusionFee: bigint) => (inclusionFee > LOWEST_ENVELOPE_FEE ? inclusionFee : LOWEST_ENVELOPE_FEE);
 const BASE_RESERVE = 5_000_000n;
 
 const inXlm = (stroops: bigint) => (Number(stroops > 0n ? stroops : 0n) / 10_000_000).toFixed(2);
@@ -109,9 +110,10 @@ export function feeWithRoom(simulated: bigint, settings: RentSettings): bigint {
 /** The resource fee to declare, with room, within what the payer holds. */
 export async function resourceFeeWithRoom(server: rpc.Server, simulated: bigint, inclusionFee: bigint, payer: Keypair): Promise<bigint> {
   const { settings, available } = await readPrice(server, payer);
-  if (simulated + inclusionFee > available) throw new NetworkTooExpensive(simulated + inclusionFee, available);
+  const offered = envelopeFee(inclusionFee);
+  if (simulated + offered > available) throw new NetworkTooExpensive(simulated + offered, available);
   const fee = feeWithRoom(simulated, settings);
-  return fee + inclusionFee < available ? fee : available - inclusionFee;
+  return fee + offered < available ? fee : available - offered;
 }
 
 /**
@@ -139,7 +141,7 @@ export function signForFee(
   inner.sign(payer);
   const signedInner = inner.toEnvelope();
   if (signedInner.type !== 'envelopeTypeTx') throw new Error('Not a contract call');
-  const fee = resourceFee + (inclusionFee > LOWEST_ENVELOPE_FEE ? inclusionFee : LOWEST_ENVELOPE_FEE);
+  const fee = resourceFee + envelopeFee(inclusionFee);
   const bump = parse(xdr.TransactionEnvelope.envelopeTypeTxFeeBump(new xdr.FeeBumpTransactionEnvelope({
     tx: new xdr.FeeBumpTransaction({
       feeSource: sourceAccount, fee, innerTx: xdr.FeeBumpTransactionInnerTx.envelopeTypeTx(signedInner.v1), ext: xdr.FeeBumpTransactionExt.v0(),
