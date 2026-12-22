@@ -80,7 +80,7 @@ interface Batch {
   boundary?: Measurement;
 }
 
-function publicEvidence(text: string): string {
+export function publicEvidence(text: string): string {
   if (/\bS[A-Z2-7]{55}\b/.test(text) || /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(text)) {
     throw new Error('refusing to write evidence: it contains something that looks like a secret key or a JWT');
   }
