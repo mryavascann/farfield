@@ -2,7 +2,7 @@
 
 Aid registration where the signal doesn't reach.
 
-In Haiti, two Stellar aid pilots used satellite internet. [UNDP][haiti] relied on a backup connection when the mobile network failed. [Mercy Corps Ventures and Fonkoze][fonkoze] connected two municipalities.
+[UNDP reported][haiti] in February 2026 that during a digital payments pilot in Cap-Haïtien, Haiti, the cellular network went down completely, and a Starlink Mini carried as a contingency became the only source of connectivity. In May 2026, Mercy Corps Ventures (now Prosper Global Ventures) [announced a pilot][fonkoze] in Northwest Haiti that planned to equip two municipalities with satellite connections, because mobile data there is unreliable and costly.
 Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
 
 Put your phone in airplane mode and turn Wi-Fi back on. The field officer's device serves one page over local Wi-Fi.
@@ -207,10 +207,11 @@ The recipient page is available in English, Français, Kreyòl ayisyen, Español
 
 | Programme | Reported results |
 |---|---|
-| [Mercy Corps Ventures and Fonkoze, Haiti][fonkoze] | $80,000 in USDC for 200 women. The team set up satellite internet in two municipalities. |
-| [UNDP and SDF, Aleppo][cost] | Estimated distribution costs of 10% through traditional channels and 2% with Stellar and Digibank. |
-| [GiveDirectly, Venezuela][speed] | About $1.3 million for 3,765 people, with a median batch delivery time of two minutes and a local bank transfer as the final step. |
-| [UNHCR, Stellar Aid Assist][unhcr] | Reported distributions of $4.6–5 million to more than 2,500 households. |
+| [UNDP and SDF, Aleppo][cost] | Estimated distribution cost reduced from about 10% of funds to about 2%, for Cash for Work stipends paid digitally (press release, July 2026). |
+| [GiveDirectly, Venezuela][speed] | $340 each to 3,765 people, in USDC on Stellar with a local bank transfer as the final step. Across 14 batches, payments arrived in a median of two minutes; the longest batch took 24 hours (October 2026). |
+| [UNHCR, Ukraine][unhcr] | $4.6 million to 2,500 households through Stellar Aid Assist. |
+
+Announced, with results not published yet: a [pilot in Northwest Haiti][fonkoze] by the Fonkoze Foundation, Paon Bleu, Mercy Corps Ventures and the Stellar Development Foundation, planned for April to June 2026, to send $80,000 in USDC to 200 rural women.
 
 ### Time between opening and payment
 

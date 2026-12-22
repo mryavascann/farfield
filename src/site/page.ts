@@ -121,7 +121,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
         <div class="wrap problem">
           <h2 id="problem-title">The signal is the hard part.</h2>
           <div class="problem-text">
-            <p class="lede">In Haiti, two Stellar aid pilots used satellite internet. One team connected two municipalities.</p>
+            <p class="lede">During a payments pilot in Haiti, UNDP reported, the cellular network went down completely. A satellite terminal carried as a backup became the only connection. Another pilot there, announced in May 2026, planned satellite links for two municipalities.</p>
             <p class="sources">Sources: ${ext(SOURCES.haiti, 'UNDP, 19 February 2026')} · ${ext(SOURCES.fonkoze, 'Mercy Corps Ventures and Fonkoze, 19 May 2026')}</p>
             <p>Today, a person following the ${ext(SOURCES.sdp, 'Stellar Disbursement Platform’s SMS registration flow')} needs three things at once:</p>
             <ul class="needs" aria-label="What the SMS flow needs">
