@@ -21,9 +21,7 @@ When the organisation is back online, it sets the amount and sends **one transac
 
 ## Who pays
 
-The organisation pays the network fee, which is almost all rent for the records an opening stores. On the morning of 22 December 2026 a [single opening][tx-opening] cost **≈0.27 XLM** on Stellar's **test network** and the [next tranche][tx-nextTranche] **≈0.002 XLM**; testnet's price has since risen many times over, while by mainnet's settings of the same day the rent is **≈0.03 XLM** ([why, and today's price](docs/TRYING.md#when-testnet-is-expensive)).
-
-Separately, the contract transfers **1.6 XLM** to each new account: 1.5 XLM locked for the account and trustline, 0.1 XLM for the recipient's own fees.
+The organisation pays the network fee, almost all of it rent for the records an opening stores: **≈0.27 XLM** on Stellar's **test network** for a [single opening][tx-opening] on the morning of 22 December 2026, many times more since, and **≈0.03 XLM** by mainnet's settings of the same day ([why, and today's price](docs/TRYING.md#when-testnet-is-expensive)). It also gives each new account **1.6 XLM**: 1.5 XLM locked for the account and trustline, 0.1 XLM for the recipient's own fees.
 
 ## How it works
 
@@ -115,7 +113,7 @@ See [the security model](docs/SECURITY-MODEL.md) for the exact checks, including
 
 ## Batch and fees
 
-[29 accounts opened together][tx-batch29] on testnet on 18 December 2026, for ≈0.17 XLM each, and [30 failed][tx-batch30]. The panel splits larger selections into groups of at most 29. The [batch measurements](docs/measurements/batch.md) show which network limit comes first.
+[29 accounts opened together][tx-batch29] on testnet on 18 December 2026, for ≈0.17 XLM each, and [30 failed][tx-batch30]. The [next tranche][tx-nextTranche] cost ≈0.002 XLM. The panel splits larger selections into groups of at most 29. The [batch measurements](docs/measurements/batch.md) show which network limit comes first.
 
 See [fees in the recorded run](docs/EVIDENCE.md#fees-in-this-run) for the exact charges in stroops and XLM. Per-account fees round down to whole stroops. One XLM equals 10,000,000 stroops.
 
@@ -153,10 +151,10 @@ Four other routes on Stellar can pay someone who was offline when they registere
 
 | Alternative | What the recipient signs or does | What breaks or costs |
 |---|---|---|
-| **One classic transaction** with `createAccount`, `changeTrust` and `payment` | Signs the whole transaction offline | [It works][tx-classicPresigned] if nothing changes. The signature fixes the amount, the organisation's account and its sequence number. A changed amount was refused with `op_bad_auth`, and a second recipient's transaction with `tx_bad_seq` once the source account had moved on. Both were rejected at submission and are not recorded on the ledger. In practice each recipient needs a separate source account, or the submission order is fixed. In its favour, the organisation can [sponsor the reserves][sponsor], the fee was 300 stroops and the signature has no ledger expiry. |
 | **A classic trustline signed in advance**, from the recipient's own future account | Signs one `changeTrust` offline, with a [minimum sequence number][min-sequence] of 0 | [It works](docs/ALTERNATIVES.md#a-trustline-signed-in-advance), leaves amount, sender and order open, and cost 400 stroops per recipient. Opening, trustline and payment are separate transactions: if the sequence stops halfway, an account is open without its aid. Who is paid, how much and how often is left to the organisation's own system. |
+| **One classic transaction** with `createAccount`, `changeTrust` and `payment` | Signs the whole transaction offline | [It works][tx-classicPresigned] if nothing changes. The signature fixes the amount, the organisation's account and its sequence number. A changed amount was refused with `op_bad_auth`, and a second recipient's transaction with `tx_bad_seq` once the source account had moved on. Both were rejected at submission and are not recorded on the ledger. With the organisation's account as the source, each recipient needs a separate one, or the submission order is fixed. In its favour, the organisation can [sponsor the reserves][sponsor], the fee was 300 stroops and the signature has no ledger expiry. |
 | **Claimable balance** | Comes online later with an open account, a USDC trustline and a paid fee, then [claims][claimable] | The organisation can send without a signature. The aid stays outside the recipient's account until the claim. |
-| **USDC to a contract (`C…`) address** before its contract exists | Nothing before the payment | [It works](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists). The contract we later deployed there cashed out through the test anchor, and no XLM is locked for the recipient. The balance entry lives about 30 days unless extended, then it is [archived][archival] until a paid transaction restores it. A contract address cannot start a transaction, so another account pays for every spend. In our trial the deployer set the address. Tying it to the recipient's key takes an extra factory contract. |
+| **USDC to a contract (`C…`) address** before its contract exists | Nothing before the payment | [It works](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists). The contract we later deployed there cashed out through the test anchor, and no XLM is locked for the recipient. The balance entry lives about 30 days unless extended, then it is [archived][archival] until a paid transaction restores it. (Farfield's own claim records live 45 days, renewed by every payment; the recipient's account and money do not expire.) A contract address cannot start a transaction, so another account pays for every spend. In our trial the deployer set the address. Tying it to the recipient's key takes an extra factory contract. |
 
 With CAP-73 the account, the permission to hold USDC and the first payment succeed or fail together, for [29 people in one transaction][tx-batch29]. The contract enforces the programme's rules on the ledger: an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The recipient signs only the permission, and gets a standard account that can pay its own fees.
 When amounts and order are settled before the field visit, the classic transaction is the simpler choice. When recipients will use a wallet whose provider pays the fees, as in the [SDP's embedded wallets][embedded], a contract address fits better.
@@ -209,24 +207,14 @@ The officer can scan or paste it into the panel. The wallet needs the network pa
 
 On every push and pull request, GitHub Actions checks TypeScript, runs Vitest and the Python measurement tests, opens the built pages in a real browser, builds the site, tests the Rust contract and verifies the bundled Wasm checksum.
 
-Property tests cover these rules.
-
-- FF1 tokens preserve the signed XDR byte for byte and reject a change to any one payload byte.
-- Stroop amounts round-trip exactly, malformed amounts are rejected and distinct salt and reference pairs must produce distinct claim IDs.
-- Move shares XLM only under the destination and reserve rules, and the panel keeps each item in order in batches of at most 29.
-- Random contract calls check consecutive tranches, claim totals and the contract's USDC balance, plus daily officer quotas and the first-tranche cap.
+Property tests cover the token format, amounts, claim IDs, batches and, with random contract calls, tranche order, totals and quotas.
 
 | Working directory | Command | Coverage |
 |---|---|---|
 | Repository root after `npm ci` | `npm test -- --pool=threads` | TypeScript tests |
 | Repository root | `npm run test:browser` | The two-tab walkthrough up to registration, in installed Chrome or Edge with the network limited to this computer |
-| Repository root | `npx tsc --noEmit` | Type checking |
 | Repository root | `npm run evidence:verify` | Ledger records of the published evidence, without a network |
-| Repository root | `npm run build:site` | Static site build |
-| Repository root | `python -m unittest discover -s scripts/measurements -p "test_*.py"` | Measurement tests |
-| [contracts/disburser](contracts/disburser) | `cargo test` | Rust contract tests. Use `cargo test --offline` after dependencies are cached. |
-| [contracts/disburser/artifacts](contracts/disburser/artifacts) | `sha256sum -c disburser.wasm.sha256` | Bundled Wasm checksum |
-| [contracts/disburser](contracts/disburser) | `stellar contract build --optimize=false` | Optional local Wasm rebuild with the Stellar CLI |
+| [contracts/disburser](contracts/disburser) | `cargo test` | Rust contract tests |
 
 On 22 December 2026 we also walked the hosted recipient page (first visit, offline reopening, key, backup, registration QR, restore, Arabic and Pashto) at two iPhone sizes and the full two-tab route in Playwright's WebKit: WebKit engine, not a physical iPhone.
 
@@ -251,7 +239,7 @@ Run the networked demo locally with `npm run demo`. The demo checks the bundled 
 
 The submission window opened on 14 December 2026 at 19:00 and closes on 29 December 2026 at 23:00 (both UTC+3).
 We opened this repository and wrote our prototypes on 18 December 2026, within that window. No code predates the hackathon.
-Logic from those prototypes went into [lib.rs](contracts/disburser/src/lib.rs), [trust-auth.ts](src/core/trust-auth.ts), [disburser.ts](src/core/disburser.ts), [anchor.ts](src/core/anchor.ts), [offline.ts](scripts/lib/offline.ts), [force.ts](scripts/lib/force.ts), [anchor-interactive.ts](scripts/lib/anchor-interactive.ts) and [demo.ts](scripts/demo.ts). [Prototypes](docs/PROTOTYPES.md) lists what moved where.
+[Prototypes](docs/PROTOTYPES.md) lists what moved from them into the product.
 
 ## License
 

@@ -2,6 +2,32 @@
 
 Four other routes on Stellar can pay someone who was offline when they registered. We ran each of them on testnet. This page records what happened and where each route fits. The short version is in the [README](../README.md#why-not-without-cap-73).
 
+## A trustline signed in advance
+
+The recipient signs a classic transaction with one operation, `changeTrust` for USDC, from their own account before it exists. A [minimum sequence number](https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions#minimum-sequence-number) of 0 and a high sequence number make it valid whenever the account is opened. We tried it on 22 December 2026 with two recipients who signed with the network locked, and submitted their transactions in the opposite order.
+
+| Step | Transaction |
+|---|---|
+| The organisation opens both accounts with 1.6 XLM each | [`26448f70b9…`](https://stellar.expert/explorer/testnet/tx/26448f70b90d6c684bfee061def7d2048306a613b1835f97076d02d6d567cbe4) |
+| It submits the second recipient's trustline in a fee-bump envelope | [`70a92b79f0…`](https://stellar.expert/explorer/testnet/tx/70a92b79f0cba2361eccd9cea0de47b583985449258749e6f4bcfdca50d42db6) |
+| It submits the first recipient's trustline the same way | [`647bce4c05…`](https://stellar.expert/explorer/testnet/tx/647bce4c056d385def78f31aa66f99db08882c94051a296311520baea8b2f66d) |
+| It pays them 5 and 7 USDC, amounts chosen after they signed | [`55c4cb20d2…`](https://stellar.expert/explorer/testnet/tx/55c4cb20d26327cff6fe1c7743d2622258ebb4e417a0251c3ba589b89fd6a8f9) |
+
+**What it does well.**
+
+- The signature holds no amount, no sender and no order, as with CAP-73, and no recipient needs a separate source account.
+- The four transactions cost 800 stroops in all, far less than one contract call.
+- With no time bounds the signature does not expire. A Soroban authorisation carries an expiration ledger.
+- It needs no contract.
+
+The organisation funded the reserves here, 1.5 XLM per account. We did not try sponsored reserves with this form. After the trustline the account's sequence number stays high, and later transactions count on from it.
+
+**What CAP-73 and the contract add.**
+
+- **All or nothing.** Here the account, the trustline and the payment are separate transactions, and the organisation's software has to finish the sequence for every recipient. If it stops between them, an account is open without its aid. In Farfield the three succeed or fail together.
+- **One transaction for many people.** Every signed trustline is a transaction of its own. One Farfield transaction [opened and paid 29 accounts](EVIDENCE.md#flows).
+- **Rules on the ledger.** The [contract](../contracts/disburser/src/lib.rs) requires an officer's attestation for every opening, keeps one current recipient per programme number, pays tranches in order and limits an officer's openings per day. Classic payments leave these rules to the organisation's own system.
+
 ## One classic transaction, signed in advance
 
 The organisation prepares a transaction with `createAccount`, `changeTrust` and `payment`. The recipient signs it offline and the organisation submits it later. A [transaction signature](https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions#list-of-signatures) covers the hash of the complete transaction.
@@ -25,25 +51,6 @@ Moving `payment` to a second transaction frees the amount. The account then open
 - The organisation can [sponsor the reserves](https://developers.stellar.org/docs/build/guides/transactions/sponsored-reserves). In a separate trial on 22 December 2026, [one transaction](https://stellar.expert/explorer/testnet/tx/c7ae5d46c66843c2585915c2a2fd597d059c6f272b8a8031a3cace052a239e5d) opened an account that held 5 USDC and 0 XLM, with all three base reserves sponsored by the organisation. The fee was 500 stroops. The `trust` function of [CAP-73](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md) does not support sponsorship.
 - With no [time bounds](https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions#time-bounds), the signature stays valid for as long as the sequence number does. A Soroban authorisation carries an expiration ledger.
 - It needs no contract.
-
-## A trustline signed in advance
-
-The recipient signs a classic transaction with one operation, `changeTrust` for USDC, from their own account before it exists. A [minimum sequence number](https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions#minimum-sequence-number) of 0 and a high sequence number make it valid whenever the account is opened. We tried it on 22 December 2026 with two recipients who signed with the network locked, and submitted their transactions in the opposite order.
-
-| Step | Transaction |
-|---|---|
-| The organisation opens both accounts with 1.6 XLM each | [`26448f70b9…`](https://stellar.expert/explorer/testnet/tx/26448f70b90d6c684bfee061def7d2048306a613b1835f97076d02d6d567cbe4) |
-| It submits the second recipient's trustline in a fee-bump envelope | [`70a92b79f0…`](https://stellar.expert/explorer/testnet/tx/70a92b79f0cba2361eccd9cea0de47b583985449258749e6f4bcfdca50d42db6) |
-| It submits the first recipient's trustline the same way | [`647bce4c05…`](https://stellar.expert/explorer/testnet/tx/647bce4c056d385def78f31aa66f99db08882c94051a296311520baea8b2f66d) |
-| It pays them 5 and 7 USDC, amounts chosen after they signed | [`55c4cb20d2…`](https://stellar.expert/explorer/testnet/tx/55c4cb20d26327cff6fe1c7743d2622258ebb4e417a0251c3ba589b89fd6a8f9) |
-
-**What it does well.** The signature holds no amount, no sender and no order, as with CAP-73. The four transactions cost 800 stroops in all, and no contract is needed.
-
-**What CAP-73 and the contract add.**
-
-- **All or nothing.** Here the account, the trustline and the payment are separate transactions, and the organisation's software has to finish the sequence for every recipient. If it stops between them, an account is open without its aid. In Farfield the three succeed or fail together.
-- **One transaction for many people.** Every signed trustline is a transaction of its own. One Farfield transaction [opened and paid 29 accounts](EVIDENCE.md#flows).
-- **Rules on the ledger.** The [contract](../contracts/disburser/src/lib.rs) requires an officer's attestation for every opening, keeps one current recipient per programme number, pays tranches in order and limits an officer's openings per day. Classic payments leave these rules to the organisation's own system.
 
 ## Claimable balance
 

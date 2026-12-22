@@ -28,7 +28,7 @@ For local runs, use Node.js 22.12 or newer and run `npm install` once from the r
 1. While online, run `npm run kiosk` on the laptop. Keep the process running. The first launch saves a ledger reference for later offline starts. The terminal prints the panel address and a QR for each local network address.
 2. On the laptop open [Organisation panel](http://localhost:8080/org) and choose **Start a demo organisation**. Wait for **Organisation ready.** The panel creates its own test keys and contract.
 3. Disconnect the internet but keep the laptop's local Wi-Fi running. Put the phone in airplane mode, enable Wi-Fi and join that network. Scan the terminal QR for the network or type the corresponding address. The phone should show **Offline page · no internet requests**.
-4. Tap **Create my key**. Save the private backup card, check **I saved my backup** and tap **Continue**. Keep the card, its 12 words and its secret key private.
+4. The page opens in the phone's language; **Language** on the first screen changes it. Tap **Create my key**. Save the private backup card, check **I saved my backup** and tap **Continue**. Keep the card, its 12 words and its secret key private.
 
    <img src="img/recipient-backup.png" alt="Backup card with a QR code, 12 recovery words, the address code and the secret key" width="300">
 

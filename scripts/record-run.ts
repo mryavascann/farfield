@@ -56,7 +56,7 @@ try {
   await phone.waitText(words.sendToPanel, 20_000);
   await keep('recipient', phone, 'The key signs one thing', 'The phone made a key, saved a private backup (left out of this recording) and signed only the permission to receive USDC.');
   await phone.click({ text: words.sendToPanel });
-  await phone.waitText('has your registration');
+  await phone.waitText('has your registration', 60_000);
 
   await panel.front();
   await panel.waitText('Organisation ready.', 180_000);
