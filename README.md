@@ -63,7 +63,7 @@ The failed transactions in flow 6 are expected. If the anchor is unreachable, th
 
 ## Evidence
 
-The [recorded testnet run](docs/EVIDENCE.md) lists timings, checks, fees and transaction outcomes. Flow 1 checks the signature locally. Its link opens the transaction that used the token in flow 2.
+The [recorded testnet run](docs/EVIDENCE.md) lists timings, checks, fees and transaction outcomes. The ledger records of every linked transaction are [in this repository](docs/ledger): `npm run evidence:verify` checks them without a network, from the signed envelope to the hash of the ledger header. Flow 1 checks the signature locally. Its link opens the transaction that used the token in flow 2.
 
 | Flow | What the demo checks | Code | Testnet evidence |
 |---|---|---|---|
@@ -219,6 +219,7 @@ Property tests cover these rules.
 | Repository root after `npm ci` | `npm test -- --pool=threads` | TypeScript tests |
 | Repository root | `npm run test:browser` | The two-tab walkthrough up to registration, in installed Chrome or Edge with the network limited to this computer |
 | Repository root | `npx tsc --noEmit` | Type checking |
+| Repository root | `npm run evidence:verify` | Ledger records of the published evidence, without a network |
 | Repository root | `npm run build:site` | Static site build |
 | Repository root | `python -m unittest discover -s scripts/measurements -p "test_*.py"` | Measurement tests |
 | [contracts/disburser](contracts/disburser) | `cargo test` | Rust contract tests. Use `cargo test --offline` after dependencies are cached. |

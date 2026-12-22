@@ -16,6 +16,8 @@
     "demo": "tsx scripts/demo.ts",
     "evidence:sync": "node --experimental-strip-types scripts/evidence-sync.ts",
     "evidence": "tsx scripts/evidence.ts",
+    "evidence:freeze": "tsx scripts/evidence-freeze.ts",
+    "evidence:verify": "tsx scripts/evidence-verify.ts",
     "measure:batch": "tsx scripts/measure-batch.ts",
     "build:recipient": "tsx scripts/build-recipient.ts",
     "build:org": "tsx scripts/build-org.ts",
