@@ -206,7 +206,7 @@ export const strings = {
     todaySend: 'Send a plain USDC payment',
     todayFailed: 'FAILED on the ledger · result {code}',
     todayNote:
-      'Today: the account must be opened first, then the recipient must be online to sign the trustline, then the payment is sent. 3 steps, 2 need the recipient’s internet.',
+      'Today: the recipient registers online, one transaction opens the account with its trustline, and a second one pays. 2 transactions, and registering needs the recipient’s internet.',
     farfieldSend: 'Open and pay in one transaction',
     farfieldFirst: 'Send the plain payment first.',
     working: 'Working…',

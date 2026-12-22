@@ -79,7 +79,7 @@ On the hosted site, once the panel has the first registration, the recipient pag
 
 ## When testnet is expensive
 
-Testnet prices storage by how much it already holds, so an opening that cost 0.27 test XLM in the morning of 22 December 2026 cost 13 less than two hours later. `npm run rent` reads today's price.
+Almost all of an opening's fee is rent for the records it stores, and each network prices rent by how much it already holds. Testnet passed its target size in the morning of 22 December 2026: an opening that had cost 0.27 test XLM cost 13 less than two hours later. By mainnet's settings, read the same day, the rent for the same records is about 0.03 XLM. `npm run rent` reads both prices again.
 
 - **Funding.** Friendbot gives 10,000 free test XLM to a new account. When that would not pay for enough openings, setup [merges up to five friendbot accounts](../src/core/org-setup.ts) into the account that pays.
 - **Shared contract code.** Every demo organisation deploys the same code, which testnet keeps only while its rent is paid. On 22 December we [paid 120 days of it in test XLM](https://stellar.expert/explorer/testnet/tx/ae248fdf59a0107ae1b19797aa2c45e3739957b1a24c16579e464db33ac35ebc), so that a new organisation does not have to.

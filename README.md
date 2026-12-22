@@ -2,7 +2,7 @@
 
 Aid registration where the signal doesn't reach.
 
-During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026; a Starlink Mini carried as a contingency became the only source of connectivity. Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
+During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026. A Starlink Mini carried as a contingency became the only source of connectivity, and the pilot still recorded a 100% transaction success rate. Farfield is for the registration visit without that backup. Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
 
 With Farfield, the recipient's phone can stay in airplane mode. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
 
@@ -21,9 +21,9 @@ When the organisation is back online, it sets the amount and sends **one transac
 
 ## Who pays
 
-The organisation pays the network fee. On Stellar's **test network** that was **≈0.17 XLM per new recipient** in the [29-account batch][tx-batch29] of 18 December 2026, **≈0.27 XLM** for a [single opening][tx-opening] and **≈0.002 XLM** for the [next tranche][tx-nextTranche] on the morning of 22 December. Separately, the contract transferred **1.6 XLM** to each new account (1.5 XLM locked for the account and trustline, 0.1 XLM available for the recipient's own fees).
+The organisation pays the network fee, which is almost all rent for the records an opening stores. On the morning of 22 December 2026 a [single opening][tx-opening] cost **≈0.27 XLM** on Stellar's **test network** and the [next tranche][tx-nextTranche] **≈0.002 XLM**; testnet's price has since risen many times over, while by mainnet's settings of the same day the rent is **≈0.03 XLM** ([why, and today's price](docs/TRYING.md#when-testnet-is-expensive)).
 
-*Testnet fees are not mainnet fees (22 December 2026).* Almost all of an opening's fee is rent for the records it stores, and each network prices rent by how much it already holds. Testnet passed its target size that morning, so the same kind of opening cost 13 test XLM less than two hours later. By mainnet's settings, read the same day, that rent is **≈0.03 XLM**. `npm run rent` reads both prices again.
+Separately, the contract transfers **1.6 XLM** to each new account: 1.5 XLM locked for the account and trustline, 0.1 XLM for the recipient's own fees.
 
 ## How it works
 
@@ -32,8 +32,8 @@ A trustline is the account owner's permission to hold a particular asset. A clai
 | Who signs | Device in the field demo | Internet | Decision |
 |---|---|---|---|
 | Recipient | Their own phone | Offline | Signs only `USDC_SAC.trust(recipient)` to accept USDC |
-| Field officer | Their own device, in the officer panel | Offline | Confirms the link between the programme claim and the recipient's address |
-| Programme manager | The organisation's laptop, in the manager panel | Online | Approves the amount and initiates the payment with **Send selected** |
+| Field officer | The field laptop, in the officer panel | Offline | Confirms the link between the programme claim and the recipient's address |
+| Programme manager | The same laptop in this demo, in the manager panel | Online | Approves the amount and initiates the payment with **Send selected** |
 
 The demo uses a separate sender account to sign the transaction envelope and pay the network fee. In one transaction, `open_and_pay` funds the account with XLM, creates the USDC trustline and credits the aid.
 If any item fails, the whole transaction rolls back. For a later payment the manager calls `pay_tranche` with the next number. The recipient can stay offline.
@@ -45,7 +45,7 @@ If any item fails, the whole transaction rolls back. For a later payment the man
 About two minutes on the hosted site. Keep both tabs in the same browser.
 
 1. In the [organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation**.
-2. While it runs, choose **Open the recipient page in a new tab** in the guide, or open the [recipient page](https://www.farfield.cash/recipient.html) yourself. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**. Then choose **Send to the organisation panel in this browser**.
+2. While it runs, choose **Open the recipient page in a new tab** in the guide, or open the [recipient page](https://www.farfield.cash/recipient.html) yourself. It opens in your browser's language; choose English under **Language** to match these names. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**. Then choose **Send to the organisation panel in this browser**.
 3. Back in the panel, choose **Go to field officer**. Match the four digits and choose **Attest**. An example programme number is filled in.
 4. Choose **Go to the comparison**. **Send a plain USDC payment** fails on the ledger. **Open and pay in one transaction** then opens the same address and pays it. The balance appears in the recipient tab by itself.
 
@@ -115,10 +115,9 @@ See [the security model](docs/SECURITY-MODEL.md) for the exact checks, including
 
 ## Batch and fees
 
-[29 accounts opened together][tx-batch29] on testnet and [30 failed][tx-batch30]. The panel splits larger selections into groups of at most 29. The [batch measurements](docs/measurements/batch.md) show which network limit comes first.
+[29 accounts opened together][tx-batch29] on testnet on 18 December 2026, for ≈0.17 XLM each, and [30 failed][tx-batch30]. The panel splits larger selections into groups of at most 29. The [batch measurements](docs/measurements/batch.md) show which network limit comes first.
 
 See [fees in the recorded run](docs/EVIDENCE.md#fees-in-this-run) for the exact charges in stroops and XLM. Per-account fees round down to whole stroops. One XLM equals 10,000,000 stroops.
-Separately, the contract transfers 1.6 XLM to each new account. The account and trustline reserve 1.5 XLM, leaving 0.1 XLM for the recipient's own fees.
 
 ## After the first payment
 
@@ -167,7 +166,7 @@ When amounts and order are settled before the field visit, the classic transacti
 | Programme | Reported results |
 |---|---|
 | [UNDP and SDF, Aleppo][cost] | Estimated distribution cost reduced from about 10% of funds to about 2%, for Cash for Work stipends paid digitally (press release, July 2026). |
-| [GiveDirectly, Venezuela][speed] | $340 each to 3,765 people, in USDC on Stellar with a local bank transfer as the final step. Across 14 batches, payments arrived in a median of two minutes; the longest batch took 24 hours (October 2026). |
+| [GiveDirectly, Venezuela][speed] | $340 each to 3,765 people. USDC on Stellar funded the payments, and recipients received bolívares in their existing bank accounts. Across 14 batches, payments arrived in a median of two minutes; the longest batch took 24 hours. From verified enrolment to payment, the median was four days (October 2026). |
 | [UNHCR, Ukraine][unhcr] | $4.6 million to 2,500 households through Stellar Aid Assist. |
 
 Announced, with results not published yet: a [pilot in Northwest Haiti][fonkoze] by the Fonkoze Foundation, Paon Bleu, Mercy Corps Ventures and the Stellar Development Foundation, planned for April to June 2026, to send $80,000 in USDC to 200 rural women.
@@ -176,7 +175,7 @@ Announced, with results not published yet: a [pilot in Northwest Haiti][fonkoze]
 
 On 18 December 2026 we [measured three mainnet distributions](docs/measurements/mainnet-disbursements.md) identified through `sdp-` memos and shared submission accounts.
 We sampled 100, 90 and 60 accounts. For the 96, 90 and 59 accounts with both events visible, one transaction opened the account and created the USDC trustline, and a second delivered the first payment from that source. When a small payment preceded a larger one, the sequence took three transactions.
-In the first sample, **26 of 96 accounts (27%) waited more than a day** for the first payment from that source. The longest waits were about 18, 14 and 21 days respectively.
+In the first sample, **26 of 96 accounts (27%) waited more than a day** for the first payment from that source; in the other two, 3 of 90 (3%) and 1 of 59 (2%). The longest waits were about 18, 14 and 21 days respectively.
 
 One funding address opened 1,039 accounts from December 2025 through June 2026. We checked five distribution accounts and a treasury that funded two of them. We found USDC payments to 538 accounts (536 from distribution B and 2 more from the treasury). For **501 accounts (48%)** we found no payment from those sources. Other senders could still have paid them.
 The observed setups committed 1.5–2 XLM per account, including a 1.5 XLM sponsored reserve and, in one group, a 0.5 XLM starting balance. Farfield opens each new account with its first payment.

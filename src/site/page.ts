@@ -3,7 +3,7 @@
  * script, images from site/img, no fonts, CDNs or trackers. The build reads the published evidence once.
  */
 import evidence from '../../docs/evidence.json';
-import { PRODUCT_NAME, SITE_URL } from '../core/brand';
+import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
 
 export const SITE_IMAGES = [
   'road.webp',
@@ -121,7 +121,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
         <div class="wrap problem">
           <h2 id="problem-title">The signal is the hard part.</h2>
           <div class="problem-text">
-            <p class="lede">During a payments pilot in Haiti, UNDP reported, the cellular network went down completely. A satellite terminal carried as a backup became the only connection. Another pilot there, announced in May 2026, planned satellite links for two municipalities.</p>
+            <p class="lede">During a payments pilot in Haiti, UNDP reported, the cellular network went down completely. A satellite terminal carried as a backup became the only connection, and every transaction still went through. ${escape(PRODUCT_NAME)} is for the registration visit without that backup. Another pilot there, announced in May 2026, planned satellite links for two municipalities.</p>
             <p class="sources">Sources: ${ext(SOURCES.haiti, 'UNDP, 19 February 2026')} · ${ext(SOURCES.fonkoze, 'Mercy Corps Ventures and Fonkoze, 19 May 2026')}</p>
             <p>Today, a person following the ${ext(SOURCES.sdp, 'Stellar Disbursement Platform’s SMS registration flow')} needs three things at once:</p>
             <ul class="needs" aria-label="What the SMS flow needs">
@@ -253,8 +253,8 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
             </li>
             <li class="gain-cost">
               <p class="gain-figure">≈${batchCost} XLM</p>
-              <p class="gain-head">network fee per new recipient</p>
-              <p>The organisation paid this much per person in the 29-account batch. The next payment cost ≈${nextCost} XLM and required no return visit.</p>
+              <p class="gain-head">test network fee per new recipient</p>
+              <p>The organisation paid this much per person in the 29-account batch of 18 December 2026. The next payment cost ≈${nextCost} XLM and required no return visit. Testnet’s prices rise with the data it stores, so a live run today can cost many times more.</p>
             </li>
           </ul>
 
@@ -306,6 +306,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               </a>
             </li>
           </ol>
+          <p class="more"><a href="${RECORDED_PAGE}">Watch a recorded run</a>: the same screens with real testnet transactions, not live.</p>
           <div class="local">
             <h3>No phone? Two tabs</h3>
             <ol>

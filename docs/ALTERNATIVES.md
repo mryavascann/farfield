@@ -65,7 +65,7 @@ A contract (`C…`) address can hold USDC without a trustline, even before a con
 
 No XLM is locked for the recipient, and nothing has to be signed before the first payment. The differences we measured are these.
 
-- **Lifetime of the balance.** The balance entry was created with 518,397 ledgers to live, about 30 days. An entry whose lifetime is not extended is [archived](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival). It is kept, and restoring it takes a paid transaction. An account and its trustline have no such lifetime.
+- **Lifetime of the balance.** The balance entry was created with 518,397 ledgers to live, about 30 days. An entry whose lifetime is not extended is [archived](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival). It is kept, and restoring it takes a paid transaction. An account and its trustline have no such lifetime. Farfield's own [claim record](SECURITY-MODEL.md#what-the-contract-enforces) has one of 45 days, renewed by every payment.
 - **Fees.** A contract address [cannot be the source of a transaction](https://developers.stellar.org/docs/build/guides/contract-accounts/smart-wallets#accounts-and-relayers), so every spend needs an account or a relayer that pays.
 - **Who controls the address.** In this setup the address came from the deployer and a salt, and the owner's key was only an argument at deployment. Tying the address to the recipient's key takes an extra factory contract, which we did not build.
 - **Anchor login.** Before deployment the test anchor refused the address (HTTP 400 for SEP-10, HTTP 500 for the SEP-45 token). After deployment SEP-45 worked.
