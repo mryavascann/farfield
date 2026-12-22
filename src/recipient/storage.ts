@@ -4,10 +4,9 @@ import { usableToken } from './online-registration';
 import type { RecipientRecord } from './state';
 
 export const STORAGE_KEY = 'farfield/v1';
-export const CORRUPT_STORAGE_KEY = 'farfield/v1/corrupt';
 
-type StorageAccess = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-type RegistrationNetwork = { networkPassphrase: string; usdcSac: string };
+export type StorageAccess = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export type RegistrationNetwork = { networkPassphrase: string; usdcSac: string };
 type StorageStatus = 'missing' | 'valid' | 'corrupt' | 'unavailable';
 
 function readRecord(json: string, network: RegistrationNetwork): RecipientRecord {
@@ -26,14 +25,16 @@ function readRecord(json: string, network: RegistrationNetwork): RecipientRecord
 export function createRecipientStorage(
   getStorage: () => StorageAccess,
   network: RegistrationNetwork = { networkPassphrase: TESTNET.networkPassphrase, usdcSac: USDC.sac },
+  key = STORAGE_KEY,
 ) {
+  const corruptKey = `${key}/corrupt`;
   let storage: StorageAccess | undefined;
   let status: StorageStatus = 'unavailable';
   let record: RecipientRecord | null = null;
   let corrupt: string | undefined;
   try {
     const candidate = getStorage();
-    const json = candidate.getItem(STORAGE_KEY);
+    const json = candidate.getItem(key);
     storage = candidate;
     if (json === null) status = 'missing';
     else {
@@ -43,7 +44,7 @@ export function createRecipientStorage(
       } catch {
         corrupt = json;
         status = 'corrupt';
-        try { storage.setItem(CORRUPT_STORAGE_KEY, json); } catch { /* Keep the original record intact. */ }
+        try { storage.setItem(corruptKey, json); } catch { /* Keep the original record intact. */ }
       }
     }
   } catch { /* Use memory when storage cannot be read. */ }
@@ -55,9 +56,9 @@ export function createRecipientStorage(
     save(next: RecipientRecord | null, confirmedRecovery = false): boolean {
       if (status === 'corrupt' && (!confirmedRecovery || !next)) return false;
       try {
-        if (corrupt !== undefined) storage?.setItem(CORRUPT_STORAGE_KEY, corrupt);
-        if (next) storage?.setItem(STORAGE_KEY, JSON.stringify(next));
-        else storage?.removeItem(STORAGE_KEY);
+        if (corrupt !== undefined) storage?.setItem(corruptKey, corrupt);
+        if (next) storage?.setItem(key, JSON.stringify(next));
+        else storage?.removeItem(key);
         status = storage ? (next ? 'valid' : 'missing') : 'unavailable';
         corrupt = undefined;
       } catch {

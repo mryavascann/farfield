@@ -189,6 +189,23 @@ export function anchorPortFor(online: OnlineConfig): CashOutPort | undefined {
   });
 }
 
+/** Keep the hosted page on this device, and say so when the browser refuses. */
+async function saveForOffline(page: ReturnType<typeof startOnline>): Promise<void> {
+  // Private windows and in-app browsers can lack service workers altogether.
+  const workers = (navigator as Partial<Navigator>).serviceWorker;
+  if (!workers) return page.workerFailed();
+  void workers.ready.then(page.workerReady);
+  try {
+    const registration = await workers.register('sw.js');
+    const { installing } = registration;
+    installing?.addEventListener('statechange', () => {
+      if (installing.state === 'redundant' && !registration.active) page.workerFailed();
+    });
+  } catch {
+    page.workerFailed();
+  }
+}
+
 export function startRecipientPage(root: HTMLElement, embedded: string, cashOutPort?: CashOutPort): void {
   const preference = browserLanguage();
   document.title = strings[preference.language].pageTitle;
@@ -196,11 +213,8 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
     if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded), preference);
     else {
       const online = readOnlineConfig(JSON.parse(embedded));
-      const onWorkerReady = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference);
-      if (online.served === 'hosted' && window.isSecureContext && 'serviceWorker' in navigator) {
-        void navigator.serviceWorker.register('sw.js').catch(() => {});
-        void navigator.serviceWorker.ready.then(onWorkerReady);
-      }
+      const page = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference);
+      if (online.served === 'hosted') void saveForOffline(page);
     }
   } catch (error) {
     drawError(root, error instanceof RecipientNetworkError ? 'testnetOnly' : 'configError', preference);

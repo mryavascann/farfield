@@ -3,10 +3,12 @@ import { keypairFromMnemonic } from '../core/mnemonic';
 import { fromStroops, toStroops } from '../core/network';
 import { cashOutCommand, initialCashOut, nextCashOut, type CashOutAction, type CashOutState } from './cash-out';
 import { pageMode, type OnlineConfig } from './config';
-import { createHorizon, PaymentSubmissionError } from './horizon';
+import { createHorizon, PaymentSubmissionError, type AccountBalance } from './horizon';
 import { browserLanguage } from './language';
 import { buildMovePayment, validateMove, type MoveError, type PaymentMemo } from './move';
-import { drawOnline, type AccountView, type MoveFields, type OnlineAction, type OnlineDraft, type Screen } from './online-view';
+import {
+  drawOnline, type AccountView, type MoveFields, type OnlineAction, type OnlineDraft, type PersonAction, type Screen,
+} from './online-view';
 import type { CashOutPort } from './ports';
 import { openHandoff, type HandoffEndpoint } from '../core/handoff';
 import { registrationLedger, usableToken } from './online-registration';
@@ -15,9 +17,9 @@ import { createAidKey, createRegistration } from './registration';
 import { nextRestore } from './restore';
 import { scanCamera, scanImage } from './scan-media';
 import type { RecipientRecord } from './state';
-import { createRecipientStorage } from './storage';
+import { createPeople, type Person } from './people';
 import type { CopyKey } from './strings';
-import { redrawLanguage } from './view';
+import { keepFocus, redrawLanguage } from './view';
 
 const moveErrors: Record<MoveError, CopyKey> = {
   address: 'moveBadAddress', self: 'moveOwnAddress', missing: 'moveTargetMissing',
@@ -25,18 +27,32 @@ const moveErrors: Record<MoveError, CopyKey> = {
   balance: 'moveBalance', fee: 'moveNoFee', memo: 'moveMemo',
 };
 
+/** How often an open account page looks again, in milliseconds. */
+const LOOK_EVERY = 5_000;
+/** Horizon is read less often after errors, and when nothing has changed for a while. */
+const READ_EVERY_QUIET = 30_000;
+const QUIET_AFTER = 5 * 60_000;
+const READ_AT_LEAST_EVERY = 60_000;
+/** An organisation panel in this browser answers at once; silence this long means it is closed. */
+const PANEL_ANSWER = 2_000;
+
+const sameBalance = (a: AccountBalance, b: AccountBalance) => a.sequence === b.sequence && a.usdcBalance === b.usdcBalance
+  && a.availableUsdc === b.availableUsdc && a.spendableXlm === b.spendableXlm;
+const messageId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 type PaymentDraft = Parameters<typeof buildMovePayment>[0];
 type PaymentSigner = ReturnType<typeof keypairFromMnemonic>;
 
 export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort, preference = browserLanguage()) {
-  const storage = createRecipientStorage(() => window.localStorage, config);
+  const hosted = config.served === 'hosted';
+  const people = createPeople(() => window.localStorage, config, hosted);
   const usdc = config.usdcIssuer ? { code: config.usdcAssetCode, issuer: config.usdcIssuer } : undefined;
   const horizon = usdc && config.horizonUrl ? createHorizon(config.horizonUrl, usdc) : undefined;
   const cashEnabled = Boolean(port && horizon && config.anchorHomeDomain);
-  let record = storage.load();
+  let record = people.storage.load();
   let code = record ? addressCode(record.recipient) : undefined;
   function homeScreen(): Screen {
-    if (storage.status === 'corrupt') return { step: 'storage-error' };
+    if (people.storage.status === 'corrupt') return { step: 'storage-error' };
     if (!record) return { step: 'welcome' };
     return pageMode(true, record) === 'backup'
       ? { step: 'backup', record, code: addressCode(record.recipient) } : { step: 'account' };
@@ -51,18 +67,25 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   let secretTimer: number | undefined;
   let cashTimer: number | undefined;
   let registration: RegistrationPanel | undefined;
-  const hosted = config.served === 'hosted';
   const ledger = registrationLedger(hosted, config.horizonUrl);
   let knownOpen = false;
   let workerReady = false;
+  let offlineFailed = false;
   let handoff: HandoffEndpoint | undefined;
   let handoffId: string | undefined;
   let handoffTimer: number | undefined;
+  let panelOpen = false;
+  let panelPing: string | undefined;
+  let panelTimer: number | undefined;
+  let lookTimer: number | undefined;
+  let nextRead = 0;
+  let readFailures = 0;
+  let changedAt = Date.now();
 
   function render(focus = false): void {
     updateScan = drawOnline(root, {
-      screen, account, record, code, config, cashEnabled, persistent: storage.persistent, registration, draft,
-      readyOffline: workerReady && ledger.readyOffline,
+      screen, account, record, code, config, cashEnabled, persistent: people.storage.persistent, registration, draft,
+      readyOffline: workerReady && ledger.readyOffline, offlineFailed, person: personAction(),
       needsReference: workerReady && !ledger.signingReference && !record?.token && !knownOpen,
       language: {
         language: preference.language,
@@ -118,17 +141,70 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     renderAccount();
   }
 
-  function sendToPanel(): void {
-    if (registration?.step !== 'ready' || registration.handoff === 'sending') return;
-    handoff ??= openHandoff((m) => {
-      if (m.type === 'registration' || m.id !== handoffId || registration?.step !== 'ready') return;
+  function panelChannel(): HandoffEndpoint {
+    return handoff ??= openHandoff((m) => {
+      if (m.type === 'pong' && m.id === panelPing) {
+        panelPing = undefined;
+        setPanelOpen(true);
+      }
+      if ((m.type !== 'received' && m.type !== 'rejected') || m.id !== handoffId || registration?.step !== 'ready') return;
       window.clearTimeout(handoffTimer);
+      if (m.type === 'received') panelOpen = true;
       registration = m.type === 'received' ? { ...registration, handoff: 'received', panelCode: m.addressCode } : { ...registration, handoff: 'rejected' };
       renderAccount();
     });
-    handoffId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+
+  function setPanelOpen(open: boolean): void {
+    if (open === panelOpen) return;
+    panelOpen = open;
+    renderAccount();
+  }
+
+  /**
+   * A second person belongs to the demo in one browser: the hosted page, the first person's
+   * registration already with a panel, and nobody added yet. A phone has no panel to answer.
+   */
+  function canAddPerson(): boolean {
+    return hosted && people.shown === 'first' && !people.hasSecond && screen.step === 'account' && !screen.secret
+      && (knownOpen || (registration?.step === 'ready' && registration.handoff === 'received'));
+  }
+
+  function personAction(): PersonAction | undefined {
+    if (people.shown === 'second') {
+      return screen.step === 'welcome' || screen.step === 'backup' || screen.step === 'storage-error'
+        || (screen.step === 'account' && !screen.secret) ? 'first-person' : undefined;
+    }
+    if (screen.step !== 'account' || screen.secret) return;
+    if (people.hasSecond) return 'second-person';
+    return panelOpen && canAddPerson() ? 'another-person' : undefined;
+  }
+
+  function askPanel(): void {
+    if (!canAddPerson()) return;
+    window.clearTimeout(panelTimer);
+    panelPing = messageId();
+    panelChannel().post({ type: 'ping', id: panelPing });
+    panelTimer = window.setTimeout(() => { if (panelPing !== undefined) setPanelOpen(false); }, PANEL_ANSWER);
+  }
+
+  /** Show the other person. Both records stay in storage; only what is on screen changes. */
+  function showPerson(person: Person): void {
+    people.show(person);
+    window.clearTimeout(handoffTimer);
+    handoffId = undefined;
+    forgetAccount();
+    record = people.storage.load();
+    code = record ? addressCode(record.recipient) : undefined;
+    draft = {};
+    back(true);
+  }
+
+  function sendToPanel(): void {
+    if (registration?.step !== 'ready' || registration.handoff === 'sending') return;
+    handoffId = messageId();
     registration = { ...registration, handoff: 'sending' };
-    handoff.post({ type: 'registration', token: registration.token, id: handoffId });
+    panelChannel().post({ type: 'registration', token: registration.token, id: handoffId });
     window.clearTimeout(handoffTimer);
     handoffTimer = window.setTimeout(() => {
       if (registration?.step === 'ready' && registration.handoff === 'sending') {
@@ -146,17 +222,19 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   }
 
   function renderAccount(): void {
-    if (screen.step === 'account' && !screen.secret) render();
+    if (screen.step === 'account' && !screen.secret) keepFocus(root, render);
+  }
+
+  function forgetAccount(): void {
+    accountRequest++;
+    knownOpen = false;
+    account = { step: 'unavailable' };
+    registration = undefined;
   }
 
   function save(next: RecipientRecord, confirmedRecovery = false): boolean {
-    if (!storage.save(next, confirmedRecovery)) return false;
-    if (record?.recipient !== next.recipient) {
-      accountRequest++;
-      knownOpen = false;
-      account = { step: 'unavailable' };
-      registration = undefined;
-    }
+    if (!people.storage.save(next, confirmedRecovery)) return false;
+    if (record?.recipient !== next.recipient) forgetAccount();
     record = next;
     code = addressCode(next.recipient);
     return true;
@@ -191,9 +269,63 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       result = { step: 'error' };
     }
     if (request !== accountRequest) return;
+    readFailures = 0;
+    settle(result);
+    askPanel();
+  }
+
+  function settle(result: AccountView): void {
     account = result;
+    changedAt = Date.now();
     if (result.step === 'unopened' || (hosted && !knownOpen && result.step === 'error')) void prepareRegistration();
     else renderAccount();
+  }
+
+  /** Read the account again without a click. Only news redraws the page; an error only delays the next read. */
+  async function readAgain(): Promise<void> {
+    if (!record || !horizon || navigator.onLine === false || screen.step !== 'account' || screen.secret
+      || account.step === 'loading' || account.step === 'unavailable') return;
+    const request = accountRequest;
+    const { recipient } = record;
+    const before = account;
+    try {
+      const balance = await horizon.account(recipient);
+      // One Horizon server can be behind another: an account that was open stays open.
+      const known = balance ? before.step === 'ready' && sameBalance(before.balance, balance) : before.step === 'unopened' || knownOpen;
+      const result: AccountView | undefined = known ? undefined
+        : balance ? { step: 'ready', balance, payments: await horizon.payments(recipient) } : { step: 'unopened' };
+      if (request !== accountRequest) return;
+      readFailures = 0;
+      if (!result) return;
+      const opened = result.step === 'ready' && !knownOpen;
+      if (opened) {
+        knownOpen = true;
+        registration = undefined;
+      }
+      settle(result);
+      // The registration gave way to an account: start at its top, where the money is.
+      if (opened && screen.step === 'account' && !screen.secret) window.scrollTo?.(0, 0);
+    } catch {
+      if (request === accountRequest) readFailures++;
+    }
+  }
+
+  /** Runs while the page is visible; showing it again looks at once. */
+  async function look(): Promise<void> {
+    window.clearTimeout(lookTimer);
+    askPanel();
+    // A timer can fire a moment early.
+    if (Date.now() >= nextRead - 100) {
+      await readAgain();
+      nextRead = Date.now() + (readFailures ? Math.min(LOOK_EVERY * 2 ** readFailures, READ_AT_LEAST_EVERY)
+        : Date.now() - changedAt > QUIET_AFTER ? READ_EVERY_QUIET : LOOK_EVERY);
+    }
+    lookLater();
+  }
+
+  function lookLater(): void {
+    window.clearTimeout(lookTimer);
+    if (!document.hidden) lookTimer = window.setTimeout(() => void look(), LOOK_EVERY);
   }
 
   function stopScanning(): number {
@@ -466,6 +598,9 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       case 'cash-send': cashAction({ type: 'send', now: Date.now() }); return;
       case 'cash-cancel': cashAction({ type: 'cancel' }); return;
       case 'send-panel': sendToPanel(); return;
+      case 'another-person': if (personAction() === 'another-person') showPerson('second'); return;
+      case 'second-person': if (personAction() === 'second-person') showPerson('second'); return;
+      case 'first-person': if (personAction() === 'first-person') showPerson('first'); return;
       case 'retry-registration': registration = undefined; void prepareRegistration(); renderAccount(); return;
     }
   }
@@ -481,7 +616,12 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     if (screen.cash.step === 'sending') port?.close?.(screen.cash.id);
     else cashAction({ type: 'cancel' });
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) concealPrivateViews(); });
+  document.addEventListener('visibilitychange', () => {
+    nextRead = 0;
+    if (!document.hidden) return void look();
+    concealPrivateViews();
+    lookLater();
+  });
   document.title = config.programName;
   const opening = hosted ? ledger.refresh() : Promise.resolve();
   if (hosted) void opening.then(() => {
@@ -489,11 +629,18 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   });
   render();
   if (screen.step === 'account') void refresh();
-  return async function onWorkerReady() {
-    await opening;
-    if (!ledger.readyOffline) await ledger.refresh();
-    workerReady = true;
-    if (ledger.signingReference && registration?.step === 'needs-reference') void prepareRegistration();
-    else render();
+  lookLater();
+  return {
+    async workerReady() {
+      await opening;
+      if (!ledger.readyOffline) await ledger.refresh();
+      workerReady = true;
+      if (ledger.signingReference && registration?.step === 'needs-reference') void prepareRegistration();
+      else render();
+    },
+    workerFailed() {
+      offlineFailed = true;
+      render();
+    },
   };
 }

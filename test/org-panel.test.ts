@@ -25,6 +25,7 @@ import {
   newOrgState,
   openingCapacity,
   parseOrgState,
+  programmeNumbers,
   recordPayment,
   recordUnbind,
   setupComplete,
@@ -125,6 +126,30 @@ describe('demo guide', () => {
     expect(status(paid)).toEqual(['done', 'done', 'done', 'done']);
     expect(status(unbound)).toEqual(status(paid));
     expect(status({ ...paid, setup: initial.setup })).toEqual(['current', 'done', 'done', 'done']);
+  });
+
+  it('opens the recipient step while the organisation is still being set up', async () => {
+    const t = await token();
+    const initial = org();
+    const status = (state: OrgState) => guideSteps(state, true).map((step) => step.status);
+    expect(status(initial)).toEqual(['current', 'current', 'upcoming', 'upcoming']);
+    expect(status(addRegistration(initial, t.text, 'tab', NOW, CHECK).state)).toEqual(['current', 'done', 'upcoming', 'upcoming']);
+  });
+});
+
+describe('example programme numbers', () => {
+  it('fills the next unused number, keeps what the officer typed and never repeats one', async () => {
+    const [a, b, c] = [await token(), await token(), await token()];
+    let s = org();
+    for (const t of [a, b, c]) s = addRegistration(s, t.text, 'paste', NOW, CHECK).state;
+    expect(programmeNumbers(s, {})).toEqual({ [a.recipient]: 'HH-0001', [b.recipient]: 'HH-0002', [c.recipient]: 'HH-0003' });
+    expect(programmeNumbers(s, { [a.recipient]: ' HH-0002 ', [b.recipient]: '' })).toEqual({
+      [a.recipient]: ' HH-0002 ', [b.recipient]: '', [c.recipient]: 'HH-0001',
+    });
+    s = attestRegistration(s, a.recipient, { ref: 'HH-0001', ...attestation });
+    expect(programmeNumbers(s, {})).toEqual({ [b.recipient]: 'HH-0002', [c.recipient]: 'HH-0003' });
+    s = recordUnbind(recordPayment(s, a.recipient, { kind: 'opening', hash: 'c'.repeat(64), amount: '1', tranche: 1, at: NOW }), a.recipient);
+    expect(programmeNumbers(s, {})[b.recipient]).toBe('HH-0002');
   });
 });
 

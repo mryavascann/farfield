@@ -161,4 +161,8 @@ export const en = {
   language: 'Language',
   registrationInternet: 'Connect to the internet once and reload this page to prepare your registration QR for offline use.',
   readyOffline: 'Ready offline on this phone',
+  registerAnother: 'Register another person (demo)',
+  firstPerson: 'Back to the first person',
+  secondPerson: 'Show the second person (demo)',
+  offlineFailed: 'This browser could not save the page for offline use.',
 } as const;

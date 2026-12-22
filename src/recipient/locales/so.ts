@@ -162,4 +162,8 @@ export const so = {
   language: 'Luqadda',
   registrationInternet: 'Hal mar ku xidh internetka oo dib u fur boggan si aad u diyaarin karto koodhka QR ee diiwaangelinta internet la’aan.',
   readyOffline: 'Diyaar u ah in lagu isticmaalo internet la’aan taleefankan',
+  registerAnother: 'Diiwaangeli qof kale (tijaabo)',
+  firstPerson: 'Ku noqo qofka koowaad',
+  secondPerson: 'Tus qofka labaad (tijaabo)',
+  offlineFailed: 'Biraawsarkani ma kaydin karin bogga si loogu isticmaalo internet la’aan.',
 } satisfies RecipientCopy;

@@ -162,4 +162,8 @@ export const ps = {
   language: 'ژبه',
   registrationInternet: 'یو ځل له انټرنېټ سره وصل شئ او دا پاڼه بیا پرانیزئ ترڅو د نوم لیکنې QR کوډ بې له انټرنېټه چمتو کړئ.',
   readyOffline: 'په دې تلیفون کې پرته له انټرنېټه چمتو دی',
+  registerAnother: 'د بل کس نوم لیکنه (ازمایښتي)',
+  firstPerson: 'بېرته لومړي کس ته',
+  secondPerson: 'دویم کس وښایاست (ازمایښتي)',
+  offlineFailed: 'دې براوزر ونه شو کړای چې پاڼه پرته له انټرنېټه کارولو لپاره وساتي.',
 } satisfies RecipientCopy;

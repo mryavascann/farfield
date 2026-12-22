@@ -12,7 +12,9 @@ export const HANDOFF_STORAGE_KEY = 'farfield-handoff/v1';
 export type HandoffMessage =
   | { type: 'registration'; token: string; id: string }
   | { type: 'received'; id: string; addressCode: string }
-  | { type: 'rejected'; id: string; reason?: string };
+  | { type: 'rejected'; id: string; reason?: string }
+  /** A recipient tab asks whether an organisation panel is open; the panel answers with the same id. */
+  | { type: 'ping' | 'pong'; id: string };
 
 const TOKEN_SHAPE = /^FF1\.[A-Z2-7]{200,300}$/i;
 
@@ -27,6 +29,7 @@ export function readHandoff(value: unknown): HandoffMessage | null {
   if (v.type === 'received' && typeof v.addressCode === 'string' && /^\d{4}$/.test(v.addressCode)) {
     return { type: 'received', id: v.id, addressCode: v.addressCode };
   }
+  if (v.type === 'ping' || v.type === 'pong') return { type: v.type, id: v.id };
   if (v.type === 'rejected') {
     if (v.reason === undefined) return { type: 'rejected', id: v.id };
     if (typeof v.reason === 'string' && v.reason.length <= 512) return { type: 'rejected', id: v.id, reason: v.reason };

@@ -162,4 +162,8 @@ export const tl = {
   language: 'Wika',
   registrationInternet: 'Kumonekta sa internet nang isang beses at i-reload ang pahinang ito para makagawa ng QR ng pagpaparehistro kahit offline.',
   readyOffline: 'Handa nang gamitin nang walang internet sa teleponong ito',
+  registerAnother: 'Magparehistro ng ibang tao (demo)',
+  firstPerson: 'Bumalik sa unang tao',
+  secondPerson: 'Ipakita ang ikalawang tao (demo)',
+  offlineFailed: 'Hindi na-save ng browser na ito ang pahina para magamit nang walang internet.',
 } satisfies RecipientCopy;

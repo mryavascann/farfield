@@ -49,6 +49,8 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* A class that sets `display` must not bring back what the page hides. */
+[hidden] { display: none !important; }
 
 body {
   max-width: 34rem;
@@ -152,8 +154,6 @@ button:disabled {
   color: var(--muted);
   cursor: not-allowed;
 }
-
-button[hidden] { display: none; }
 
 /* ---------------------------------------------------------------- forms */
 

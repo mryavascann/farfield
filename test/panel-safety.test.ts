@@ -11,7 +11,8 @@ import type { Handlers, ViewModel } from '../src/org/view';
 
 const fake = vi.hoisted(() => ({
   claim: vi.fn(), prepare: vi.fn(), submit: vi.fn(), lookup: vi.fn(), classic: vi.fn(), exists: vi.fn(),
-  post: vi.fn(), receive: (_m: HandoffMessage) => {}, draw: vi.fn(), poll: vi.fn(), horizon: vi.fn(), codes: vi.fn(),
+  post: vi.fn(), receive: (_m: HandoffMessage) => {}, draw: vi.fn(), poll: vi.fn(), horizon: vi.fn(), codes: vi.fn(), setup: vi.fn(),
+  focused: vi.fn(), scrolled: vi.fn(),
 }));
 vi.mock('../src/core/handoff', async (load) => ({
   ...await load<typeof import('../src/core/handoff')>(),
@@ -24,7 +25,7 @@ vi.mock('../src/core/testnet', async (load) => ({
   horizonTransaction: fake.horizon, operationResultCodes: fake.codes,
 }));
 vi.mock('../src/core/org-setup', async (load) => ({
-  ...await load<typeof import('../src/core/org-setup')>(),
+  ...await load<typeof import('../src/core/org-setup')>(), runSetupStep: fake.setup,
   disburserAt: () => ({
     claim: fake.claim, prepareAdminCall: fake.prepare, prepareOpenAndPay: fake.prepare, submit: fake.submit,
     payTranche: fake.submit, openAndPay: fake.submit, unbind: fake.submit,
@@ -49,12 +50,14 @@ class ElementStub extends EventTarget {
   value = '';
   disabled = false;
   classList = { add() {} };
+  style = {};
   children: ElementStub[] = [];
   append(...items: ElementStub[]) { this.children.push(...items.filter((v) => v instanceof ElementStub)); }
   replaceChildren(...items: ElementStub[]) { this.children = items; }
   getAttribute() { return null; }
   setAttribute() {}
-  focus() {}
+  focus() { fake.focused(this.id); }
+  scrollIntoView() { fake.scrolled(this.id); }
   async play() {}
   all(): ElementStub[] { return [this, ...this.children.flatMap((child) => child.all())]; }
 }
@@ -453,4 +456,108 @@ it('removes an unpaid approval and releases its reference', async () => {
   p.h.showView('officer');
   p.field('remove-' + who)?.dispatchEvent(new Event('click'));
   expect(checkRef(p.saved(), 'bbbbb', 'other')).toBeNull();
+});
+
+it('keeps a registration that arrives during the setup and shows it when the setup finishes', async () => {
+  const p = await boot(null);
+  const registration = { type: 'registration', id: 'early', token: await token(key, 200) } as const;
+  fake.receive(registration);
+  fake.receive({ type: 'ping', id: 'nobody' });
+  expect(fake.post).not.toHaveBeenCalled();
+
+  let finish!: () => void;
+  fake.setup.mockImplementation(async (step: string) => ({ txs: {}, skipped: false, ...(step === 'deploy' && { contractId: USDC.sac }) }));
+  fake.setup.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ txs: {}, skipped: false }); }));
+  p.h.startSetup();
+  await tick();
+  expect(p.text()).toContain('While this runs, create the recipient.');
+  expect(p.field('guide-recipient')).toBeDefined();
+  fake.receive(registration);
+  const code = p.saved().registrations[0]!.addressCode;
+  expect(fake.post).toHaveBeenLastCalledWith({ type: 'received', id: 'early', addressCode: code });
+  expect(p.saved().registrations).toMatchObject([{ recipient: who, status: 'received', source: 'tab' }]);
+  expect(p.saved().setup.done).toEqual([]);
+  expect(p.text()).toContain(`Registration ${code} is here.`);
+  expect(p.field(`card-${who}`)).toBeUndefined();
+
+  finish();
+  await vi.waitFor(() => expect(p.saved().setup.done).toEqual([...SETUP_STEPS]));
+  await tick();
+  expect(p.saved().registrations).toHaveLength(1);
+  p.h.showView('officer');
+  expect(p.field(`card-${who}`)).toBeDefined();
+  expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
+});
+
+it('does not lose an early registration when the setup stops or the panel is reloaded', async () => {
+  const p = await boot(null);
+  let fail!: () => void;
+  fake.setup.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = () => reject(Error('busy')); }));
+  p.h.startSetup();
+  await tick();
+  fake.receive({ type: 'registration', id: 'early', token: await token(key, 200) });
+  const during = p.data.get(STORAGE_KEY)!;
+  fail();
+  await tick();
+  expect(p.saved()).toMatchObject({ setup: { error: { step: 'fund-admin' } }, registrations: [{ recipient: who }] });
+  const reloaded = await boot(during);
+  expect(reloaded.saved()).toMatchObject({ setup: { error: { step: 'fund-admin' } }, registrations: [{ recipient: who }] });
+});
+
+it('tells a recipient tab that the panel is open', async () => {
+  await boot(await org());
+  fake.receive({ type: 'ping', id: 'one' });
+  expect(fake.post).toHaveBeenLastCalledWith({ type: 'pong', id: 'one' });
+  expect(readHandoff({ type: 'ping', id: 'one' })).toEqual({ type: 'ping', id: 'one' });
+  expect(readHandoff({ type: 'pong', id: 'one', extra: 1 })).toEqual({ type: 'pong', id: 'one' });
+  expect(readHandoff({ type: 'ping' })).toBeNull();
+});
+
+it('attests the example number as it stands and offers the comparison before any payment', async () => {
+  const p = await boot({ ...await org(), registrations: [] });
+  p.h.showView('officer');
+  p.h.paste(await token(key, 200));
+  expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
+  expect(p.field(`hash-${who}`)?.children.length).toBeGreaterThan(0);
+  p.h.guide('attest');
+  expect(fake.scrolled).toHaveBeenLastCalledWith(`card-${who}`);
+  expect(fake.focused).toHaveBeenLastCalledWith(`ref-${who}`);
+  p.h.attest(who);
+  expect(p.saved().registrations[0]).toMatchObject({ ref: 'HH-0001', status: 'attested' });
+  expect(p.field('guide-go')?.textContent).toBe('Go to the comparison');
+  expect(fake.focused).toHaveBeenLastCalledWith('guide-go');
+  p.field('guide-go')!.dispatchEvent(new Event('click'));
+  await tick();
+  expect(p.vm().ui.view).toBe('manager');
+  expect(fake.scrolled).toHaveBeenLastCalledWith('compare');
+  expect(fake.focused).toHaveBeenCalledWith('compare-title');
+  expect(p.field('compare-today')?.disabled).toBe(false);
+  expect(p.field('send-selected')).toBeDefined();
+});
+
+it('sends the guide to the payment row when the comparison is no longer possible', async () => {
+  fake.exists.mockResolvedValueOnce(true);
+  const p = await boot(await org());
+  fake.exists.mockResolvedValue(true);
+  p.h.refresh();
+  await tick();
+  expect(p.text()).toMatch(/already open/);
+  expect(p.field('guide-go')?.textContent).toBe('Go to programme manager');
+  p.field('guide-go')!.dispatchEvent(new Event('click'));
+  expect(fake.scrolled).toHaveBeenLastCalledWith('ready');
+  expect(fake.focused).toHaveBeenLastCalledWith(`sel-${who}`);
+});
+
+it('points a second person at the comparison after the first was paid directly', async () => {
+  const alone = await boot(await org(true));
+  expect(alone.text()).toContain('Register another person (demo)');
+  expect(alone.field('guide-go')).toBeUndefined();
+  const second = Keypair.random();
+  const p = await boot(await register(await org(true), second, false, 'e'.repeat(64)));
+  p.h.compareTarget(who);
+  expect(p.field('guide-go')?.textContent).toBe('Go to the comparison');
+  p.field('guide-go')!.dispatchEvent(new Event('click'));
+  await tick();
+  expect(p.vm().ui.compareTarget).toBe(second.publicKey());
+  expect(p.field('compare-today')?.disabled).toBe(false);
 });

@@ -10,7 +10,7 @@ import { createRegistrationQr, createBackupQr, decodeBackup, encodeBackup } from
 import { createLanguagePreference, languageNames } from '../src/recipient/language';
 import { createAidKey, createRegistration, readConfig } from '../src/recipient/registration';
 import { initialState, transition } from '../src/recipient/state';
-import { createRecipientStorage, CORRUPT_STORAGE_KEY, STORAGE_KEY } from '../src/recipient/storage';
+import { createRecipientStorage, STORAGE_KEY } from '../src/recipient/storage';
 import { strings } from '../src/recipient/strings';
 import { backupCard } from '../src/recipient/view';
 
@@ -337,7 +337,7 @@ describe('saved recipient integrity', () => {
     expect(storage.status).toBe('corrupt');
     expect(storage.save({ ...createAidKey(), backedUp: false })).toBe(false);
     expect(values.get(STORAGE_KEY)).toBe('{broken');
-    expect(values.get(CORRUPT_STORAGE_KEY)).toBe('{broken');
+    expect(values.get(`${STORAGE_KEY}/corrupt`)).toBe('{broken');
   });
 
   it('rejects valid words for a different address and a token signed by another recipient', async () => {

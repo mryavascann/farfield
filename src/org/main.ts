@@ -35,6 +35,7 @@ import {
   addRegistration,
   attestRegistration,
   byStatus,
+  canCompare,
   checkRef,
   checkSelection,
   checkTrancheAmount,
@@ -45,6 +46,7 @@ import {
   newOrgState,
   normalizeRef,
   parseAmount,
+  programmeNumbers,
   recordComparison,
   removeApproval,
   settleWrite,
@@ -79,7 +81,6 @@ function start(root: HTMLElement, config: PanelConfig): void {
     // The guide is visible by default if storage is blocked.
   }
   let pollTimer: number | undefined;
-  let handoff: HandoffEndpoint | undefined;
   let cameraStop: (() => void) | undefined;
   let polling = false;
 
@@ -184,7 +185,6 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   function organisationReady(): void {
     void refresh();
-    if (!handoff) handoff = openHandoff(onHandoff);
     if (config.served === 'kiosk' && pollTimer === undefined) {
       void poll();
       pollTimer = window.setInterval(() => void poll(), POLL_MS);
@@ -203,8 +203,6 @@ function start(root: HTMLElement, config: PanelConfig): void {
     stopCamera();
     window.clearInterval(pollTimer);
     pollTimer = undefined;
-    handoff?.close();
-    handoff = undefined;
     refreshing = null;
     const { view, guideHidden } = ui;
     ui = { ...initialUi(), view, guideHidden };
@@ -214,11 +212,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
   // ---------------------------------------------------------------- intake
 
   function intake(text: string, source: RegistrationSource): { ok: boolean; message: string; code?: string } {
-    if (!state || !setupComplete(state)) return { ok: false, message: copy.setupTitle };
+    if (!state) return { ok: false, message: copy.setupTitle };
     if (!storage.current()) return { ok: false, message: copy.stalePanel };
     const res = addRegistration(state, text, source, now(), tokenCheck());
     if (res.changed) {
-      if (writeBusy(ui, state)) return { ok: false, message: copy.writeBusy };
+      // No payment can be in flight during the setup, so an early registration is simply kept.
+      if (!ui.setupRunning && writeBusy(ui, state)) return { ok: false, message: copy.writeBusy };
       if (!set(res.state)) return { ok: false, message: copy.storageError };
       clearSelection(res.registration!.recipient);
     }
@@ -237,14 +236,18 @@ function start(root: HTMLElement, config: PanelConfig): void {
     }
   }
 
-  function onHandoff(m: Parameters<Parameters<typeof openHandoff>[0]>[0]): void {
+  /** Open from the first moment: a recipient may register while the setup is still running. */
+  const handoff: HandoffEndpoint = openHandoff((m) => {
+    // Before there is an organisation nothing can be kept, so the recipient tab hears no answer.
+    if (!state) return;
+    if (m.type === 'ping' && storage.current()) handoff.post({ type: 'pong', id: m.id });
     if (m.type !== 'registration') return;
     const r = intake(m.token, 'tab');
-    if (r.code) handoff?.post({ type: 'received', id: m.id, addressCode: r.code });
-    else handoff?.post({ type: 'rejected', id: m.id, reason: r.message });
+    if (r.code) handoff.post({ type: 'received', id: m.id, addressCode: r.code });
+    else handoff.post({ type: 'rejected', id: m.id, reason: r.message });
     ui.officerNotice = { text: r.message, kind: r.ok ? 'status' : 'alert' };
     render();
-  }
+  });
 
   async function poll(): Promise<void> {
     if (polling || !state || !setupComplete(state) || writeBusy(ui, state) || !storage.current()) return;
@@ -359,7 +362,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   // ---------------------------------------------------------------- officer
 
   function checkedClaim(org: OrgState, recipient: string) {
-    const raw = ui.refDrafts[recipient] ?? '';
+    const raw = programmeNumbers(org, ui.refDrafts)[recipient] ?? '';
     const problem = checkRef(org, raw, recipient);
     if (problem) return { error: {
       empty: copy.refEmpty, 'too-long': copy.refTooLong, 'in-use': copy.refInUse, control: copy.refControl,
@@ -373,7 +376,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   function updateHash(recipient: string): void {
-    const result = state && ui.refDrafts[recipient] ? checkedClaim(state, recipient) : undefined;
+    const result = state && ui.refDrafts[recipient] !== '' ? checkedClaim(state, recipient) : undefined;
     showClaimHash(recipient, result?.claim ?? null, ui.refErrors[recipient] ?? result?.error);
   }
 
@@ -400,6 +403,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
     delete ui.refDrafts[recipient];
     ui.officerNotice = { text: fill(copy.attestedLine, { code: reg.addressCode, ref: n }), kind: 'status' };
     render();
+    // Nobody left to attest: the guide's button is what comes next.
+    if (!ui.guideHidden && !byStatus(state, 'received').length) document.getElementById('guide-go')?.focus();
   }
 
   // ---------------------------------------------------------------- manager
@@ -720,6 +725,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (!current(org) || !state || findRegistration(state, recipient) !== reg) return;
       ui.accountStatus[recipient] = status;
       render();
+      // The two cards appear only now; someone the guide just brought here should see them whole.
+      if (document.activeElement?.id === 'compare-title') reveal('compare', 'compare-title');
     });
   }
 
@@ -786,6 +793,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   // ---------------------------------------------------------------- handlers
 
+  /** Bring one card to the top of the window and put the focus on the control to use there. */
+  function reveal(card: string, control: string): void {
+    document.getElementById(card)?.scrollIntoView();
+    document.getElementById(control)?.focus({ preventScroll: true });
+  }
+
   const handlers: Handlers = {
     startSetup: () => void startSetup(),
     requestReset,
@@ -809,6 +822,18 @@ function start(root: HTMLElement, config: PanelConfig): void {
       history.replaceState(null, '', `#${view}`);
       render();
       document.getElementById(`${view}-title`)?.focus();
+    },
+    guide(target) {
+      if (!state) return;
+      const next = byStatus(state, target === 'attest' ? 'received' : 'attested')[0]?.recipient;
+      if (target === 'compare') {
+        const comparable = (r?: Registration) => !!r && canCompare(r, ui.accountStatus[r.recipient]);
+        if (!comparable(compareRegistration())) ui.compareTarget = state.registrations.find(comparable)?.recipient;
+      }
+      handlers.showView(target === 'attest' ? 'officer' : 'manager');
+      if (target === 'attest') reveal(`card-${next}`, `ref-${next}`);
+      else if (target === 'compare') reveal('compare', 'compare-title');
+      else reveal('ready', `sel-${next}`);
     },
     paste,
     startCamera: () => void startCamera(),

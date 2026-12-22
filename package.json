@@ -10,6 +10,7 @@
   },
   "scripts": {
     "test": "vitest run",
+    "test:browser": "vitest run --config test/browser/vitest.config.ts",
     "typecheck": "tsc --noEmit",
     "setup": "tsx scripts/setup.ts",
     "demo": "tsx scripts/demo.ts",

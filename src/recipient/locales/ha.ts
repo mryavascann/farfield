@@ -162,4 +162,8 @@ export const ha = {
   language: 'Harshe',
   registrationInternet: 'Haɗa da intanet sau ɗaya ka sake buɗe wannan shafin domin ka iya shirya lambar QR ta rajista ba tare da intanet ba.',
   readyOffline: 'A shirye don amfani ba tare da intanet a wannan wayar ba',
+  registerAnother: 'Yi wa wani mutum rajista (gwaji)',
+  firstPerson: 'Koma ga mutum na farko',
+  secondPerson: 'Nuna mutum na biyu (gwaji)',
+  offlineFailed: 'Wannan burauza ba ta iya ajiye shafin don amfani ba tare da intanet ba.',
 } satisfies RecipientCopy;

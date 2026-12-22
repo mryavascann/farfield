@@ -12,11 +12,13 @@ import { explorerContractUrl, type PanelConfig } from './config';
 import type { Counters, LedgerReference } from './chain';
 import {
   byStatus,
+  canCompare,
   confirmedMissing,
   displayUsdc,
   guideSteps,
   ledgerTime,
   openingCapacity,
+  programmeNumbers,
   setupComplete,
   shortAddress,
   shortHash,
@@ -102,6 +104,9 @@ export function initialUi(): Ui {
   };
 }
 
+/** Where the guide's button leads: the registration card, the comparison, or the row to pay. */
+export type GuideTarget = 'attest' | 'compare' | 'pay';
+
 export interface Handlers {
   startSetup(): void;
   requestReset(): void;
@@ -109,6 +114,7 @@ export interface Handlers {
   confirmReset(): void;
   toggleGuide(): void;
   showView(view: Ui['view']): void;
+  guide(target: GuideTarget): void;
   paste(text: string): void;
   startCamera(): void;
   stopCamera(): void;
@@ -288,7 +294,7 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
     p.append(' ', txLink(vm.config, result.hash));
     main.append(p);
   }
-  main.append(drawSetup(vm, h), drawGuide(vm, h));
+  main.append(drawGuide(vm, h), drawSetup(vm, h));
   if (vm.state && setupComplete(vm.state)) {
     main.append(drawViews(vm, h));
   }
@@ -297,7 +303,7 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
   if (focusId) {
     const again = document.getElementById(focusId) as HTMLInputElement | null;
     if (again && again !== document.activeElement) {
-      again.focus();
+      again.focus({ preventScroll: true });
       if (selection && 'setSelectionRange' in again && typeof selection[0] === 'number') {
         try {
           again.setSelectionRange(selection[0], selection[1] ?? selection[0]);
@@ -403,32 +409,48 @@ function drawGuide(vm: ViewModel, h: Handlers): HTMLElement {
     return section;
   }
 
-  const steps = guideSteps(vm.state);
-  if (steps.every((step) => step.status === 'done')) {
+  const { state, ui, config } = vm;
+  const recipientLink = () => {
+    const a = link(copy.openRecipient, config.served === 'hosted' ? config.recipientUrl ?? 'recipient.html' : '/');
+    a.id = 'guide-recipient';
+    return a;
+  };
+  const go = (target: GuideTarget) => btn({ attest: copy.goOfficer, compare: copy.goCompare, pay: copy.goManager }[target],
+    () => h.guide(target), { id: 'guide-go' });
+  const attested = state ? byStatus(state, 'attested') : [];
+  const comparable = attested.some((r) => canCompare(r, ui.accountStatus[r.recipient]));
+  const steps = guideSteps(state, ui.setupRunning);
+  if (state && steps.every((step) => step.status === 'done')) {
+    const received = byStatus(state, 'received').length > 0;
+    const compared = state.registrations.some((r) => confirmedMissing(r.comparison) && r.payments.length > 0);
     section.classList.add('guide-complete');
-    section.append(para(copy.guideComplete), toggle);
+    section.append(para(compared ? copy.guideCompared
+      : comparable || received ? copy.guidePaid : `${copy.guidePaid} ${copy.guideAnother[config.served]}`));
+    if (comparable || received) section.append(go(comparable ? 'compare' : 'attest'));
+    section.append(toggle);
     return section;
   }
 
-  const actions = {
-    setup: { label: copy.goSetup, go: () => document.getElementById('setup-title')?.focus() },
-    register: { label: copy.goOfficer, go: () => h.showView('officer') },
-    attest: { label: copy.goOfficer, go: () => h.showView('officer') },
-    pay: { label: copy.goManager, go: () => h.showView('manager') },
-  };
   const icons = { done: '✓', current: '●', upcoming: '○' };
   const list = el('ol', undefined, 'guide-steps');
   for (const { id, status } of steps) {
-    const step = copy.guide[id];
+    const step = id === 'pay' && (comparable || !attested.length) ? copy.guideCompare : copy.guide[id];
+    const waiting = id === 'register' && ui.setupRunning && state?.registrations.at(-1);
     const item = el('li', undefined, `guide-step guide-${status}`);
     const icon = el('span', icons[status], 'guide-icon');
     icon.setAttribute('aria-hidden', 'true');
     const label = el('span', undefined, 'guide-status');
     label.append(icon, ` ${copy.guideStatus[status]}`);
-    item.append(label, el('strong', step.title, 'guide-title'), para(step.description));
+    item.append(label, el('strong', step.title, 'guide-title'), para(waiting ? fill(copy.guideWaiting, { code: waiting.addressCode })
+      : id === 'register' && ui.setupRunning ? copy.guideWhileRunning : step.description));
     if (status === 'current') {
       item.setAttribute('aria-current', 'step');
-      item.append(btn(actions[id].label, actions[id].go, { id: 'guide-go' }));
+      if (id === 'setup') {
+        if (!ui.setupRunning) item.append(btn(copy.goSetup, () => document.getElementById('setup-title')?.focus(), { id: 'guide-go' }));
+      } else if (id === 'register') {
+        item.append(config.served === 'kiosk' && !ui.setupRunning
+          ? btn(copy.goOfficer, () => h.showView('officer'), { id: 'guide-go' }) : recipientLink());
+      } else item.append(go(id === 'attest' ? 'attest' : comparable ? 'compare' : 'pay'));
     }
     list.append(item);
   }
@@ -536,7 +558,8 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   section.append(el('h3', `${copy.newTitle} (${received.length})`));
   if (!received.length) section.append(para(copy.noNew, undefined, 'empty'));
   const list = el('ul', undefined, 'cards');
-  for (const r of received) list.append(drawReceived(r, vm, h));
+  const numbers = programmeNumbers(s, ui.refDrafts);
+  for (const r of received) list.append(drawReceived(r, numbers[r.recipient]!, vm, h));
   if (received.length) section.append(list);
 
   const attested = byStatus(s, 'attested');
@@ -554,9 +577,10 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   return section;
 }
 
-function drawReceived(r: Registration, vm: ViewModel, h: Handlers): HTMLLIElement {
+function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handlers): HTMLLIElement {
   const { ui } = vm;
   const li = el('li', undefined, 'card');
+  li.id = idFor('card', r.recipient);
   const ask = el('p', undefined, 'ask-code');
   const text = fill(copy.askCode, { code: r.addressCode });
   const at = text.indexOf(r.addressCode);
@@ -581,7 +605,7 @@ function drawReceived(r: Registration, vm: ViewModel, h: Handlers): HTMLLIElemen
 
   const form = el('form', undefined, 'attest');
   const id = idFor('ref', r.recipient);
-  const input = textInput(ui.refDrafts[r.recipient] ?? '', (v) => h.refDraft(r.recipient, v), { invalid: !!ui.refErrors[r.recipient] });
+  const input = textInput(number, (v) => h.refDraft(r.recipient, v), { invalid: !!ui.refErrors[r.recipient] });
   const f = field(id, copy.refLabel, input, copy.refHint);
   const err = para(ui.refErrors[r.recipient] ?? '', undefined, 'field-error');
   err.id = `${id}-error`;
@@ -678,6 +702,7 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui } = vm;
   const s = state!;
   const section = el('section', undefined, 'ready');
+  section.id = 'ready';
   section.setAttribute('aria-labelledby', 'ready-title');
   const ready = byStatus(s, 'attested');
   const blocked = ui.sending || !!ui.compareBusy || (!!s.pending && !ui.submitting);
@@ -778,9 +803,11 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui, config } = vm;
   const s = state!;
   const section = el('section', undefined, 'compare');
+  section.id = 'compare';
   section.setAttribute('aria-labelledby', 'compare-title');
   const heading = el('h3', copy.compareTitle);
   heading.id = 'compare-title';
+  heading.tabIndex = -1;
   section.append(heading, para(copy.compareIntro, undefined, 'hint'));
   const candidates = s.registrations.filter((r) => r.status === 'attested' || r.recipient === ui.compareTarget);
   if (!candidates.length) {

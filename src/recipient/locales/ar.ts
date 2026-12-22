@@ -162,4 +162,8 @@ export const ar = {
   language: 'اللغة',
   registrationInternet: 'اتصل بالإنترنت مرة واحدة وأعد تحميل الصفحة لتتمكن من إعداد رمز QR للتسجيل دون اتصال.',
   readyOffline: 'جاهز للعمل دون إنترنت على هذا الهاتف',
+  registerAnother: 'تسجيل شخص آخر (تجربة)',
+  firstPerson: 'العودة إلى الشخص الأول',
+  secondPerson: 'عرض الشخص الثاني (تجربة)',
+  offlineFailed: 'تعذّر على هذا المتصفح حفظ الصفحة للعمل دون إنترنت.',
 } satisfies RecipientCopy;

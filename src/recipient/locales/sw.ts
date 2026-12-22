@@ -162,4 +162,8 @@ export const sw = {
   language: 'Lugha',
   registrationInternet: 'Unganisha mtandao mara moja na upakie ukurasa huu upya ili uweze kuandaa msimbo wa QR wa usajili bila mtandao.',
   readyOffline: 'Iko tayari kutumika bila intaneti kwenye simu hii',
+  registerAnother: 'Sajili mtu mwingine (jaribio)',
+  firstPerson: 'Rudi kwa mtu wa kwanza',
+  secondPerson: 'Onyesha mtu wa pili (jaribio)',
+  offlineFailed: 'Kivinjari hiki hakikuweza kuhifadhi ukurasa kwa matumizi bila intaneti.',
 } satisfies RecipientCopy;

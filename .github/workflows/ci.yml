@@ -21,6 +21,9 @@ jobs:
         run: npx tsc --noEmit
       - name: Test
         run: npm test
+      - name: Test in a browser
+        if: ${{ !cancelled() }}
+        run: npm run test:browser
       - name: Build site
         if: ${{ !cancelled() }}
         run: npm run build:site

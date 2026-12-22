@@ -162,4 +162,8 @@ export const es = {
   language: 'Idioma',
   registrationInternet: 'Conéctate a internet una vez y vuelve a cargar esta página para poder preparar el QR de registro sin conexión.',
   readyOffline: 'Listo sin conexión en este teléfono',
+  registerAnother: 'Registrar a otra persona (demo)',
+  firstPerson: 'Volver a la primera persona',
+  secondPerson: 'Ver a la segunda persona (demo)',
+  offlineFailed: 'Este navegador no pudo guardar la página para usarla sin conexión.',
 } satisfies RecipientCopy;

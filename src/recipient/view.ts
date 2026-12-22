@@ -53,6 +53,16 @@ export function redrawLanguage(root: HTMLElement, render: (focus: boolean) => vo
   root.querySelectorAll('details').forEach((details, index) => { details.open = expanded[index] ?? false; });
 }
 
+/** Redraw for news the person did not ask for: the control they were on keeps the focus. */
+export function keepFocus(root: HTMLElement, render: () => void): void {
+  const active = document.activeElement;
+  const label = active && active !== document.body && root.contains(active) ? active.textContent : undefined;
+  render();
+  if (label === undefined) return;
+  Array.from(root.querySelectorAll<HTMLElement>('button, a, summary'))
+    .find((node) => node.textContent === label)?.focus({ preventScroll: true });
+}
+
 export function languageSelector(preference: LanguagePreference): HTMLElement {
   const label = element('label', strings[preference.language].language);
   label.className = 'language-selector';

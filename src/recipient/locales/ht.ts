@@ -162,4 +162,8 @@ export const ht = {
   language: 'Lang',
   registrationInternet: 'Konekte sou entènèt yon fwa epi rechaje paj sa a pou w ka prepare kòd QR enskripsyon w san entènèt.',
   readyOffline: 'Pare pou mache san entènèt sou telefòn sa a',
+  registerAnother: 'Enskri yon lòt moun (demo)',
+  firstPerson: 'Retounen sou premye moun nan',
+  secondPerson: 'Montre dezyèm moun nan (demo)',
+  offlineFailed: 'Navigatè sa a pa t kapab sere paj la pou sèvi san entènèt.',
 } satisfies RecipientCopy;

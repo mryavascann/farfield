@@ -162,4 +162,8 @@ export const tr = {
   language: 'Dil',
   registrationInternet: 'Kayıt QR kodunu internetsiz hazırlayabilmek için bir kez internete bağlanıp bu sayfayı yenileyin.',
   readyOffline: 'Bu telefonda internetsiz kullanıma hazır',
+  registerAnother: 'Başka bir kişi kaydet (demo)',
+  firstPerson: 'İlk kişiye dön',
+  secondPerson: 'İkinci kişiyi göster (demo)',
+  offlineFailed: 'Bu tarayıcı sayfayı internetsiz kullanım için kaydedemedi.',
 } satisfies RecipientCopy;

@@ -3,9 +3,10 @@ import { signTrustAuthorization } from '../src/core/trust-auth';
 import jsQR from 'jsqr';
 import qrcode from 'qrcode-generator';
 import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk/base';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addressCode } from '../src/core/address-code';
 import { validUntilLedger } from '../src/core/expiry';
+import { openHandoff } from '../src/core/handoff';
 import { keypairFromMnemonic } from '../src/core/mnemonic';
 import { TESTNET, USDC } from '../src/core/network';
 import { qrToRgba } from '../scripts/insecure-context/checks';
@@ -260,6 +261,21 @@ class TestElement extends EventTarget {
   }
 }
 
+/** Timers of the pages a test opened. An open account page keeps reading its balance until these stop. */
+const timers = new Set<ReturnType<typeof setTimeout>>();
+const pageTimers = {
+  setTimeout(run: () => void, delay: number) {
+    const timer = setTimeout(run, delay);
+    timers.add(timer);
+    return timer;
+  },
+  clearTimeout: (timer: ReturnType<typeof setTimeout>) => clearTimeout(timer),
+};
+afterEach(() => {
+  for (const timer of timers) clearTimeout(timer);
+  timers.clear();
+});
+
 function selectLanguage(root: TestElement, language: keyof typeof strings) {
   const select = root.find((node) => node.tag === 'select')!;
   select.value = language;
@@ -359,8 +375,8 @@ async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: C
     addEventListener: () => {},
   });
   vi.stubGlobal('window', {
-    localStorage: { getItem: () => JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: true }) },
-    addEventListener: () => {}, setTimeout, clearTimeout,
+    localStorage: { getItem: (key: string) => key === 'farfield/v1' ? JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: true }) : null },
+    addEventListener: () => {}, ...pageTimers,
   });
   const config = readOnlineConfig({ horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer, anchorHomeDomain: 'anchor.example' });
   startOnline(root as unknown as HTMLElement, config, port);
@@ -381,7 +397,7 @@ async function openOnline(sourceBalance = '1.6', targetBalance = '1.5', port?: C
     await vi.waitFor(() => expect(find('h1', copy.moveConfirm)).toBeDefined());
   };
   await vi.waitFor(() => expect(find('button', copy.move)).toBeDefined());
-  return { root, find, click, submit, input, changeDestination, reviewMove, submitted, nativeBalances };
+  return { root, fetch, find, click, submit, input, changeDestination, reviewMove, submitted, nativeBalances };
 }
 
 describe('online Move fee share', () => {
@@ -710,13 +726,15 @@ describe('recipient startup and recovery', () => {
     if (saved !== null) memory.set('farfield/v1', saved);
     const html = { lang: '', dir: '' };
     vi.stubGlobal('navigator', { languages, onLine: connection !== 'offline', ...(serviceWorker && { serviceWorker }) });
-    vi.stubGlobal('document', {
-      createElement: (tag: string) => new TestElement(tag), getElementById: () => null, addEventListener() {},
+    const doc = Object.assign(new EventTarget(), {
+      createElement: (tag: string) => new TestElement(tag), getElementById: () => null,
       createElementNS: (_namespace: string, tag: string) => new TestElement(tag),
-      documentElement: html,
+      documentElement: html, hidden: false,
     });
+    vi.stubGlobal('document', doc);
+    const open = new Set<string>();
     vi.stubGlobal('window', {
-      isSecureContext: secure, addEventListener() {}, setTimeout, clearTimeout,
+      isSecureContext: secure, addEventListener() {}, ...pageTimers,
       localStorage: {
         getItem: (key: string) => memory.get(key) ?? null,
         setItem: (key: string, value: string) => memory.set(key, value),
@@ -731,7 +749,11 @@ describe('recipient startup and recovery', () => {
         if (path.endsWith('/payments')) throw new Error('history unavailable');
         return Response.json(accountBody());
       }
-      if (path.startsWith('/accounts/')) return new Response(null, { status: 404 });
+      if (path.startsWith('/accounts/')) {
+        const [id, history] = path.slice('/accounts/'.length).split('/');
+        if (!open.has(id!)) return new Response(null, { status: 404 });
+        return Response.json(history ? { _embedded: { records: [] } } : accountBody(id));
+      }
       return Response.json({ history_latest_ledger: referenceLedger, history_latest_ledger_closed_at: new Date().toISOString() });
     });
     vi.stubGlobal('fetch', fetch);
@@ -742,7 +764,8 @@ describe('recipient startup and recovery', () => {
       horizonUrl: TESTNET.horizonUrl,
     }));
     const click = (label: string) => root.find((node) => node.tag === 'button' && node.textContent === label)!.dispatchEvent(new Event('click'));
-    return { body, root, memory, fetch, click, html };
+    const show = (hidden: boolean) => { doc.hidden = hidden; doc.dispatchEvent(new Event('visibilitychange')); };
+    return { body, root, memory, fetch, click, html, open, show };
   }
 
   const worker = () => ({ register: vi.fn(async () => ({})), ready: Promise.resolve() });
@@ -1013,5 +1036,254 @@ describe('recipient startup and recovery', () => {
     expect(p.root.find((n) => n.tag === 'button' && n.textContent === copy.createKey)).toBeUndefined();
     expect(p.memory.get('farfield/v1')).toBe('{bad JSON');
     expect(p.memory.get('farfield/v1/corrupt')).toBe('{bad JSON');
+  });
+
+  const backedUp = JSON.stringify({ recipient: source, mnemonic: phrase, backedUp: true });
+  const accountReads = (p: { fetch: { mock: { calls: unknown[][] } } }, recipient = source) =>
+    p.fetch.mock.calls.filter(([url]) => String(url).endsWith(`/accounts/${recipient}`)).length;
+
+  describe('balance without a click', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('shows the first payment within seconds of its arrival and then keeps reading', async () => {
+      vi.useFakeTimers();
+      const p = await page(backedUp);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      expect(p.root.text).toContain(copy.accountNotOpen);
+      p.open.add(source);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(p.root.text).toContain('5.1234567 USDC');
+      expect(p.root.text).not.toContain('FF1.');
+      const reads = accountReads(p);
+      const heading = p.root.find((node) => node.tag === 'h1');
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(accountReads(p)).toBe(reads + 2);
+      expect(p.root.find((node) => node.tag === 'h1'), 'no redraw without news').toBe(heading);
+      expect(p.root.find((node) => node.tag === 'button' && node.textContent === copy.refresh)).toBeDefined();
+    });
+
+    it('stops while the page is hidden and reads at once when it is shown again', async () => {
+      vi.useFakeTimers();
+      const p = await page(backedUp);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      p.show(true);
+      p.open.add(source);
+      const reads = accountReads(p);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(accountReads(p)).toBe(reads);
+      p.show(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(p.root.text).toContain('5.1234567 USDC');
+    });
+
+    it('waits longer after each network error and slows down when nothing changes', async () => {
+      vi.useFakeTimers();
+      const p = await page(backedUp);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      p.fetch.mockRejectedValue(new Error('unreachable'));
+      const reads = accountReads(p);
+      const readsAfter = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); return accountReads(p) - reads; };
+      expect(await readsAfter(5_000)).toBe(1);
+      expect(await readsAfter(9_000)).toBe(1);
+      expect(await readsAfter(1_000)).toBe(2);
+      expect(await readsAfter(19_000)).toBe(2);
+      expect(await readsAfter(1_000)).toBe(3);
+      expect(p.root.text, 'the registration stays on screen').toContain('FF1.');
+      expect(p.root.text).not.toContain(copy.networkError);
+
+      const quiet = await page(backedUp);
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      const before = accountReads(quiet);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(accountReads(quiet) - before).toBe(2);
+    });
+
+    it('does not read or redraw while a payment form is open', async () => {
+      vi.useFakeTimers();
+      const page = await openOnline();
+      page.click(copy.move);
+      page.changeDestination(destination);
+      const field = page.input(copy.destination);
+      const calls = page.fetch.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(page.input(copy.destination)).toBe(field);
+      expect(field.value).toBe(destination);
+      expect(page.fetch.mock.calls).toHaveLength(calls);
+    });
+  });
+
+  describe('a second person for the two-tab demo', () => {
+    const first = 'farfield/v1';
+    const second = 'farfield/v1/second-person';
+    /** Tabs of one browser: every channel hears what the others say. */
+    class Channel {
+      static open = new Set<Channel>();
+      onmessage?: (event: { data: unknown }) => void;
+      constructor() { Channel.open.add(this); }
+      postMessage(data: unknown) {
+        for (const other of Channel.open) if (other !== this) queueMicrotask(() => other.onmessage?.({ data }));
+      }
+      close() { Channel.open.delete(this); }
+    }
+    beforeEach(() => {
+      vi.useFakeTimers();
+      Channel.open.clear();
+      vi.stubGlobal('BroadcastChannel', Channel);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    function openPanel() {
+      const panel = openHandoff((m) => {
+        if (m.type === 'ping') panel.post({ type: 'pong', id: m.id });
+        if (m.type === 'registration') panel.post({ type: 'received', id: m.id, addressCode: '1234' });
+      });
+      return panel;
+    }
+    type Opened = Awaited<ReturnType<typeof page>>;
+    const has = (p: Opened, label: string) => p.root.find((node) => node.tag === 'button' && node.textContent === label) !== undefined;
+    const reopen = (p: Opened) => page(null, undefined, true, [], undefined, p.memory);
+    async function delivered() {
+      const p = await page(backedUp);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      p.click(copy.sendToPanel);
+      await vi.advanceTimersByTimeAsync(0);
+      return p;
+    }
+    function create(p: Opened) {
+      p.click(copy.createKey);
+      const check = p.root.find((node) => node.type === 'checkbox')!;
+      check.checked = true;
+      check.dispatchEvent(new Event('change'));
+      p.click(copy.continue);
+    }
+
+    it('is offered only after delivery and only while a panel answers', async () => {
+      const panel = openPanel();
+      const p = await page(backedUp);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(has(p, copy.registerAnother), 'before delivery').toBe(false);
+      p.click(copy.sendToPanel);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(has(p, copy.registerAnother)).toBe(true);
+      panel.close();
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(has(p, copy.registerAnother), 'after the panel closed').toBe(false);
+      const again = openPanel();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(has(p, copy.registerAnother), 'after the panel opened again').toBe(true);
+      await vi.advanceTimersByTimeAsync(6 * 60_000);
+      again.close();
+      await vi.advanceTimersByTimeAsync(8_000);
+      expect(has(p, copy.registerAnother), 'on a page left alone for minutes').toBe(false);
+    });
+
+    it('is offered for an open account after a reload, but never on a phone or on the kiosk page', async () => {
+      const open = async (served: 'hosted' | 'kiosk') => {
+        const p = await page(backedUp, undefined, true, [], undefined, undefined, 'online', served);
+        p.open.add(source);
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(p.root.text).toContain('5.1234567 USDC');
+        return p;
+      };
+      expect(has(await open('hosted'), copy.registerAnother), 'no panel in this browser').toBe(false);
+      const panel = openPanel();
+      expect(has(await open('hosted'), copy.registerAnother)).toBe(true);
+      expect(has(await open('kiosk'), copy.registerAnother), 'kiosk').toBe(false);
+      panel.close();
+    });
+
+    it('keeps the first key untouched and both people across reloads', async () => {
+      openPanel();
+      const p = await delivered();
+      const saved = p.memory.get(first);
+      p.click(copy.registerAnother);
+      expect(p.root.text).toContain(copy.onlineWelcome);
+      expect(p.root.text).not.toContain(source);
+      expect(has(p, copy.firstPerson)).toBe(true);
+      create(p);
+      expect(has(p, copy.firstPerson)).toBe(true);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      const other = JSON.parse(p.memory.get(second)!) as { recipient: string };
+      expect(other.recipient).not.toBe(source);
+      expect(p.root.text).toContain(other.recipient);
+      expect(p.memory.get(first)).toBe(saved);
+      p.click(copy.sendToPanel);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(has(p, copy.registerAnother), 'two people are enough').toBe(false);
+
+      const reloaded = await reopen(p);
+      expect(reloaded.root.text).toContain(other.recipient);
+      reloaded.click(copy.firstPerson);
+      expect(reloaded.root.text).toContain(source);
+      expect(reloaded.root.text).not.toContain(other.recipient);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(has(reloaded, copy.registerAnother)).toBe(false);
+
+      const again = await reopen(reloaded);
+      expect(again.root.text).toContain(source);
+      again.click(copy.secondPerson);
+      expect(again.root.text).toContain(other.recipient);
+      expect(JSON.parse(again.memory.get(first)!)).toMatchObject({ recipient: source, mnemonic: phrase, backedUp: true });
+      expect(JSON.parse(again.memory.get(second)!).recipient).toBe(other.recipient);
+    });
+
+    it('opens on the first person when the button was pressed by mistake', async () => {
+      openPanel();
+      const p = await delivered();
+      const saved = p.memory.get(first);
+      p.click(copy.registerAnother);
+      const reloaded = await reopen(p);
+      expect(reloaded.root.text).toContain(source);
+      expect(reloaded.memory.get(first)).toBe(saved);
+      expect(reloaded.memory.has(second)).toBe(false);
+    });
+
+    it('restores a backup card over the second person only', async () => {
+      openPanel();
+      const p = await delivered();
+      const saved = p.memory.get(first);
+      p.click(copy.registerAnother);
+      create(p);
+      p.click(copy.restore);
+      p.root.find((node) => node.tag === 'textarea')!.value = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+      p.root.find((node) => node.tag === 'form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      p.click(copy.replaceReview);
+      p.click(copy.replaceConfirm);
+      expect(JSON.parse(p.memory.get(second)!).mnemonic).toMatch(/^legal winner/);
+      expect(p.memory.get(first)).toBe(saved);
+    });
+  });
+
+  describe('a browser that cannot keep the page', () => {
+    const footer = (p: { body: TestElement }) => p.body.elements().filter((node) => node.tag === 'footer').map((node) => node.text).join(' ');
+
+    it.each(['refused', 'missing', 'failed'] as const)('says so in the footer (%s)', async (how) => {
+      const installing = Object.assign(new EventTarget(), { state: 'installing' });
+      const container = how === 'missing' ? undefined : {
+        register: vi.fn(async () => { if (how === 'refused') throw new Error('denied'); return { installing, active: null }; }),
+        ready: new Promise<void>(() => {}),
+      };
+      const p = await page(null, undefined, true, [], container);
+      if (how === 'failed') {
+        await vi.waitFor(() => expect(container!.register).toHaveBeenCalled());
+        await Promise.resolve();
+        expect(footer(p)).not.toContain(copy.offlineFailed);
+        installing.state = 'redundant';
+        installing.dispatchEvent(new Event('statechange'));
+      }
+      await vi.waitFor(() => expect(footer(p)).toContain(copy.offlineFailed));
+      expect(footer(p)).not.toContain(copy.readyOffline);
+      selectLanguage(p.root, 'tr');
+      expect(footer(p)).toContain(strings.tr.offlineFailed);
+    });
+
+    it('stays quiet when the page is saved, and on the kiosk page', async () => {
+      const saved = await page(null, undefined, true, [], worker());
+      await vi.waitFor(() => expect(saved.body.text).toContain(copy.readyOffline));
+      expect(saved.body.text).not.toContain(copy.offlineFailed);
+      const kiosk = await page(null, undefined, true, [], undefined, undefined, 'online', 'kiosk');
+      expect(kiosk.body.text).not.toContain(copy.offlineFailed);
+    });
   });
 });

@@ -162,4 +162,8 @@ export const prs = {
   language: 'زبان',
   registrationInternet: 'یک بار به اینترنت وصل شوید و صفحه را دوباره بارگیری کنید تا بتوانید کد QR ثبت‌نام را بدون اینترنت آماده کنید.',
   readyOffline: 'آماده استفاده بدون انترنت در این تلفون',
+  registerAnother: 'ثبت‌نام شخص دیگر (نمایشی)',
+  firstPerson: 'برگشت به شخص اول',
+  secondPerson: 'نشان دادن شخص دوم (نمایشی)',
+  offlineFailed: 'این مرورگر نتوانست صفحه را برای استفاده بدون انترنت ذخیره کند.',
 } satisfies RecipientCopy;

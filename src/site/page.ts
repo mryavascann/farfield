@@ -294,7 +294,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
             <li>
               <a class="try-card try-primary" href="org.html">
                 <span class="try-name">Organisation panel</span>
-                <span class="try-what">Start a demo organisation, attest a registration and send the first payment.</span>
+                <span class="try-what">Start a demo organisation, attest a registration and compare its first payment with today’s path.</span>
                 <span class="try-arrow" aria-hidden="true">&rarr;</span>
               </a>
             </li>
@@ -306,6 +306,15 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
               </a>
             </li>
           </ol>
+          <div class="local">
+            <h3>No phone? Two tabs</h3>
+            <ol>
+              <li>In the <a href="org.html">organisation panel</a>, choose <strong>Start a demo organisation</strong>.</li>
+              <li>While it runs, open the <a href="recipient.html" target="_blank" rel="noopener">recipient page</a> in a second tab. Create a key, save the backup card and send the registration to the panel.</li>
+              <li>Back in the panel, match the four digits and choose <strong>Attest</strong>.</li>
+              <li>Compare with today’s path. A plain payment fails on the ledger, then one transaction opens the same address and pays it.</li>
+            </ol>
+          </div>
           <div class="local">
             <h3>With your phone and this site</h3>
             <ol>
@@ -324,7 +333,7 @@ export function siteIndexHtml({ styles, script, repoUrl }: SiteInput): string {
             </ol>
             ${readmeLink}
           </div>
-          <p>After the registration reaches the panel, match the four digits, enter a programme number and choose <strong>Attest</strong>. With the laptop online, open <strong>Programme manager</strong>, select the row, enter an amount and choose <strong>Send selected</strong>. Refresh the recipient page once online to see the payment.</p>
+          <p>After the registration reaches the panel, match the four digits, check the programme number and choose <strong>Attest</strong>. With the laptop online, follow the guide to the comparison, or select the row under <strong>Programme manager</strong> and choose <strong>Send selected</strong>. Once online, the open recipient page shows the payment by itself.</p>
           <p>For wallets, ${ext(repo ? `${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet` : '#wallets', 'generate an FF1 token')} with the recipient’s own key.</p>
         </div>
       </section>

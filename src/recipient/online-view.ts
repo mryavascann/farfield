@@ -41,7 +41,10 @@ export type Screen =
 
 type ButtonAction = 'create' | 'backup-saved' | 'restore' | 'replace-review' | 'replace-confirm' | 'back' | 'camera' | 'stop-camera'
   | 'refresh' | 'show-secret' | 'review-secret' | 'confirm-secret' | 'hide-secret' | 'move' | 'move-send'
-  | 'cash' | 'cash-send' | 'cash-cancel' | 'send-panel' | 'retry-registration';
+  | 'cash' | 'cash-send' | 'cash-cancel' | 'send-panel' | 'retry-registration' | PersonAction;
+
+/** The two-tab demo: add a second person next to the saved one, or change who is shown. */
+export type PersonAction = 'another-person' | 'first-person' | 'second-person';
 
 /** The registration shown while the account is not open yet (online face). */
 export type RegistrationPanel =
@@ -64,7 +67,9 @@ interface ViewModel {
   config: OnlineConfig;
   registration?: RegistrationPanel;
   readyOffline?: boolean;
+  offlineFailed?: boolean;
   needsReference?: boolean;
+  person?: PersonAction;
   language?: LanguagePreference;
   draft?: OnlineDraft;
 }
@@ -488,8 +493,13 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
     case 'move': drawMove(section, screen.move, model, dispatch, copy, draft); break;
     case 'cash': drawCash(section, screen.cash, config, dispatch, copy, draft); break;
   }
+  if (model.person) {
+    const label = { 'another-person': copy.registerAnother, 'first-person': copy.firstPerson, 'second-person': copy.secondPerson }[model.person];
+    section.append(actionButton(label, dispatch, model.person));
+  }
   const footer = element('footer');
   if (model.readyOffline) footer.append(paragraph(copy.readyOffline, 'status'));
+  else if (model.offlineFailed) footer.append(paragraph(copy.offlineFailed, 'status'));
   else if (model.needsReference && !model.registration) footer.append(paragraph(copy.registrationInternet, 'status'));
   if (!model.persistent) footer.append(paragraph(copy.storageWarning));
   // The welcome screen already shows the language list in its main section.

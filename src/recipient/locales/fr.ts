@@ -162,4 +162,8 @@ export const fr = {
   language: 'Langue',
   registrationInternet: 'Connectez-vous une fois à Internet et rechargez cette page pour préparer votre QR d’inscription hors ligne.',
   readyOffline: 'Prêt hors ligne sur ce téléphone',
+  registerAnother: 'Inscrire une autre personne (démo)',
+  firstPerson: 'Revenir à la première personne',
+  secondPerson: 'Afficher la deuxième personne (démo)',
+  offlineFailed: 'Ce navigateur n’a pas pu enregistrer la page pour une utilisation hors ligne.',
 } satisfies RecipientCopy;

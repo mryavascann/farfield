@@ -162,4 +162,8 @@ export const am = {
   language: 'ቋንቋ',
   registrationInternet: 'ያለ ኢንተርኔት የምዝገባ QR ኮድ ለማዘጋጀት አንድ ጊዜ ከኢንተርኔት ጋር ይገናኙና ይህን ገጽ እንደገና ይጫኑ።',
   readyOffline: 'በዚህ ስልክ ላይ ያለ ኢንተርኔት ለመጠቀም ዝግጁ ነው',
+  registerAnother: 'ሌላ ሰው መዝግብ (ማሳያ)',
+  firstPerson: 'ወደ መጀመሪያው ሰው ተመለስ',
+  secondPerson: 'ሁለተኛውን ሰው አሳይ (ማሳያ)',
+  offlineFailed: 'ይህ አሳሽ ገጹን ያለ ኢንተርኔት ለመጠቀም ማስቀመጥ አልቻለም።',
 } satisfies RecipientCopy;

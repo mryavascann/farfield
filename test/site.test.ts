@@ -33,21 +33,57 @@ describe('landing page', () => {
     }
   });
 
-  it('shows both phone routes and links the two demo pages', () => {
+  it('puts the two-tab route first, then the phone, and links the two demo pages', () => {
     const trySection = page().split('<section id="try"')[1]!.split('</section>')[0]!;
     expect(trySection).toMatch(/href="org\.html"[^>]*>\s*<span[^>]*>Organisation panel/);
     expect(trySection).toMatch(/href="recipient\.html"[^>]*>\s*<span[^>]*>Recipient page/);
+    expect([...trySection.matchAll(/<h3>([^<]+)<\/h3>/g)].map(([, title]) => title)).toEqual([
+      'No phone? Two tabs', 'With your phone and this site', 'Field setup, no internet at all',
+    ]);
+    const tabs = trySection.split('No phone? Two tabs')[1]!.split('</ol>')[0]!;
+    expect(tabs.match(/<li>/g)!.length).toBeLessThanOrEqual(4);
+    expect(tabs).toMatch(/Start a demo organisation[\s\S]*recipient\.html[\s\S]*Attest[\s\S]*fails? on the ledger/);
     const hosted = trySection.split('With your phone and this site')[1]!.split('</ol>')[0]!;
     expect(hosted.match(/<li>/g)).toHaveLength(4);
     expect(hosted).toMatch(/online[\s\S]*Ready offline on this phone[\s\S]*airplane mode[\s\S]*close the tab and reopen/i);
-    const readme = readFileSync(resolve(root, 'README.md'), 'utf8').split('### 1. With your phone and this site')[1]!.split('Follow [steps')[0]!;
-    for (const steps of [hosted, readme]) {
+    const guide = readFileSync(resolve(root, 'docs/TRYING.md'), 'utf8');
+    const phone = guide.split('## With your phone and the hosted site')[1]!.split('Follow [steps')[0]!;
+    for (const steps of [hosted, phone]) {
       expect(steps).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*HTTPS[\s\S]*Scan QR/i);
       expect(steps).not.toMatch(/reconnect|try again/i);
     }
     const field = trySection.split('Field setup, no internet at all')[1]!.split('</ol>')[0]!;
     expect(field.match(/<li>/g)).toHaveLength(3);
     expect(field).toMatch(/npm run kiosk[\s\S]*local Wi-Fi/);
+  });
+
+  it('keeps two routes in the README, the others in docs/TRYING.md, and every local link alive', () => {
+    const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+    const guide = readFileSync(resolve(root, 'docs/TRYING.md'), 'utf8');
+    const section = readme.split('## Try it yourself\n')[1]!.split('\n## ')[0]!;
+    expect(section.match(/^### .+$/gm)).toEqual(['### 1. Two tabs, no phone', '### 2. One command: `npm run demo`']);
+    expect(section).toMatch(/three minutes/);
+    expect(section).toContain('](docs/TRYING.md)');
+    for (const kept of ['npm run kiosk', 'airplane mode', 'FARFIELD_KIOSK_PORT', "connect-src 'self'", 'Six phone checks', 'Send selected', 'Pay next tranche']) {
+      expect(guide, kept).toContain(kept);
+    }
+    // Headings as GitHub links them.
+    const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) =>
+      title!.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replaceAll(' ', '-'));
+    const files = { 'README.md': readme, 'docs/TRYING.md': guide };
+    for (const [name, text] of Object.entries(files)) {
+      for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        if (/^https?:/.test(target!)) continue;
+        const [path, anchor] = target!.split('#');
+        const file = path ? resolve(root, name, '..', path) : resolve(root, name);
+        expect(existsSync(file), `${name}: ${target}`).toBe(true);
+        if (anchor && file.endsWith('.md')) expect(anchors(readFileSync(file, 'utf8')), `${name}: ${target}`).toContain(anchor);
+      }
+    }
+    const first = readme.split('\n').find((line) => line.startsWith('**Testnet demo**'))!;
+    for (const target of ['(#1-two-tabs-no-phone)', '(#2-one-command-npm-run-demo)', '(docs/TRYING.md#field-setup-no-internet-at-all)']) {
+      expect(first).toContain(target);
+    }
   });
 
   it('hides the README and evidence links while REPO_URL is empty', () => {

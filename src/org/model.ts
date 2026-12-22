@@ -108,7 +108,7 @@ export function setupComplete(state: OrgState | null): boolean {
   return !!state && SETUP_STEPS.every((s) => state.setup.done.includes(s)) && !!state.setup.contractId;
 }
 
-export function guideSteps(state: OrgState | null) {
+export function guideSteps(state: OrgState | null, setupRunning = false) {
   const registrations = state?.registrations ?? [];
   const milestones = [
     ['setup', setupComplete(state)],
@@ -118,7 +118,9 @@ export function guideSteps(state: OrgState | null) {
   ] as const;
   const current = milestones.findIndex(([, done]) => !done);
   return milestones.map(([id, done], index) => ({
-    id, status: done ? 'done' as const : index === current ? 'current' as const : 'upcoming' as const,
+    // A recipient can register while the organisation is still being set up.
+    id, status: done ? 'done' as const
+      : index === current || (setupRunning && id === 'register') ? 'current' as const : 'upcoming' as const,
   }));
 }
 
@@ -348,6 +350,24 @@ export function checkRef(state: OrgState, ref: string, recipient: string): RefPr
   if (n.length > MAX_REF_LENGTH) return 'too-long';
   const holder = state.registrations.find((r) => r.recipient !== recipient && r.ref === n && r.status !== 'unbound' && r.status !== 'received');
   return holder ? 'in-use' : null;
+}
+
+/** The number in each new registration's field: what the officer typed, or the next unused example. */
+export function programmeNumbers(state: OrgState, typed: Readonly<Record<string, string>>): Record<string, string> {
+  const received = byStatus(state, 'received');
+  const used = new Set([...state.registrations.map((r) => r.ref), ...received.map((r) => normalizeRef(typed[r.recipient] ?? ''))]);
+  let last = 0;
+  const example = (): string => {
+    let ref: string;
+    do ref = `HH-${String(++last).padStart(4, '0')}`; while (used.has(ref));
+    return ref;
+  };
+  return Object.fromEntries(received.map((r) => [r.recipient, typed[r.recipient] ?? example()]));
+}
+
+/** Unpaid, and nothing seen so far rules out a first payment that fails and a second that opens the account. */
+export function canCompare(r: Registration, account?: string): boolean {
+  return r.status === 'attested' && account !== 'open' && (!r.comparison || confirmedMissing(r.comparison));
 }
 
 export function attestRegistration(
