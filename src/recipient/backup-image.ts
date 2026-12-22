@@ -1,9 +1,9 @@
 import { type createBackupQr, QR_MARGIN_MODULES } from './backup';
 import type { RecipientCopy } from './strings';
 
-const INK = '#12393d';
-const MUTED = '#3f5e60';
-const LINE = '#c3cac7';
+const INK = '#052c38';
+const MUTED = '#35525c';
+const LINE = '#b0c0c8';
 const BODY = 'system-ui, -apple-system, Roboto, "Noto Sans Ethiopic", "Nyala", "Noto Sans Myanmar", "Myanmar Text", "Noto Sans Bengali", "Vrinda", "Noto Naskh Arabic", "Segoe UI", sans-serif';
 const HEAD = '"Avenir Next Condensed", "Bahnschrift SemiCondensed", "Roboto Condensed", "Arial Narrow", ' + BODY;
 const MONO = 'ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace';

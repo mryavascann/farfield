@@ -38,12 +38,23 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
   return node;
 }
 
-export function button(text: string, action: () => void, primary = false): HTMLButtonElement {
+/** The one action a screen is for, a line that leads elsewhere or back, or a plain button. */
+export type Look = 'primary' | 'row' | 'row back' | 'plain';
+
+export function button(text: string, action: () => void, look: Look = 'plain'): HTMLButtonElement {
   const node = element('button', text);
   node.type = 'button';
-  if (primary) node.className = 'primary';
+  node.className = look === 'primary' ? `primary ${textSize(text)}` : look;
   node.addEventListener('click', action);
   return node;
+}
+
+/** How large labels in the heading font can be set: the longest word still has to fit a small phone in every language. */
+export function textSize(...texts: string[]): 'large' | 'medium' | 'small' {
+  const letters = Math.max(...texts.map((text) => [...text].length));
+  const word = Math.max(...texts.flatMap((text) => text.split(/[\s-]+/)).map((part) => [...part].length));
+  if (letters <= 16 && word <= 9) return 'large';
+  return letters <= 24 && word <= 11 ? 'medium' : 'small';
 }
 
 /** A language-only redraw keeps the same disclosures in the same order. */
@@ -64,8 +75,11 @@ export function keepFocus(root: HTMLElement, render: () => void): void {
 }
 
 export function languageSelector(preference: LanguagePreference): HTMLElement {
-  const label = element('label', strings[preference.language].language);
+  const label = element('label');
   label.className = 'language-selector';
+  // The list shows the language by its own name; the word for it is there for screen readers.
+  const name = element('b', strings[preference.language].language);
+  name.className = 'visually-hidden';
   const select = element('select');
   for (const language of Object.keys(languageNames) as Language[]) {
     const option = element('option', languageNames[language]);
@@ -78,7 +92,7 @@ export function languageSelector(preference: LanguagePreference): HTMLElement {
   select.addEventListener('change', () => {
     if (select.value !== preference.language) preference.select(select.value as Language);
   });
-  label.append(select);
+  label.append(name, select);
   return label;
 }
 
@@ -107,43 +121,36 @@ export function localized<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Decorative check mark for finished states; the heading carries the meaning. */
-export function successMark(): SVGSVGElement {
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox', '0 0 48 48');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  svg.setAttribute('class', 'success-mark');
-  const circle = document.createElementNS(ns, 'circle');
-  circle.setAttribute('cx', '24');
-  circle.setAttribute('cy', '24');
-  circle.setAttribute('r', '22');
-  circle.setAttribute('fill', 'currentColor');
-  const tick = document.createElementNS(ns, 'path');
-  tick.setAttribute('d', 'M14 25l7 7 13-15');
-  tick.setAttribute('fill', 'none');
-  tick.setAttribute('stroke', '#fff');
-  tick.setAttribute('stroke-width', '4.5');
-  tick.setAttribute('stroke-linecap', 'round');
-  tick.setAttribute('stroke-linejoin', 'round');
-  svg.append(circle, tick);
-  return svg;
+/** Every screen starts with the name of the programme, the language list and the way through the four steps. */
+export function screenTop(name: HTMLElement, step: number, language: LanguagePreference | undefined): HTMLElement[] {
+  const top = element('div');
+  top.className = 'top';
+  // A programme can be named in letters that the embedded font lacks.
+  const own = /[^ -~\u00a0\u00a1\u00ab\u00b7\u00bb\u00bf-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2026]/.test(name.textContent);
+  name.className = `wordmark ${textSize(name.textContent)}${own ? ' own' : ''}`;
+  top.append(name);
+  if (language) top.append(languageSelector(language));
+  const progress = element('div');
+  progress.className = `progress at-${step}`;
+  progress.setAttribute('aria-hidden', 'true');
+  progress.append(element('i'));
+  return [top, progress];
 }
 
 const STEPS: RecipientState['step'][] = ['welcome', 'backup', 'registration', 'done'];
 
-function progress(step: RecipientState['step']): HTMLElement {
-  const bar = element('div');
-  bar.className = 'progress';
-  bar.setAttribute('aria-hidden', 'true');
-  const at = STEPS.indexOf(step);
-  STEPS.forEach((_, index) => {
-    const segment = element('span');
-    if (index <= at) segment.className = 'on';
-    bar.append(segment);
-  });
-  return bar;
+/** A sentence set as large as a heading: what this screen is about, where the heading is only a name. */
+export function lead(text: string): HTMLParagraphElement {
+  const node = element('p', text);
+  node.className = text.length > 70 ? 'lead long' : 'lead';
+  return node;
+}
+
+/** What must not be missed: who holds the card or the key holds the money. */
+export function warning(text: string): HTMLParagraphElement {
+  const node = element('p', text);
+  node.className = 'warning';
+  return node;
 }
 
 function image(src: string, alt: string): HTMLImageElement {
@@ -191,42 +198,36 @@ export function backupCard(mnemonic: string, code: string, language: Language): 
   return card;
 }
 
-function renderRegistration(section: HTMLElement, registration: RegistrationView, copy: RecipientCopy): void {
-  const cell = 6;
-  const qr = createRegistrationQr(registration.token);
-  const qrImage = image(qr.createDataURL(cell, QR_MARGIN_MODULES * cell), copy.registrationQr);
-  qrImage.className = 'registration-qr';
-  const code = localized('p', copy.showCode, { code: registration.code });
-  code.className = 'address-code';
-
-  const { signs, amount, sender } = registration.description;
-  const details = whatISigned(
-    signs === 'trust' ? copy.acceptUsdc : signs,
-    fill(copy.amount, { value: String(amount ?? copy.none) }),
-    fill(copy.sender, { value: String(sender ?? copy.none) }),
-    registration.token, copy,
-  );
-  section.append(qrImage, code, details);
+/** The four digits as large as the phone allows, then the registration QR over the full width. */
+export function registrationCode(token: string, code: string, copy: RecipientCopy, cell: number): HTMLElement[] {
+  const digits = localized('p', copy.showCode, { code });
+  digits.className = 'address-code';
+  const qr = image(createRegistrationQr(token).createDataURL(cell, QR_MARGIN_MODULES * cell), copy.registrationQr);
+  qr.className = 'registration-qr';
+  return [digits, qr];
 }
 
 /** The "What I signed" disclosure: the signed scope first, then the token it is encoded in. */
-export function whatISigned(scope: string, amount: string, sender: string, token: string, copy: RecipientCopy): HTMLDetailsElement {
+export function whatISigned(signed: { scope: string; amount: string; sender: string }, token: string, copy: RecipientCopy): HTMLDetailsElement {
   const details = element('details');
   details.className = 'signed';
   const lines = element('div');
   lines.className = 'signed-scope';
-  const yes = element('p', scope);
+  const yes = element('p', signed.scope);
   yes.className = 'signed-yes';
-  const noAmount = element('p', amount);
-  noAmount.className = 'signed-no';
-  const noSender = element('p', sender);
-  noSender.className = 'signed-no';
-  lines.append(yes, noAmount, noSender);
+  lines.append(yes, signedLine(copy.amount, signed.amount), signedLine(copy.sender, signed.sender));
   const label = element('p', copy.tokenLabel);
   label.className = 'token-label';
   label.setAttribute('aria-hidden', 'true');
   details.append(element('summary', copy.whatISigned), lines, label, registrationToken(token, copy));
   return details;
+}
+
+function signedLine(template: string, value: string): HTMLParagraphElement {
+  const [before = '', after = ''] = template.split('{value}');
+  const line = element('p', before);
+  line.append(element('b', value), after);
+  return line;
 }
 
 function registrationToken(text: string, copy: RecipientCopy): HTMLParagraphElement {
@@ -244,28 +245,36 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
   const { state, config, registration, language } = model;
   const copy = language ? strings[language.language] : english;
   const section = element('section');
+  const welcome = state.step === 'welcome' && !state.resetPending;
   const title = state.resetPending ? copy.startOver : {
     welcome: config.programName, backup: copy.backupTitle, registration: copy.registrationTitle, done: copy.doneTitle,
   }[state.step];
   const heading = element('h1', title);
   heading.tabIndex = -1;
-  if (!state.resetPending) section.append(progress(state.step));
-  section.append(heading);
+  section.append(...screenTop(welcome ? heading : element('b', config.programName), STEPS.indexOf(state.step) + 1, language));
+  section.append(welcome ? lead(copy.welcome) : heading);
+  if (model.error) {
+    const error = element('p', copy[model.error]);
+    error.setAttribute('role', 'alert');
+    section.append(error);
+  }
   let deliveryLine: HTMLElement | undefined;
   let retry: HTMLButtonElement | undefined;
   let done: HTMLButtonElement | undefined;
 
+  const footer = element('footer');
+  if (!model.persistent) footer.append(element('p', copy.storageWarning));
+  const offline = element('p', copy.offline);
+  offline.className = 'ready';
+  footer.append(offline);
+  if (config.served === 'kiosk') footer.append(element('p', copy.localOnly));
+
   if (state.resetPending) {
-    const erase = button(copy.confirmReset, () => actions.dispatch({ type: 'confirm-reset' }), true);
-    erase.classList.add('danger');
-    section.append(
-      element('p', copy.resetWarning),
-      erase,
-      button(copy.cancel, () => actions.dispatch({ type: 'cancel-reset' })),
-    );
-  } else if (state.step === 'welcome') {
-    section.append(element('p', copy.welcome), button(copy.createKey, actions.create, true));
-    if (language) section.append(languageSelector(language));
+    const erase = button(copy.confirmReset, () => actions.dispatch({ type: 'confirm-reset' }), 'primary');
+    erase.className += ' danger';
+    section.append(warning(copy.resetWarning), erase, button(copy.cancel, () => actions.dispatch({ type: 'cancel-reset' }), 'row back'));
+  } else if (welcome) {
+    section.append(footer, button(copy.createKey, actions.create, 'primary'));
   } else if (state.step === 'backup' && state.record) {
     const checkbox = element('input');
     checkbox.type = 'checkbox';
@@ -273,27 +282,32 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
     const label = element('label');
     label.className = 'confirm-check';
     label.append(checkbox, copy.backupSaved);
-    const next = button(copy.continue, () => actions.dispatch({ type: 'continue' }), true);
+    const next = button(copy.continue, () => actions.dispatch({ type: 'continue' }), 'primary');
     next.disabled = !checkbox.checked;
     checkbox.addEventListener('change', () => {
       next.disabled = !checkbox.checked;
       actions.dispatch({ type: 'acknowledge', checked: checkbox.checked });
     });
     const card = backupCard(state.record.mnemonic, addressCode(state.record.recipient), language?.language ?? 'en');
-    section.append(element('p', copy.backupInstruction), card, label, next);
+    section.append(warning(copy.backupWarning), element('p', copy.backupInstruction), card, label, next);
   } else if (state.step === 'registration') {
     if (registration) {
-      renderRegistration(section, registration, copy);
+      heading.className = 'small';
+      const { signs, amount, sender } = registration.description;
+      section.append(...registrationCode(registration.token, registration.code, copy, 6));
       if (config.served === 'kiosk') {
         deliveryLine = element('p');
         deliveryLine.setAttribute('role', 'status');
         retry = button(copy.tryAgain, actions.retrySend);
         section.append(deliveryLine, retry);
       }
-      done = button(copy.doneButton, () => actions.dispatch({ type: 'finish', at: new Date().toISOString() }), true);
-      section.append(done);
+      done = button(copy.doneButton, () => actions.dispatch({ type: 'finish', at: new Date().toISOString() }), 'primary');
+      done.className += ' finish';
+      section.append(whatISigned({
+        scope: signs === 'trust' ? copy.acceptUsdc : signs, amount: String(amount ?? copy.none), sender: String(sender ?? copy.none),
+      }, registration.token, copy), done);
     } else if (model.retryPreparation) {
-      section.append(button(copy.tryAgain, actions.retryPreparation, true));
+      section.append(button(copy.tryAgain, actions.retryPreparation, 'primary'));
     } else if (!model.error) {
       const preparing = element('p', copy.preparing);
       preparing.className = 'loading';
@@ -301,24 +315,16 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
       section.append(preparing);
     }
   } else if (state.step === 'done') {
-    heading.before(successMark());
+    heading.className = 'success';
     section.append(element('p', copy.done));
     if (config.onlineUrl) section.append(localized('p', copy.online, { url: config.onlineUrl }));
   }
 
-  if (model.error) {
-    const error = element('p', copy[model.error]);
-    error.setAttribute('role', 'alert');
-    heading.after(error);
+  if (!welcome) {
+    if (state.record && !state.resetPending) footer.append(button(copy.startOver, () => actions.dispatch({ type: 'request-reset' }), 'row'));
+    section.append(footer);
   }
-  const footer = element('footer');
-  if (!model.persistent) footer.append(element('p', copy.storageWarning));
-  footer.append(element('p', copy.offline));
-  if (config.served === 'kiosk') footer.append(element('p', copy.localOnly));
-  if (state.record && !state.resetPending) footer.append(button(copy.startOver, () => actions.dispatch({ type: 'request-reset' })));
-  // The welcome screen already shows the language list in its main section.
-  if (language && state.step !== 'welcome') footer.append(languageSelector(language));
-  root.replaceChildren(section, footer);
+  root.replaceChildren(section);
   if (focusHeading) heading.focus();
 
   function updateDelivery(delivery: Delivery): void {

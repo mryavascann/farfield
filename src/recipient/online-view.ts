@@ -8,8 +8,7 @@ import { FEE_SHARE_XLM, moveFee, type PaymentMemo } from './move';
 import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy as english, fill, strings, type CopyKey, type Language, type RecipientCopy } from './strings';
-import { createRegistrationQr, QR_MARGIN_MODULES } from './backup';
-import { backupCard, button, element, languageSelector, localized, ltr, successMark, whatISigned } from './view';
+import { backupCard, button, element, lead, localized, ltr, registrationCode, screenTop, textSize, warning, whatISigned, type Look } from './view';
 
 export type AccountView =
   | { step: 'unavailable' | 'loading' | 'unopened' | 'error' }
@@ -75,38 +74,38 @@ interface ViewModel {
 }
 
 function drawRegistration(section: HTMLElement, registration: RegistrationPanel, dispatch: Dispatch, copy: RecipientCopy): void {
-  section.append(element('h2', copy.registrationOnlineTitle));
+  const title = element('h2', copy.registrationOnlineTitle);
   if (registration.step !== 'ready') {
+    section.append(title);
     if (registration.step === 'preparing') section.append(loading(copy.preparing));
     else section.append(paragraph(registration.step === 'needs-reference' ? copy.registrationInternet : copy.preparationError, 'alert'),
       actionButton(copy.tryAgain, dispatch, 'retry-registration'));
     return;
   }
-  section.append(paragraph(copy.registrationOnlineIntro));
-  const cell = 5;
-  const qr = createRegistrationQr(registration.token);
-  const image = ltr(element('img'));
-  image.src = qr.createDataURL(cell, QR_MARGIN_MODULES * cell);
-  image.alt = copy.registrationQr;
-  image.className = 'registration-qr';
-  const code = localized('p', copy.showCode, { code: registration.code });
-  code.className = 'address-code';
-  const details = whatISigned(
-    copy.acceptUsdc, fill(copy.amount, { value: copy.none }), fill(copy.sender, { value: copy.none }), registration.token, copy,
-  );
   const send = actionButton(copy.sendToPanel, dispatch, 'send-panel');
   send.disabled = registration.handoff === 'sending';
   const status = registration.handoff === 'received'
     ? localized('p', copy.panelReceived, { code: registration.panelCode ?? registration.code })
     : paragraph({ idle: '', sending: copy.panelSending, rejected: copy.panelRejected, silent: copy.panelSilent }[registration.handoff]);
   status.setAttribute('role', registration.handoff === 'rejected' || registration.handoff === 'silent' ? 'alert' : 'status');
-  section.append(image, code, details, send, status);
+  status.className = `delivery delivery-${{ idle: 'idle', sending: 'sending', received: 'sent', rejected: 'failed', silent: 'failed' }[registration.handoff]}`;
+  section.append(
+    ...registrationCode(registration.token, registration.code, copy, 5), title, paragraph(copy.registrationOnlineIntro), send, status,
+    whatISigned({ scope: copy.acceptUsdc, amount: copy.none, sender: copy.none }, registration.token, copy),
+  );
 }
 
 type Dispatch = (action: OnlineAction) => void;
 
-function actionButton(label: string, dispatch: Dispatch, type: ButtonAction, primary = false): HTMLButtonElement {
-  return button(label, () => dispatch({ type }), primary);
+function actionButton(label: string, dispatch: Dispatch, type: ButtonAction, look: Look = 'plain'): HTMLButtonElement {
+  return button(label, () => dispatch({ type }), look);
+}
+
+/** The only thing left to do on a screen that has nothing to decide. */
+function onlyAction(label: string, dispatch: Dispatch, type: ButtonAction): HTMLButtonElement {
+  const node = actionButton(label, dispatch, type, 'primary');
+  node.className += ' closing';
+  return node;
 }
 
 export function displayAmount(stroops: bigint): string { return fromStroops(stroops).replace(/\.?0+$/, ''); }
@@ -118,6 +117,17 @@ function displayDecimal(amount: string): string {
   } catch {
     return amount;
   }
+}
+
+/** An amount set large. The number stands by itself, so that it can fill the width in any length. */
+function largeAmount(copy: RecipientCopy, value: string, asset: string, className: string): HTMLParagraphElement {
+  const line = ltr(element('p'));
+  line.className = className;
+  const number = element('b', value);
+  // The width in figures. The point takes half the room of one.
+  number.setAttribute('style', `--figures:${value.length - (value.includes('.') ? 0.5 : 0)}`);
+  line.append(number, fill(copy.balance.replace('{value}', ''), { asset }));
+  return line;
 }
 
 function paragraph(text: string, role?: 'status' | 'alert'): HTMLParagraphElement {
@@ -178,14 +188,16 @@ function amountField(config: OnlineConfig, input: HTMLInputElement, copy: Recipi
   const hint = localized('small', copy.amountDecimal);
   hint.id = 'amount-decimal';
   input.setAttribute('aria-describedby', hint.id);
-  return [field(fill(copy.transferAmount, { asset: config.usdcAssetCode }), input, value), hint];
+  const label = field(fill(copy.transferAmount, { asset: config.usdcAssetCode }), input, value);
+  label.className += ' amount';
+  return [label, hint] as const;
 }
 
 function submitForm(label: string, submit: () => void, submitting = false) {
   const form = element('form');
   const submitButton = element('button', label);
   submitButton.type = 'submit';
-  submitButton.className = 'primary';
+  submitButton.className = `primary ${textSize(label)}`;
   submitButton.disabled = submitting;
   form.append(submitButton);
   form.addEventListener('submit', (event) => { event.preventDefault(); if (!submitting) submit(); });
@@ -197,24 +209,21 @@ function drawRestore(
 ): ((key: CopyKey) => void) | undefined {
   const state = screen.restore;
   if (state.step === 'restored') {
-    const code = codeParagraph(copy.restoreCode, state.code, 'restore-code', 'status');
-    section.prepend(successMark());
-    section.append(code, actionButton(copy.openAccount, dispatch, 'back', true));
+    section.append(codeParagraph(copy.restoreCode, state.code, 'restore-code', 'status'), actionButton(copy.openAccount, dispatch, 'back', 'primary'));
     return;
   }
-  const cancel = actionButton(copy.cancel, dispatch, 'back');
+  const cancel = actionButton(copy.cancel, dispatch, 'back', 'row back');
   if (state.step === 'replace-warning') {
-    section.append(paragraph(copy.replaceWarning), actionButton(copy.replaceReview, dispatch, 'replace-review', true), cancel);
+    section.append(warning(copy.replaceWarning), actionButton(copy.replaceReview, dispatch, 'replace-review', 'primary'), cancel);
     return;
   }
   if (state.step === 'replace-confirm') {
-    if (state.replacesExisting) section.append(paragraph(copy.replaceFinalWarning));
+    if (state.replacesExisting) section.append(warning(copy.replaceFinalWarning));
     const address = ltr(paragraph(state.record.recipient));
     address.className = 'token';
     section.append(
-      element('h2', copy.accountAddress), address,
-      codeParagraph(copy.restoreReviewCode, state.code, 'restore-code'),
-      actionButton(state.replacesExisting ? copy.replaceConfirm : copy.restoreConfirm, dispatch, 'replace-confirm', true), cancel,
+      codeParagraph(copy.restoreReviewCode, state.code, 'restore-code'), element('h2', copy.accountAddress), address,
+      actionButton(state.replacesExisting ? copy.replaceConfirm : copy.restoreConfirm, dispatch, 'replace-confirm', 'primary'), cancel,
     );
     return;
   }
@@ -234,6 +243,7 @@ function drawRestore(
   }
   else section.append(actionButton(copy.restoreCamera, dispatch, 'camera'));
   const notice = paragraph(screen.notice ? copy[screen.notice] : '', 'status');
+  notice.className = 'scan-notice';
   section.append(notice);
   const words = ltr(element('textarea'));
   words.rows = 3;
@@ -241,99 +251,123 @@ function drawRestore(
   submitButton.before(field(copy.restoreWords, words, draft.restoreWords));
   words.lang = 'en';
   words.addEventListener('input', () => { draft.restoreWords = words.value; });
-  section.append(form);
-  if (state.invalid) section.append(paragraph(copy.invalidBackup, 'alert'));
-  section.append(cancel);
+  if (state.invalid) submitButton.before(paragraph(copy.invalidBackup, 'alert'));
+  section.append(form, cancel);
   return (key) => { notice.textContent = copy[key]; };
 }
 
 function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch, copy: RecipientCopy, language: Language): void {
-  const { account, config, code, record, cashEnabled } = model;
-  if (account.step === 'unopened') {
-    section.append(paragraph(copy.accountNotOpen), codeParagraph(copy.askCode, code ?? '', 'ask-code'));
-  } else if (account.step === 'loading' && !model.registration) {
-    section.append(loading(copy.accountLoading));
-  } else if (account.step === 'error' && !model.registration) {
-    section.append(paragraph(copy.networkError, 'alert'), actionButton(copy.tryAgain, dispatch, 'refresh', true));
-  } else if (account.step === 'ready') {
-    const balance = ltr(paragraph(fill(copy.balance, { value: displayAmount(account.balance.usdcBalance), asset: config.usdcAssetCode })));
-    balance.className = 'account-balance';
+  const { account, config, code, record, cashEnabled, registration } = model;
+  const refresh = actionButton(copy.refresh, dispatch, 'refresh');
+  refresh.disabled = account.step === 'loading';
+  const failed = account.step === 'error' && !registration;
+  if (account.step === 'ready') {
     const xlm = localized('p', copy.spendableXlm, { value: displayAmount(account.balance.spendableXlm) });
     xlm.className = 'spendable';
-    section.append(balance, xlm, actionButton(copy.move, dispatch, 'move', true));
-    if (cashEnabled) section.append(actionButton(copy.cashOut, dispatch, 'cash'));
-    section.append(element('h2', copy.payments));
+    section.append(largeAmount(copy, displayAmount(account.balance.usdcBalance), config.usdcAssetCode, 'account-balance'), xlm);
+    const pair = element('div');
+    pair.className = `pair ${cashEnabled ? textSize(copy.move, copy.cashOut) : textSize(copy.move)}`;
+    pair.append(actionButton(copy.move, dispatch, 'move'));
+    if (cashEnabled) pair.append(actionButton(copy.cashOut, dispatch, 'cash'));
+    section.append(pair);
+    if (!cashEnabled) section.append(unavailable(copy));
+    const head = element('div');
+    head.className = 'list-head';
+    head.append(element('h2', copy.payments), refresh);
+    section.append(head);
     const list = element('ul');
     list.className = 'payments';
     for (const payment of account.payments) {
       const amount = localized('span', payment.direction === 'received' ? copy.paymentReceived : copy.paymentSent, {
         value: displayDecimal(payment.amount), asset: config.usdcAssetCode,
       });
-      const item = element('li');
       amount.className = 'payment-amount';
-      item.append(amount);
       const date = element('time', new Date(payment.date).toLocaleString(language, { numberingSystem: 'latn' }));
       date.dateTime = payment.date;
-      item.append(' · ', date);
+      const item = element('li');
+      item.append(amount, date);
       const explorer = txLink(config, payment.hash, copy);
-      if (explorer) item.append(' · ', explorer);
+      if (explorer) item.append(explorer);
       list.append(item);
     }
     const none = paragraph(copy.noPayments);
     none.className = 'empty';
     section.append(list.childElementCount ? list : none);
+  } else {
+    if (registration) drawRegistration(section, registration, dispatch, copy);
+    if (account.step === 'unopened') section.append(paragraph(copy.accountNotOpen), codeParagraph(copy.askCode, code ?? '', 'ask-code'));
+    else if (account.step === 'loading' && !registration) section.append(loading(copy.accountLoading));
+    else if (failed) section.append(paragraph(copy.networkError, 'alert'));
+    if (account.step !== 'unavailable' && (account.step !== 'error' || registration?.step === 'ready')) section.append(refresh);
+    if (!cashEnabled) section.append(unavailable(copy));
   }
-  if (account.step !== 'ready' && model.registration) drawRegistration(section, model.registration, dispatch, copy);
-  if (account.step !== 'unavailable' && (account.step !== 'error' || model.registration?.step === 'ready')) {
-    const refresh = actionButton(copy.refresh, dispatch, 'refresh');
-    refresh.disabled = account.step === 'loading';
-    section.append(refresh);
-  }
-  if (!cashEnabled) section.append(paragraph(copy.cashOutUnavailable));
   if (record) {
     const details = element('details');
     const address = ltr(paragraph(record.recipient));
     address.className = 'token';
     details.append(element('summary', copy.accountAddress), address);
-    section.append(details, actionButton(copy.showSecret, dispatch, 'show-secret'), actionButton(copy.restore, dispatch, 'restore'));
+    section.append(rows(details, actionButton(copy.showSecret, dispatch, 'show-secret', 'row'), actionButton(copy.restore, dispatch, 'restore', 'row')));
   }
+  if (failed) section.append(actionButton(copy.tryAgain, dispatch, 'refresh', 'primary'));
+}
+
+function unavailable(copy: RecipientCopy): HTMLParagraphElement {
+  const note = paragraph(copy.cashOutUnavailable);
+  note.className = 'aside';
+  return note;
+}
+
+/** Lines that lead elsewhere, together at the foot of the screen. */
+function rows(...lines: (HTMLElement | undefined)[]): HTMLElement {
+  const group = element('div');
+  group.className = 'rows';
+  for (const line of lines) if (line) group.append(line);
+  return group;
 }
 
 function drawSecret(
   section: HTMLElement, secret: NonNullable<Extract<Screen, { step: 'account' }>['secret']>, dispatch: Dispatch, copy: RecipientCopy,
 ): void {
-  section.append(paragraph(copy.secretWarning));
+  section.append(warning(copy.secretWarning));
   if (typeof secret === 'object') {
     const key = ltr(paragraph(secret.key));
     const words = ltr(paragraph(secret.mnemonic));
     words.lang = 'en';
     key.className = words.className = 'token';
-    section.append(element('h2', copy.secretKey), key, element('h2', copy.secretWords), words, actionButton(copy.hide, dispatch, 'hide-secret', true));
+    section.append(element('h2', copy.secretKey), key, element('h2', copy.secretWords), words, onlyAction(copy.hide, dispatch, 'hide-secret'));
   } else {
-    const next = secret === 'warning' ? actionButton(copy.secretReview, dispatch, 'review-secret', true)
-      : actionButton(copy.secretConfirm, dispatch, 'confirm-secret', true);
-    section.append(next, actionButton(copy.cancel, dispatch, 'hide-secret'));
+    const next = secret === 'warning' ? actionButton(copy.secretReview, dispatch, 'review-secret', 'primary')
+      : actionButton(copy.secretConfirm, dispatch, 'confirm-secret', 'primary');
+    section.append(next, actionButton(copy.cancel, dispatch, 'hide-secret', 'row back'));
   }
 }
 
+/** Where the payment goes and what it costs, one fact a line. */
 function paymentDetails(
-  section: HTMLElement, destination: string, fee: bigint, copy: RecipientCopy, memo?: Exclude<PaymentMemo, string>,
+  section: HTMLElement, destination: string, fee: bigint, copy: RecipientCopy, memo?: Exclude<PaymentMemo, string>, note?: HTMLElement,
 ): void {
   const short = `${destination.slice(0, 6)}…${destination.slice(-6)}`;
   const full = element('details');
   const address = ltr(paragraph(destination));
   address.className = 'token';
   full.append(element('summary', copy.accountAddress), address);
-  section.append(localized('p', copy.moveTarget, { address: short }), full);
   const memoTypes = { text: copy.memoText, id: copy.memoId, hash: copy.memoHash };
-  section.append(memo ? localized('p', copy.paymentMemo, { type: memoTypes[memo.type], value: memo.value }) : paragraph(copy.paymentNoMemo));
-  section.append(localized('p', copy.moveFee, { value: displayAmount(fee) }));
+  const facts = element('div');
+  facts.className = 'facts';
+  facts.append(
+    localized('p', copy.moveTarget, { address: short }), full,
+    memo ? localized('p', copy.paymentMemo, { type: memoTypes[memo.type], value: memo.value }) : paragraph(copy.paymentNoMemo),
+    localized('p', copy.moveFee, { value: displayAmount(fee) }),
+  );
+  if (note) facts.append(note);
+  section.append(facts);
 }
 
 function drawMove(
   section: HTMLElement, move: MoveView, model: ViewModel, dispatch: Dispatch, copy: RecipientCopy, draft: OnlineDraft,
 ): void {
   const { config, account } = model;
+  const back = () => actionButton(copy.backToAccount, dispatch, 'back', 'row back');
   if (move.step === 'entry' || move.step === 'checking') {
     const destination = ltr(element('input'));
     const amount = element('input');
@@ -355,31 +389,32 @@ function drawMove(
     });
     max.disabled = busy;
     const fields = busy ? move.fields : draft.move ?? move.fields;
-    submitButton.before(
-      field(copy.destination, destination, fields.destination), ...amountField(config, amount, copy, fields.amount),
-      max, field(copy.memo, memo, fields.memo),
-    );
+    const [amountLabel, hint] = amountField(config, amount, copy, fields.amount);
+    const line = element('div');
+    line.className = 'amount-line';
+    line.append(amountLabel, max);
+    submitButton.before(field(copy.destination, destination, fields.destination), line, hint, field(copy.memo, memo, fields.memo));
     for (const input of [destination, amount, memo]) input.addEventListener('input', remember);
-    section.append(form);
-    if (move.step === 'entry' && move.error) section.append(paragraph(copy[move.error], 'alert'));
-    if (busy) section.append(loading(copy.checkingPayment));
+    if (move.step === 'entry' && move.error) submitButton.before(paragraph(copy[move.error], 'alert'));
+    if (busy) submitButton.before(loading(copy.checkingPayment));
+    section.append(form, back());
   } else if (move.step === 'confirm' || move.step === 'sending') {
-    section.append(ltr(paragraph(fill(copy.balance, { value: displayDecimal(move.fields.amount), asset: config.usdcAssetCode }))));
+    section.append(largeAmount(copy, displayDecimal(move.fields.amount), config.usdcAssetCode, 'payment-sum'));
     paymentDetails(section, move.fields.destination, moveFee(move.shareFees), copy,
-      move.fields.memo ? { type: 'text', value: move.fields.memo } : undefined);
-    if (move.shareFees) section.append(localized('p', copy.moveShareAmount, { value: FEE_SHARE_XLM }));
-    const send = actionButton(copy.moveSend, dispatch, 'move-send', true);
-    send.disabled = move.step === 'sending';
-    section.append(send);
-    if (send.disabled) section.append(loading(copy.submitting));
-  } else if (move.step === 'sent') {
-    section.prepend(successMark());
-    if (move.shareFees) section.append(localized('p', copy.moveShareAmount, { value: FEE_SHARE_XLM }));
-    appendTransaction(section, config, move.hash, copy);
-  } else if (move.step === 'failed') {
-    section.append(paragraph(copy[move.error], 'alert'));
+      move.fields.memo ? { type: 'text', value: move.fields.memo } : undefined,
+      move.shareFees ? localized('p', copy.moveShareAmount, { value: FEE_SHARE_XLM }) : undefined);
+    const send = actionButton(copy.moveSend, dispatch, 'move-send', 'primary');
+    if (move.step === 'sending') {
+      send.disabled = true;
+      section.append(loading(copy.submitting), send);
+    } else section.append(send, back());
+  } else {
+    if (move.step === 'sent') {
+      if (move.shareFees) section.append(localized('p', copy.moveShareAmount, { value: FEE_SHARE_XLM }));
+      appendTransaction(section, config, move.hash, copy);
+    } else if (move.step === 'failed') section.append(paragraph(copy[move.error], 'alert'));
+    section.append(onlyAction(copy.backToAccount, dispatch, 'back'));
   }
-  if (move.step !== 'sending') section.append(actionButton(copy.backToAccount, dispatch, 'back'));
 }
 
 function withdrawalUnit(asset?: string): string | undefined {
@@ -398,6 +433,7 @@ const cashErrors = {
 function drawCash(
   section: HTMLElement, cash: CashOutState, config: OnlineConfig, dispatch: Dispatch, copy: RecipientCopy, draft: OnlineDraft,
 ): void {
+  const cancel = () => actionButton('hash' in cash && cash.hash ? copy.cashStopTracking : copy.cancel, dispatch, 'cash-cancel', 'row back');
   switch (cash.step) {
     case 'entry': {
       const input = element('input');
@@ -408,27 +444,34 @@ function drawCash(
       const range = localized('span', copy.cashRange, { minimum: displayAmount(minimum), maximum: displayAmount(maximum), asset: config.usdcAssetCode });
       const message = paragraph('', cash.invalid ? 'alert' : undefined);
       message.append(range);
-      section.append(message, form);
-      break;
+      section.append(message, form, cancel());
+      return;
     }
-    case 'starting': section.append(loading(copy.cashStarting)); break;
+    case 'starting': section.append(loading(copy.cashStarting), cancel()); return;
     case 'waiting': case 'polling':
       section.append(loading(cash.hash ? copy.cashTracking : copy.cashWaiting));
       if (cash.retrying) section.append(paragraph(copy.cashRetrying, 'status'));
-      if (!cash.hash) section.append(link(copy.cashOpenAnchor, cash.interactiveUrl));
-      break;
+      if (!cash.hash) {
+        const anchor = link(copy.cashOpenAnchor, cash.interactiveUrl);
+        anchor.className = `primary ${textSize(copy.cashOpenAnchor)}`;
+        section.append(anchor);
+      }
+      section.append(cancel());
+      return;
     case 'confirm': case 'sending': {
-      section.append(localized('p', copy.cashConfirm, { value: displayDecimal(cash.payment.amount), asset: config.usdcAssetCode }));
+      const sum = localized('p', copy.cashConfirm, { value: displayDecimal(cash.payment.amount), asset: config.usdcAssetCode });
+      sum.className = 'lead';
+      section.append(sum);
       paymentDetails(section, cash.payment.destination, moveFee(), copy, cash.payment.memo === undefined
         ? undefined : { type: cash.payment.memoType ?? 'text', value: cash.payment.memo });
-      const send = actionButton(copy.moveSend, dispatch, 'cash-send', true);
-      send.disabled = cash.step === 'sending';
-      section.append(send);
-      if (send.disabled) section.append(loading(copy.submitting));
-      break;
+      const send = actionButton(copy.moveSend, dispatch, 'cash-send', 'primary');
+      if (cash.step === 'sending') {
+        send.disabled = true;
+        section.append(loading(copy.submitting), send);
+      } else section.append(send, cancel());
+      return;
     }
     case 'completed':
-      section.prepend(successMark());
       if (cash.amountOut) {
         const asset = withdrawalUnit(cash.amountOutAsset);
         const template = asset ? copy.cashAmountOut : copy.cashAmountOut.replace(' {asset}', '');
@@ -438,9 +481,18 @@ function drawCash(
     case 'failed': section.append(paragraph(copy[cash.message ?? cashErrors[cash.error]], 'alert')); break;
     case 'cancelled': section.append(paragraph(cash.hash ? copy.cashTrackingStopped : copy.cashCancelled, 'status')); break;
   }
-  if ('hash' in cash && cash.hash && ['completed', 'failed', 'cancelled'].includes(cash.step)) appendTransaction(section, config, cash.hash, copy);
-  if (cash.step === 'completed' || cash.step === 'failed' || cash.step === 'cancelled') section.append(actionButton(copy.backToAccount, dispatch, 'back'));
-  else if (cash.step !== 'sending') section.append(actionButton('hash' in cash && cash.hash ? copy.cashStopTracking : copy.cancel, dispatch, 'cash-cancel'));
+  if (cash.hash) appendTransaction(section, config, cash.hash, copy);
+  section.append(onlyAction(copy.backToAccount, dispatch, 'back'));
+}
+
+/** How far this person has come: a key, a saved backup, a registration to show, an open account. */
+function stepOf(screen: Screen, account: AccountView): number {
+  switch (screen.step) {
+    case 'welcome': case 'storage-error': return 1;
+    case 'backup': case 'restore': return 2;
+    case 'account': return account.step === 'ready' ? 4 : 3;
+    default: return 4;
+  }
 }
 
 export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispatch, focusHeading: boolean) {
@@ -456,16 +508,36 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
   const section = element('section');
   const heading = element('h1', title);
   heading.tabIndex = -1;
-  section.append(heading);
+  // Where the screen is only named after the programme, its name stands at the top and a sentence takes the heading's place.
+  const named = screen.step === 'welcome' || screen.step === 'storage-error';
+  section.append(...screenTop(named ? heading : element('b', config.programName), stepOf(screen, model.account), language));
+  if (!named) section.append(heading);
+
+  const footer = element('footer');
+  if (model.readyOffline) {
+    const ready = paragraph(copy.readyOffline, 'status');
+    ready.className = 'ready';
+    footer.append(ready);
+  } else if (model.offlineFailed) footer.append(paragraph(copy.offlineFailed, 'status'));
+  else if (model.needsReference && !model.registration) footer.append(paragraph(copy.registrationInternet, 'status'));
+  if (!model.persistent) footer.append(paragraph(copy.storageWarning));
+  const person = model.person && actionButton(
+    { 'another-person': copy.registerAnother, 'first-person': copy.firstPerson, 'second-person': copy.secondPerson }[model.person],
+    dispatch, model.person, model.person === 'first-person' ? 'row back' : 'row',
+  );
+
   let updateScan: ((key: CopyKey) => void) | undefined;
   switch (screen.step) {
     case 'welcome':
-      section.append(paragraph(copy.onlineWelcome), actionButton(copy.createKey, dispatch, 'create', true), actionButton(copy.restore, dispatch, 'restore'));
+      section.append(lead(copy.onlineWelcome));
       if (screen.error) section.append(paragraph(copy[screen.error], 'alert'));
-      if (language) section.append(languageSelector(language));
+      if (footer.childElementCount) section.append(footer);
+      section.append(rows(actionButton(copy.restore, dispatch, 'restore', 'row'), person), actionButton(copy.createKey, dispatch, 'create', 'primary'));
       break;
     case 'storage-error':
-      section.append(paragraph(copy.corruptOnlineStorage, 'alert'), actionButton(copy.restore, dispatch, 'restore', true));
+      section.append(paragraph(copy.corruptOnlineStorage, 'alert'));
+      if (person) section.append(rows(person));
+      section.append(actionButton(copy.restore, dispatch, 'restore', 'primary'));
       break;
     case 'backup': {
       const checkbox = element('input');
@@ -474,37 +546,41 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
       const label = element('label');
       label.className = 'confirm-check';
       label.append(checkbox, copy.backupSaved);
-      const next = actionButton(copy.continue, dispatch, 'backup-saved', true);
+      const next = actionButton(copy.continue, dispatch, 'backup-saved', 'primary');
       next.disabled = !checkbox.checked;
       checkbox.addEventListener('change', () => {
         draft.backupAcknowledged = checkbox.checked;
         next.disabled = !checkbox.checked;
       });
       const card = backupCard(screen.record.mnemonic, screen.code, language?.language ?? 'en');
-      section.append(paragraph(copy.backupInstruction), card, label, next);
+      section.append(warning(copy.backupWarning), paragraph(copy.backupInstruction), card, label, next);
+      if (person) section.append(rows(person));
       break;
     }
-    case 'restore': updateScan = drawRestore(section, screen, dispatch, copy, draft); break;
+    case 'restore':
+      if (screen.restore.step === 'restored') heading.className = 'success';
+      updateScan = drawRestore(section, screen, dispatch, copy, draft);
+      break;
     case 'account':
       if (screen.error) section.append(paragraph(copy[screen.error], 'alert'));
       if (screen.secret) drawSecret(section, screen.secret, dispatch, copy);
-      else drawAccount(section, model, dispatch, copy, language?.language ?? 'en');
+      else {
+        if (model.registration?.step === 'ready' && model.account.step !== 'ready') heading.className = 'small';
+        drawAccount(section, model, dispatch, copy, language?.language ?? 'en');
+      }
+      if (person) section.append(rows(person));
       break;
-    case 'move': drawMove(section, screen.move, model, dispatch, copy, draft); break;
-    case 'cash': drawCash(section, screen.cash, config, dispatch, copy, draft); break;
+    case 'move':
+      if (screen.move.step === 'sent') heading.className = 'success';
+      drawMove(section, screen.move, model, dispatch, copy, draft);
+      break;
+    case 'cash':
+      if (screen.cash.step === 'completed') heading.className = 'success';
+      drawCash(section, screen.cash, config, dispatch, copy, draft);
+      break;
   }
-  if (model.person) {
-    const label = { 'another-person': copy.registerAnother, 'first-person': copy.firstPerson, 'second-person': copy.secondPerson }[model.person];
-    section.append(actionButton(label, dispatch, model.person));
-  }
-  const footer = element('footer');
-  if (model.readyOffline) footer.append(paragraph(copy.readyOffline, 'status'));
-  else if (model.offlineFailed) footer.append(paragraph(copy.offlineFailed, 'status'));
-  else if (model.needsReference && !model.registration) footer.append(paragraph(copy.registrationInternet, 'status'));
-  if (!model.persistent) footer.append(paragraph(copy.storageWarning));
-  // The welcome screen already shows the language list in its main section.
-  if (language && screen.step !== 'welcome') footer.append(languageSelector(language));
-  root.replaceChildren(section, ...(footer.childElementCount ? [footer] : []));
+  if (screen.step !== 'welcome' && footer.childElementCount) section.append(footer);
+  root.replaceChildren(section);
   if (focusHeading) heading.focus();
   return updateScan;
 }

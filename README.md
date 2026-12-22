@@ -43,7 +43,7 @@ If any item fails, the whole transaction rolls back. For a later payment the man
 About two minutes on the hosted site. Keep both tabs in the same browser.
 
 1. In the [organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation**.
-2. While it runs, choose **Open the recipient page in a new tab** in the guide, or open the [recipient page](https://www.farfield.cash/recipient.html) yourself. It opens in your browser's language; choose English under **Language** to match these names. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**. Then choose **Send to the organisation panel in this browser**.
+2. While it runs, choose **Open the recipient page in a new tab** in the guide, or open the [recipient page](https://www.farfield.cash/recipient.html) yourself. It opens in your browser's language; choose English in the list at the top of the page to match these names. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**. Then choose **Send to the organisation panel in this browser**.
 3. Back in the panel, choose **Go to field officer**. Match the four digits and choose **Attest**. An example programme number is filled in.
 4. Choose **Go to the comparison**. **Send a plain USDC payment** fails on the ledger. **Open and pay in one transaction** then opens the same address and pays it. The balance appears in the recipient tab by itself.
 
