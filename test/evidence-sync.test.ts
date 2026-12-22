@@ -15,7 +15,7 @@ describe('published evidence', () => {
     const batch = JSON.parse(read('docs/measurements/batch.json'));
     for (const value of [data.startedAt, data.finishedAt, data.contractId, data.wasmSha256]) expect(md).toContain(value);
     const tx = data.transactions;
-    const keys = ['opening', 'nextTranche', 'batch8', 'todayFailed', 'todayOpened', ...(tx.cashOut ? ['cashOut'] : []), 'moveWithFeeShare', 'moveWithoutFeeShare'];
+    const keys = ['opening', 'nextTranche', 'batch8', 'todayFailed', 'todayOpened', 'classicPresigned', ...(tx.cashOut ? ['cashOut'] : []), 'moveWithFeeShare', 'moveWithoutFeeShare'];
     const flowTable = md.split('### The token')[0]!;
     const hashes = [...flowTable.matchAll(/\/tx\/([a-f0-9]{64})/g)].map((m) => m[1]);
     expect(keys.map((key) => tx[key].hash)).toEqual(hashes.slice(0, keys.length));

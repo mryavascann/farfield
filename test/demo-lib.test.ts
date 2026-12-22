@@ -2,9 +2,10 @@ import { Keypair, Networks, xdr } from '@stellar/stellar-sdk';
 import { describe, expect, it } from 'vitest';
 import { buildTrustAuthEntry } from '../src/core/trust-auth';
 import { USDC } from '../src/core/network';
-import { renderEvidence } from '../scripts/lib/evidence';
+import { renderEvidence, renderEvidenceJson } from '../scripts/lib/evidence';
 import { claimKey, nonceKey, officerKey, rootEntry } from '../scripts/lib/force';
-import { FlowRecorder, rejectionEvidenceStatus } from '../scripts/lib/report';
+import { classicOpening, completeClassic, offerTransaction, refusalCodes, signClassicOffline } from '../scripts/lib/presigned';
+import { FlowRecorder, rejectionEvidenceStatus, summarizeFlowChecks } from '../scripts/lib/report';
 
 const CONTRACT = 'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 
@@ -35,6 +36,56 @@ describe('hand-built footprint keys', () => {
     const e = rootEntry(CONTRACT, 'open_and_pay', [], Keypair.random().publicKey());
     expect(e.rootInvocation.subInvocations).toHaveLength(0);
     expect(e.credentials.type).toBe('sorobanCredentialsAddressV2');
+  });
+});
+
+describe('classic transaction signed in advance', () => {
+  const source = Keypair.random();
+  const draft = { source: source.publicKey(), sequence: '41', amount: '5' };
+  const BAD_SEQ = xdr.TransactionResult.fromXdr('AAAAAAAAAAD////7AAAAAA==', 'base64');
+
+  it('signs account, trustline and payment with the network locked and no expiry', async () => {
+    const signed = await signClassicOffline(draft);
+    expect(signed.blockedNetworkCalls).toBe(0);
+    const tx = completeClassic(draft, signed, source);
+    expect(tx.operations.map((op) => op.type)).toEqual(['createAccount', 'changeTrust', 'payment']);
+    expect(tx.timeBounds?.maxTime).toBe('0');
+    expect(tx.sequence).toBe('42');
+    expect(tx.signatures).toHaveLength(2);
+  });
+
+  it('ties the recipient signature to the amount, the source account and the sequence number', async () => {
+    const { recipient, signature } = await signClassicOffline(draft);
+    const covers = (d: typeof draft) => Keypair.fromPublicKey(recipient).verify(classicOpening(d, recipient).hash(), signature.signature);
+    expect(covers(draft)).toBe(true);
+    for (const change of [{ amount: '6' }, { source: Keypair.random().publicKey() }, { sequence: '42' }]) expect(covers({ ...draft, ...change })).toBe(false);
+  });
+
+  it('reports a refusal with its codes and retries only while the network asks to', async () => {
+    const tx = completeClassic(draft, await signClassicOffline(draft), source);
+    const answers = (...list: object[]) => ({ sendTransaction: async () => ({ hash: 'a'.repeat(64), ...list.shift() }) }) as never;
+    expect(refusalCodes(BAD_SEQ)).toEqual(['tx_bad_seq']);
+    expect(await offerTransaction(answers({ status: 'TRY_AGAIN_LATER' }, { status: 'ERROR', errorResult: BAD_SEQ }), tx, 0)).toEqual({ hash: 'a'.repeat(64), refused: ['tx_bad_seq'] });
+    expect(await offerTransaction(answers({ status: 'PENDING' }), tx, 0)).toEqual({ hash: 'a'.repeat(64) });
+    await expect(offerTransaction(answers({ status: 'ERROR' }), tx, 0)).rejects.toThrow(/without a result code/);
+  });
+
+  it('is reported as a submission check, with a link only for the transaction on the ledger', () => {
+    const f = new FlowRecorder('+2', 'Classic transaction signed in advance');
+    f.tx('classic transaction, unchanged', 'a'.repeat(64));
+    f.details.classicFeeStroops = '300';
+    f.details.refusals = { changedAmount: ['tx_failed', 'op_bad_auth'] };
+    expect(summarizeFlowChecks([f.result()])).toBe('0 flows verified locally, 0 flows passed ledger checks, 1 comparison checked at submission');
+    const run = {
+      network: 'testnet', startedAt: '2026-12-18T00:00:00.000Z', finishedAt: '2026-12-18T00:05:00.000Z', contractId: CONTRACT,
+      wasmSha256: 'ab'.repeat(32), admin: '', sender: '', officer: '', pass: true, flows: [f.result()],
+    };
+    const text = renderEvidence(run, null);
+    expect(text).toContain('not recorded on the ledger, so they have no explorer link');
+    expect(text).toContain('flow +2 | 300 | 0.0000300');
+    expect(JSON.parse(renderEvidenceJson(run, null)).transactions).toEqual({
+      classicPresigned: { hash: 'a'.repeat(64), url: expect.stringContaining('a'.repeat(64)), status: 'SUCCESS', feeStroops: 300 },
+    });
   });
 });
 

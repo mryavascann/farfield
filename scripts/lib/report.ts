@@ -44,10 +44,13 @@ export function rejectionEvidenceStatus(
 }
 
 export function summarizeFlowChecks(flows: readonly FlowResult[]): string {
-  const local = flows.filter((flow) => flow.id === '1' && flow.status === 'PASS').length;
-  const ledger = flows.filter((flow) => flow.id !== '1' && flow.status === 'PASS').length;
+  const passed = (match: (id: string) => boolean) => flows.filter((flow) => flow.status === 'PASS' && match(flow.id)).length;
+  const local = passed((id) => id === '1');
+  // The refusals of +2 never reach a ledger, so it is not counted as ledger evidence.
+  const submission = passed((id) => id === '+2');
+  const ledger = passed((id) => id !== '1' && id !== '+2');
   const skipped = flows.filter((flow) => flow.status === 'SKIPPED').length;
-  return `${local} ${local === 1 ? 'flow' : 'flows'} verified locally, ${ledger} ${ledger === 1 ? 'flow' : 'flows'} passed ledger checks${skipped ? `, ${skipped} skipped` : ''}`;
+  return `${local} ${local === 1 ? 'flow' : 'flows'} verified locally, ${ledger} ${ledger === 1 ? 'flow' : 'flows'} passed ledger checks${submission ? `, ${submission} comparison checked at submission` : ''}${skipped ? `, ${skipped} skipped` : ''}`;
 }
 
 export class FlowRecorder {

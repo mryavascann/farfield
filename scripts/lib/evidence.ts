@@ -48,6 +48,7 @@ const PROVES: Record<string, string> = {
   '3': 'Later payments need no new signature from the recipient.',
   '4': 'Several accounts are opened in one transaction.',
   '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`); ' + PRODUCT_NAME + ' opens and pays it.',
+  '+2': 'The closest route without CAP-73. The recipient signs a complete classic transaction offline. Submitted unchanged, it works. The signature is lost if the amount changes or if the source account sends another transaction first. Both refusals happen at submission: they are not recorded on the ledger, so they have no explorer link and are not counted as ledger evidence.',
   '5a': "The recipient logs in to a test anchor with its own key (SEP-10), withdraws (SEP-24) and pays the anchor from its own account, fee included.",
   '5b': `The recipient moves USDC to another Stellar wallet and pays its own fee. If the wallet has less than ${FEE_SHARE_THRESHOLD_XLM} XLM spendable and the sender has enough XLM, the same transaction adds a ${FEE_SHARE_XLM} XLM fee share.`,
   '6': 'What must be refused is refused by the network itself.',
@@ -127,6 +128,7 @@ export function renderEvidenceJson(run: SavedRun, batch: Batch | null): string {
         case '4/open_and_pay': record('batch8', fee); break;
         case '+/classic payment': record('todayFailed', details.classicFeeStroops); break;
         case '+/open_and_pay': record('todayOpened', fee); break;
+        case '+2/classic transaction, unchanged': record('classicPresigned', details.classicFeeStroops); break;
         case '5a/payment to the anchor': record('cashOut', details.paymentFeeStroops); break;
         case '5b/move to a wallet with no XLM': record('moveWithFeeShare', details.paymentFeeStroops); break;
         case '5b/second move, no fee share': record('moveWithoutFeeShare', details.secondPaymentFeeStroops); break;
@@ -245,6 +247,8 @@ export function renderEvidence(run: SavedRun, batch: Batch | null): string {
     const other = batch.wasmSha256 && batch.wasmSha256 !== run.wasmSha256 ? `, contract build \`${batch.wasmSha256.slice(0, 12)}…\`, not this run's` : '';
     out.push(`| Batch opening of ${batch.real.n}, per account (measurement${other}) | ${num(per)} | ${xlm(per)} |`);
   }
+  const classicFee = flow('+2')?.details.classicFeeStroops as string | undefined;
+  if (classicFee) out.push(`| Classic transaction signed in advance (account + trustline + payment), flow +2 | ${num(classicFee)} | ${xlm(classicFee)} |`);
   for (const id of ['5a', '5b']) {
     const fee = flow(id)?.details.paymentFeeStroops as string | undefined;
     if (fee) out.push(`| ${id === '5a' ? 'Recipient pays the anchor' : 'Recipient moves USDC with the XLM fee share (two operations)'}, paid by the recipient, flow ${id} | ${num(fee)} | ${xlm(fee)} |`);

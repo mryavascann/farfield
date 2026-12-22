@@ -11,9 +11,11 @@
  *   3  Next tranche
  *   4  Batch opening
  *   +  Today's path vs Farfield
+ *   +2 Classic transaction signed in advance, the closest route without CAP-73
  *   5  Cash out (SEP-10 + SEP-24 test anchor) and move to another wallet
  *   6  Rejections, recorded on the ledger as FAILED transactions
- * Flow 1 is verified locally. The payment and rejection flows check ledger results.
+ * Flow 1 is verified locally. The payment and rejection flows check ledger results. The two
+ * refusals in +2 happen at submission and are not recorded on the ledger.
  * The exit code is non-zero if any check fails. A flow
  * SKIPPED because the anchor is unreachable does not fail the run.
  * Environment: FARFIELD_ANCHOR_DOMAIN (default testanchor.stellar.org).
@@ -51,6 +53,7 @@ import {
   horizonTransaction,
   latestLedger,
   operationResultCodes,
+  rpcServer,
   submitClassic,
   transactionEffects,
   usdcAsset,
@@ -62,6 +65,7 @@ import { xdr } from '@stellar/stellar-sdk';
 import { completeInteractiveWithFakeData, FAKE_KYC } from './lib/anchor-interactive';
 import { writeEvidence } from './lib/evidence';
 import { claimKey, donorData, forceSubmit, officerKey, type ForcedCall } from './lib/force';
+import { completeClassic, offerTransaction, signClassicOffline } from './lib/presigned';
 import { FlowRecorder, REJECTION_IDS, rejectionEvidenceStatus, summarizeFlowChecks, printFlow, printSummary, saveRun, type FlowResult } from './lib/report';
 import { DEMO_PROGRAM_SALT, attest, attestationMatchesContract, scanToken, signOffline, type OfflineRecipient, type ScannedToken } from './lib/recipients';
 import { STATE_DIR, ensureOrganization, type Organization } from './lib/setup';
@@ -75,6 +79,8 @@ const FLOW2_AMOUNT = toStroops('4.5');
 const FLOW3_AMOUNT = toStroops('1.75');
 const BATCH_AMOUNT = toStroops('0.5');
 const COMPARISON_AMOUNT = '1';
+const PRESIGNED_AMOUNT = '5';
+const PRESIGNED_CHANGED_AMOUNT = '6';
 const CAP_PREPARATION_AMOUNT = toStroops('0.1');
 const REJECTION_SIMULATION_FLOAT = toStroops('1');
 const WITHDRAW_AMOUNT = '5';
@@ -361,6 +367,68 @@ async function todaysPath(ctx: Ctx): Promise<FlowResult> {
   return f.result();
 }
 
+// ---------------------------------------------------------------- flow +2
+
+/** The closest route without CAP-73, using the same admin account as payer and source. */
+async function presignedClassic(ctx: Ctx): Promise<FlowResult> {
+  const f = new FlowRecorder('+2', 'Classic transaction signed in advance');
+  const { admin } = ctx.org;
+  const REFUSED = 'rejected at submission, not recorded on the ledger';
+  try {
+    const sequence = (await rpcServer.getAccount(admin.publicKey())).sequenceNumber();
+    const draft = { source: admin.publicKey(), sequence, amount: PRESIGNED_AMOUNT };
+    const [first, second] = [await signClassicOffline(draft), await signClassicOffline(draft)];
+    f.details.recipients = [first.recipient, second.recipient];
+    f.check(
+      first.blockedNetworkCalls + second.blockedNetworkCalls === 0,
+      `two recipients each signed a complete transaction offline: open the account, add the USDC trustline, pay ${PRESIGNED_AMOUNT} USDC, same source account and sequence number`,
+    );
+
+    // The amount changes after the signature. This hash was never accepted, so nothing is spent.
+    const changed = await offerTransaction(rpcServer, completeClassic({ ...draft, amount: PRESIGNED_CHANGED_AMOUNT }, first, admin));
+    f.check(
+      changed.refused?.join(' ') === 'tx_failed op_bad_auth',
+      `${PRESIGNED_AMOUNT} USDC changed to ${PRESIGNED_CHANGED_AMOUNT} USDC after the signature: ${changed.refused?.join(', ')}, ${REFUSED}`,
+      `changed amount: ${changed.refused?.join(', ') ?? `ACCEPTED as ${changed.hash}`}`,
+    );
+
+    // Unchanged, the same signature works.
+    const paid = await offerTransaction(rpcServer, completeClassic(draft, first, admin));
+    if (paid.refused) throw new Error(`the unchanged transaction was refused: ${paid.refused.join(', ')}`);
+    const htx = await waitFor(() => horizonTransaction(paid.hash), (t) => t.hash === paid.hash);
+    if (htx.successful) f.tx('classic transaction, unchanged', paid.hash);
+    f.details.classicFeeStroops = htx.fee_charged;
+    const want = fromStroops(toStroops(PRESIGNED_AMOUNT));
+    const effects = await waitFor(() => transactionEffects(paid.hash), (e) => checkPayoutEffects(e, first.recipient, want).ok);
+    f.check(
+      htx.successful && checkPayoutEffects(effects, first.recipient, want, OPENING_XLM).ok,
+      `submitted unchanged, the first transaction opened the account and paid ${want} USDC (fee ${htx.fee_charged} stroops)`,
+    );
+
+    // That used the sequence number the second recipient signed.
+    const stale = await offerTransaction(rpcServer, completeClassic(draft, second, admin));
+    f.check(
+      stale.refused?.join(' ') === 'tx_bad_seq',
+      `the second recipient's transaction, after the source account moved on: ${stale.refused?.join(', ')}, ${REFUSED}`,
+      `used sequence number: ${stale.refused?.join(', ') ?? `ACCEPTED as ${stale.hash}`}`,
+    );
+
+    // Two ledgers later neither refused hash exists, and the second address was not opened.
+    const refusedAt = await latestLedger();
+    await waitFor(latestLedger, (ledger) => ledger >= refusedAt + 2);
+    const found = await Promise.all([changed, stale].map(({ hash }) => rpcServer.getTransaction(hash)));
+    f.check(
+      found.every(({ status }) => status === 'NOT_FOUND') && !(await accountExists(second.recipient)),
+      'two ledgers later the network has no record of either refused transaction, and the second address is still not an account',
+      `refused transactions: ${found.map(({ status }) => status).join(', ')}`,
+    );
+    f.details.refusals = { changedAmount: changed.refused, usedSequence: stale.refused };
+  } catch (e) {
+    f.fail(e);
+  }
+  return f.result();
+}
+
 // ---------------------------------------------------------------- flow 5
 
 async function pollWithdraw(
@@ -381,7 +449,7 @@ async function pollWithdraw(
   }
 }
 
-async function cashOut(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowResult> {
+async function cashOut(claim: OpenedClaim | undefined): Promise<FlowResult> {
   const f = new FlowRecorder('5a', `Cash out through a test anchor (${ANCHOR_DOMAIN}, SEP-10 + SEP-24)`);
   if (!claim) {
     f.fail('skipped: needs the account opened in flow 2');
@@ -458,7 +526,7 @@ async function cashOut(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowRe
   return f.result();
 }
 
-async function move(ctx: Ctx, claim: OpenedClaim | undefined): Promise<FlowResult> {
+async function move(claim: OpenedClaim | undefined): Promise<FlowResult> {
   const f = new FlowRecorder('5b', 'Move USDC to another wallet');
   if (!claim) {
     f.fail('skipped: needs the account opened in flow 2');
@@ -916,8 +984,9 @@ async function main(): Promise<number> {
   show(await timed('3', () => nextTranche(ctx, flow2.claim)));
   show(await timed('4', () => batchOpening(ctx)));
   show(await timed('+', () => todaysPath(ctx)));
-  show(await timed('5a', () => cashOut(ctx, flow2.claim)));
-  show(await timed('5b', () => move(ctx, flow2.claim)));
+  show(await timed('+2', () => presignedClassic(ctx)));
+  show(await timed('5a', () => cashOut(flow2.claim)));
+  show(await timed('5b', () => move(flow2.claim)));
   show(await timed('6', () => rejections(ctx, flow2.claim)));
 
   printSummary(results);

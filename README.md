@@ -127,6 +127,7 @@ The [recorded testnet run](docs/EVIDENCE.md) lists timings, checks, fees and tra
 | 3 · Next tranche | 1.75 USDC more, balance 6.25 USDC | [pay_tranche](contracts/disburser/src/lib.rs) | [Tranche 2][tx-nextTranche] |
 | 4 · Batch opening | Eight accounts receive 0.5 USDC each | [batchOpening](scripts/demo.ts) | [Batch][tx-batch8] |
 | + · Same address | Plain payment fails, opening credits 1 USDC | [todaysPath](scripts/demo.ts) | [Failed][tx-todayFailed] · [Paid][tx-todayOpened] |
+| +2 · Signed in advance | A classic transaction works unchanged. A new amount or a used sequence number is refused at submission, off the ledger | [presigned.ts](scripts/lib/presigned.ts) | [Unchanged][tx-classicPresigned] · [Refusal codes](docs/EVIDENCE.md#flows) |
 | 5a · Cash out | Recipient pays 5 USDC and checks the test anchor for `completed` | [anchor.ts](src/core/anchor.ts) | [Cash-out result][tx-cashOut] |
 | 5b · Move | 0.5 USDC and 0.01 XLM together, then 0.5 USDC alone | [move.ts](src/recipient/move.ts) | [With XLM][tx-moveWithFeeShare] · [USDC only][tx-moveWithoutFeeShare] |
 | 6 · Rejections | Repeated tranche and eleven other attempts fail on the ledger | [force.ts](scripts/lib/force.ts) | [Replay][tx-rejection.a] · [All twelve](docs/EVIDENCE.md#rejections-flow-6) |
@@ -161,15 +162,13 @@ It contains no amount, sender, organisation contract or spending permission. The
 
 ## Security model
 
-The officer signs the link between a claim and an address. The manager authorises payment. The contract allows one current address per claim, checks opening limits and enforces consecutive tranches.
+The officer signs the link between a claim and an address. The manager authorises payment. The contract allows one current address per claim, checks opening limits and enforces consecutive tranches. The panel refuses a second registration from the same address, while the contract binds per claim and does not compare addresses across claims.
 The organisation checks eligibility and supplies the field device. The recipient can compare the address code and later check the account directly through Horizon.
 See [the security model](docs/SECURITY-MODEL.md) for the exact checks, including how `unbind` affects earlier signatures.
 
 ## Batch and fees
 
-[29 accounts opened together][tx-batch29] on testnet. The first limit was the 16,384-byte budget for contract events and the return value.
-Each opening added 560 bytes. With a 4-byte return value, 29 needed 16,244 bytes and [30 failed][tx-batch30] at 16,804.
-The panel splits larger selections into groups of at most 29. See the [batch measurements](docs/measurements/batch.md).
+[29 accounts opened together][tx-batch29] on testnet and [30 failed][tx-batch30]. The panel splits larger selections into groups of at most 29. The [batch measurements](docs/measurements/batch.md) show which network limit comes first.
 
 See [fees in the recorded run](docs/EVIDENCE.md#fees-in-this-run) for the exact charges in stroops and XLM. Per-account fees round down to whole stroops. One XLM equals 10,000,000 stroops.
 Separately, the contract transfers 1.6 XLM to each new account. The account and trustline reserve 1.5 XLM, leaving 0.1 XLM for the recipient's own fees.
@@ -185,8 +184,7 @@ Select the card image, scan its private QR or enter the 12 words. Check the full
 
 - **Refresh** reads the balance and recent payments from Horizon.
 - **Move** sends USDC to an open Stellar account that can receive it. Choose **Review payment**, expand **Stellar address** and check the full destination, amount, memo and fee before choosing **Send**.
-  If the destination has less than 0.005 spendable XLM, Move adds 0.01 XLM to the same transaction so the other wallet can pay its own fees. That covers about 1,000 payments at the 100-stroop base fee. The network fee for that transaction is 200 stroops.
-  It adds the share only if at least 0.02 XLM stays spendable on the recipient's account, so the recipient can still move later tranches. Move never sends the rest of the XLM.
+  If the destination has almost no spendable XLM, Move adds 0.01 XLM to the same transaction so the other wallet can pay its own fees. See the [exact thresholds](docs/SECURITY-MODEL.md#field-server-and-recipient-checks).
 - The account is a standard Stellar account. Its secret key was imported into the Varial wallet (formerly Freighter) on testnet, and the imported account showed the same balance. The backup card shows that secret key next to the 12 words.
 - **Cash out** signs in to the SDF test anchor with SEP-10 and starts a SEP-24 withdrawal. Complete the anchor's form with test data and confirm the payment. Flow 5a records the anchor status and elapsed time in the [run report](docs/EVIDENCE.md#flows).
 
@@ -202,6 +200,19 @@ The recipient page is available in English, Français, Kreyòl ayisyen, Español
 | CAP-73 and Stellar Asset Contract `trust` | Fund the account, create the trustline and transfer USDC atomically | [lib.rs](contracts/disburser/src/lib.rs) |
 | Classic account and USDC trustline | Receive later payments at the same address, the account setup required by the [SDP existing-wallet route][existing] | [effects.ts](src/core/effects.ts) |
 | SEP-10 and SEP-24 | Sign in to the test anchor and request a withdrawal | [anchor.ts](src/core/anchor.ts) |
+
+### Why not without CAP-73?
+
+Three other routes on Stellar can pay someone who was offline when they registered. We ran each of them on testnet. [Alternatives](docs/ALTERNATIVES.md) has the steps and transactions.
+
+| Alternative | What the recipient signs or does | What breaks or costs |
+|---|---|---|
+| **One classic transaction** with `createAccount`, `changeTrust` and `payment` | Signs the whole transaction offline | [It works][tx-classicPresigned] if nothing changes. The signature fixes the amount, the source account and the sequence number. A changed amount was refused with `op_bad_auth`, and a second recipient's transaction with `tx_bad_seq` once the source account had moved on. Both were rejected at submission and are not recorded on the ledger. In practice each recipient needs a separate source account, or the submission order is fixed. In its favour, the organisation can [sponsor the reserves][sponsor], the fee was 300 stroops and the signature has no ledger expiry. |
+| **Claimable balance** | Comes online later with an open account, a USDC trustline and a paid fee, then [claims][claimable] | The organisation can send without a signature. The aid stays outside the recipient's account until the claim. |
+| **USDC to a contract (`C…`) address** before its contract exists | Nothing before the payment | [It works](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists). The contract we later deployed there cashed out through the test anchor, and no XLM is locked for the recipient. The balance entry lives about 30 days unless extended, then it is [archived][archival] until a paid transaction restores it. A contract address cannot start a transaction, so another account pays for every spend. In our trial the deployer set the address. Tying it to the recipient's key takes an extra factory contract. |
+
+With CAP-73 the recipient signs only the permission to hold USDC. The amount, sender and submission order stay open until the organisation reconnects, and the recipient gets a standard account that can pay its own fees.
+When amounts and order are settled before the field visit, the classic transaction is the simpler choice. When recipients will use a wallet whose provider pays the fees, as in the [SDP's embedded wallets][embedded], a contract address fits better.
 
 ### Aid on Stellar today
 
@@ -287,19 +298,8 @@ Run the networked demo locally with `npm run demo`. The demo checks the bundled 
 ## Built during the hackathon
 
 The submission window opened on 14 December 2026 at 19:00 and closes on 29 December 2026 at 23:00 (both UTC+3).
-We opened this repository and wrote the prototypes listed below on 18 December 2026, within that window. No code predates the hackathon.
-The table shows which prototype logic we moved into the repository. The original experiments are in the team's private notes.
-
-| Prototype source | Repository file | Logic carried over |
-|---|---|---|
-| Rust contract `lib.rs` in the prototype's `sozlesme` (contract) crate | [lib.rs](contracts/disburser/src/lib.rs) | Fund with XLM, call `trust`, transfer USDC |
-| `cevrimdisi_imza.mjs` (offline signature) | [trust-auth.ts](src/core/trust-auth.ts) | Offline V2 authorisation |
-| `cevrimdisi_imza.mjs` (offline signature) | [offline.ts](scripts/lib/offline.ts) | Block network calls while signing |
-| `cevrimici_odeme.mjs` (online payment) | [disburser.ts](src/core/disburser.ts) | Simulate with `record_allow_nonroot`, then `enforce` |
-| `cevrimici_odeme.mjs` (online payment) | [force.ts](scripts/lib/force.ts) | Submit rejection cases to testnet |
-| `sep_cekim.mjs` (SEP withdrawal) | [anchor.ts](src/core/anchor.ts) | SEP-10 login and SEP-24 withdrawal request |
-| `etkilesimli.mjs` (interactive form) | [anchor-interactive.ts](scripts/lib/anchor-interactive.ts) | Simulate the test anchor form |
-| `cekim_ode.mjs` (withdrawal payment) | [anchor.ts](src/core/anchor.ts) and [demo.ts](scripts/demo.ts) | Pay with the required memo and poll the anchor |
+We opened this repository and wrote our prototypes on 18 December 2026, within that window. No code predates the hackathon.
+Logic from those prototypes went into [lib.rs](contracts/disburser/src/lib.rs), [trust-auth.ts](src/core/trust-auth.ts), [disburser.ts](src/core/disburser.ts), [anchor.ts](src/core/anchor.ts), [offline.ts](scripts/lib/offline.ts), [force.ts](scripts/lib/force.ts), [anchor-interactive.ts](scripts/lib/anchor-interactive.ts) and [demo.ts](scripts/demo.ts). [Prototypes](docs/PROTOTYPES.md) lists what moved where.
 
 ## License
 
@@ -315,19 +315,24 @@ The table shows which prototype logic we moved into the repository. The original
 [cost]: https://stellar.org/press/undp-and-stellar-development-foundation-extend-partnership-to-scale-proven-digital-payment-solutions
 [speed]: https://www.givedirectly.org/venezuela-earthquakes-blog
 [unhcr]: https://stellar.org/aidassist
+[sponsor]: https://developers.stellar.org/docs/build/guides/transactions/sponsored-reserves
+[claimable]: https://developers.stellar.org/docs/build/guides/transactions/claimable-balances
+[archival]: https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival
+[embedded]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/embedded-wallets
 
 <!-- tx-links:start -->
 
-[tx-opening]: https://stellar.expert/explorer/testnet/tx/1cdbfadda1d007cf09447e291873c5e45521795b0554cfc50c4cbfd3f7f37b3a
-[tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/1d45a7f3bdd7c260319d41f6d49166e84b8108dd86c0e4071211577d0301da12
-[tx-batch8]: https://stellar.expert/explorer/testnet/tx/230d346a2ff50faa7bf324c8a1930ffe06d7721145a946395552b8c829f9f654
-[tx-cashOut]: https://stellar.expert/explorer/testnet/tx/700b6ab7df21cc7812d1230591decfe44e4bd2c03179cabcf80f2a26bfb63f55
-[tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/5ff0508784a6a84cf2e72a9e42f2282c5d0cf623697698c1df9f8ef3a4f3bd8c
-[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/19470442a1e86b2cc1c4f5b963a00d65ffd004c15898974d9afb1254ca2a42a9
+[tx-opening]: https://stellar.expert/explorer/testnet/tx/95c41975ece6a5049d7aca47eed8b294d3a3669e61a7f5bf1644e1a4f1b9c190
+[tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/4af5771915771fa9b6618f91ed8408205d6ed3c2e5a67f0a38f50f4e3eef1b6e
+[tx-batch8]: https://stellar.expert/explorer/testnet/tx/cbfa9de2de820a73f789c69bad243ab4e5e9f659e016f11a7595fb22079d8055
+[tx-cashOut]: https://stellar.expert/explorer/testnet/tx/a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0
+[tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/99ff0fbfb6c47dbe4ba024bb93812a8487c4b67ca3625f7a05b10838253ba59d
+[tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/e19793e1771d37c812673718d3033a87abb9446ea32f01e7c8152e641290fe98
 [tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
-[tx-todayFailed]: https://stellar.expert/explorer/testnet/tx/a3d566f516161cf09033b6bfe517b870e132868db07b06f21811789d0026d21c
-[tx-todayOpened]: https://stellar.expert/explorer/testnet/tx/fbc52644236c8ba86881e0b5342b4c15f04619e9dc4b1a2f4824bd1f1ce4dfa4
-[tx-moveWithoutFeeShare]: https://stellar.expert/explorer/testnet/tx/199c1ffa1fb2fbbee3ff6d4e6f5aae248f1bab172e0c95ef659a07e920cf33b6
+[tx-todayFailed]: https://stellar.expert/explorer/testnet/tx/27a6f45f83324cc98c56e007944510cfec8fa8e80cf9c2773a50d5bca3569b80
+[tx-todayOpened]: https://stellar.expert/explorer/testnet/tx/f0eabc147c16bf58d1c0952f7c0e1399eb179d3c4f16a09bd66fc9b78b523dab
+[tx-classicPresigned]: https://stellar.expert/explorer/testnet/tx/a2eb74d23e2e258c3a0ab18acd07e554d7a1a825b661ee20a257e297f21bed51
+[tx-moveWithoutFeeShare]: https://stellar.expert/explorer/testnet/tx/1ab7b319177948390312ede31123609f3c4ec757d28b4d500c107ac61d653a79
 [tx-batch30]: https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2
 
 <!-- tx-links:end -->

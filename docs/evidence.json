@@ -1,129 +1,135 @@
 {
-  "startedAt": "2026-12-20T15:27:49.678Z",
-  "finishedAt": "2026-12-20T15:30:58.060Z",
-  "contractId": "CBHD6FQTWF5MUIFQJC5JVICENUE227ZR4AI7AGJE3BBKYII36Z5QZ2AL",
+  "startedAt": "2026-12-22T08:42:19.378Z",
+  "finishedAt": "2026-12-22T08:46:16.316Z",
+  "contractId": "CBU2KJJMVTQAPEC3IRJG7FRIAQPJ7GKWBFBWIBEZMQALF5K6ZOWUQ37X",
   "wasmSha256": "6ebece87626dc8eaa7b09942dcbc60fce36f639ada6fde85065c1b45fe748618",
   "cashOutSkipped": false,
   "transactions": {
     "opening": {
-      "hash": "1cdbfadda1d007cf09447e291873c5e45521795b0554cfc50c4cbfd3f7f37b3a",
-      "url": "https://stellar.expert/explorer/testnet/tx/1cdbfadda1d007cf09447e291873c5e45521795b0554cfc50c4cbfd3f7f37b3a",
+      "hash": "95c41975ece6a5049d7aca47eed8b294d3a3669e61a7f5bf1644e1a4f1b9c190",
+      "url": "https://stellar.expert/explorer/testnet/tx/95c41975ece6a5049d7aca47eed8b294d3a3669e61a7f5bf1644e1a4f1b9c190",
       "status": "SUCCESS",
-      "feeStroops": 2104134
+      "feeStroops": 2706845
     },
     "nextTranche": {
-      "hash": "1d45a7f3bdd7c260319d41f6d49166e84b8108dd86c0e4071211577d0301da12",
-      "url": "https://stellar.expert/explorer/testnet/tx/1d45a7f3bdd7c260319d41f6d49166e84b8108dd86c0e4071211577d0301da12",
+      "hash": "4af5771915771fa9b6618f91ed8408205d6ed3c2e5a67f0a38f50f4e3eef1b6e",
+      "url": "https://stellar.expert/explorer/testnet/tx/4af5771915771fa9b6618f91ed8408205d6ed3c2e5a67f0a38f50f4e3eef1b6e",
       "status": "SUCCESS",
-      "feeStroops": 19457
+      "feeStroops": 19665
     },
     "batch8": {
-      "hash": "230d346a2ff50faa7bf324c8a1930ffe06d7721145a946395552b8c829f9f654",
-      "url": "https://stellar.expert/explorer/testnet/tx/230d346a2ff50faa7bf324c8a1930ffe06d7721145a946395552b8c829f9f654",
+      "hash": "cbfa9de2de820a73f789c69bad243ab4e5e9f659e016f11a7595fb22079d8055",
+      "url": "https://stellar.expert/explorer/testnet/tx/cbfa9de2de820a73f789c69bad243ab4e5e9f659e016f11a7595fb22079d8055",
       "status": "SUCCESS",
-      "feeStroops": 16569551
+      "feeStroops": 21351209
     },
     "todayFailed": {
-      "hash": "a3d566f516161cf09033b6bfe517b870e132868db07b06f21811789d0026d21c",
-      "url": "https://stellar.expert/explorer/testnet/tx/a3d566f516161cf09033b6bfe517b870e132868db07b06f21811789d0026d21c",
+      "hash": "27a6f45f83324cc98c56e007944510cfec8fa8e80cf9c2773a50d5bca3569b80",
+      "url": "https://stellar.expert/explorer/testnet/tx/27a6f45f83324cc98c56e007944510cfec8fa8e80cf9c2773a50d5bca3569b80",
       "status": "FAILED",
       "feeStroops": 100
     },
     "todayOpened": {
-      "hash": "fbc52644236c8ba86881e0b5342b4c15f04619e9dc4b1a2f4824bd1f1ce4dfa4",
-      "url": "https://stellar.expert/explorer/testnet/tx/fbc52644236c8ba86881e0b5342b4c15f04619e9dc4b1a2f4824bd1f1ce4dfa4",
+      "hash": "f0eabc147c16bf58d1c0952f7c0e1399eb179d3c4f16a09bd66fc9b78b523dab",
+      "url": "https://stellar.expert/explorer/testnet/tx/f0eabc147c16bf58d1c0952f7c0e1399eb179d3c4f16a09bd66fc9b78b523dab",
       "status": "SUCCESS",
-      "feeStroops": 2087809
+      "feeStroops": 2685770
+    },
+    "classicPresigned": {
+      "hash": "a2eb74d23e2e258c3a0ab18acd07e554d7a1a825b661ee20a257e297f21bed51",
+      "url": "https://stellar.expert/explorer/testnet/tx/a2eb74d23e2e258c3a0ab18acd07e554d7a1a825b661ee20a257e297f21bed51",
+      "status": "SUCCESS",
+      "feeStroops": 300
     },
     "cashOut": {
-      "hash": "700b6ab7df21cc7812d1230591decfe44e4bd2c03179cabcf80f2a26bfb63f55",
-      "url": "https://stellar.expert/explorer/testnet/tx/700b6ab7df21cc7812d1230591decfe44e4bd2c03179cabcf80f2a26bfb63f55",
+      "hash": "a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0",
+      "url": "https://stellar.expert/explorer/testnet/tx/a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0",
       "status": "SUCCESS",
       "feeStroops": 100
     },
     "moveWithFeeShare": {
-      "hash": "5ff0508784a6a84cf2e72a9e42f2282c5d0cf623697698c1df9f8ef3a4f3bd8c",
-      "url": "https://stellar.expert/explorer/testnet/tx/5ff0508784a6a84cf2e72a9e42f2282c5d0cf623697698c1df9f8ef3a4f3bd8c",
+      "hash": "99ff0fbfb6c47dbe4ba024bb93812a8487c4b67ca3625f7a05b10838253ba59d",
+      "url": "https://stellar.expert/explorer/testnet/tx/99ff0fbfb6c47dbe4ba024bb93812a8487c4b67ca3625f7a05b10838253ba59d",
       "status": "SUCCESS",
       "feeStroops": 200
     },
     "moveWithoutFeeShare": {
-      "hash": "199c1ffa1fb2fbbee3ff6d4e6f5aae248f1bab172e0c95ef659a07e920cf33b6",
-      "url": "https://stellar.expert/explorer/testnet/tx/199c1ffa1fb2fbbee3ff6d4e6f5aae248f1bab172e0c95ef659a07e920cf33b6",
+      "hash": "1ab7b319177948390312ede31123609f3c4ec757d28b4d500c107ac61d653a79",
+      "url": "https://stellar.expert/explorer/testnet/tx/1ab7b319177948390312ede31123609f3c4ec757d28b4d500c107ac61d653a79",
       "status": "SUCCESS",
       "feeStroops": 100
     },
     "rejection.a": {
-      "hash": "19470442a1e86b2cc1c4f5b963a00d65ffd004c15898974d9afb1254ca2a42a9",
-      "url": "https://stellar.expert/explorer/testnet/tx/19470442a1e86b2cc1c4f5b963a00d65ffd004c15898974d9afb1254ca2a42a9",
+      "hash": "e19793e1771d37c812673718d3033a87abb9446ea32f01e7c8152e641290fe98",
+      "url": "https://stellar.expert/explorer/testnet/tx/e19793e1771d37c812673718d3033a87abb9446ea32f01e7c8152e641290fe98",
       "status": "FAILED",
-      "feeStroops": 14601
+      "feeStroops": 14602
     },
     "rejection.b": {
-      "hash": "c14b657c4f162f5d8c39a5133232a90f18083f89446d1577bd936e56de2195c2",
-      "url": "https://stellar.expert/explorer/testnet/tx/c14b657c4f162f5d8c39a5133232a90f18083f89446d1577bd936e56de2195c2",
+      "hash": "91aa1c46eb69c7deea8e24091333bbae9851e8a32c2cf003a3605800eb848e66",
+      "url": "https://stellar.expert/explorer/testnet/tx/91aa1c46eb69c7deea8e24091333bbae9851e8a32c2cf003a3605800eb848e66",
       "status": "FAILED",
-      "feeStroops": 26275
+      "feeStroops": 26273
     },
     "rejection.c": {
-      "hash": "8e26ef3b822609da17cd7c1cf7c9283e1170d67a634155f44b4b23c767118cd1",
-      "url": "https://stellar.expert/explorer/testnet/tx/8e26ef3b822609da17cd7c1cf7c9283e1170d67a634155f44b4b23c767118cd1",
+      "hash": "d95121c1fa7f33b398c48210c31bc1899f936f268dfb81589b78a78a2e49096c",
+      "url": "https://stellar.expert/explorer/testnet/tx/d95121c1fa7f33b398c48210c31bc1899f936f268dfb81589b78a78a2e49096c",
       "status": "FAILED",
-      "feeStroops": 24837
+      "feeStroops": 24835
     },
     "rejection.d": {
-      "hash": "d3350a95c3e0e0bc9ed1e162b2b6f7f2ebae41053c7a17019d2b3d6e0084241c",
-      "url": "https://stellar.expert/explorer/testnet/tx/d3350a95c3e0e0bc9ed1e162b2b6f7f2ebae41053c7a17019d2b3d6e0084241c",
+      "hash": "25c5aa365278053de141c7776b6be124cb1d7b6467c7d2c5bb03b0a2cfa1cfbb",
+      "url": "https://stellar.expert/explorer/testnet/tx/25c5aa365278053de141c7776b6be124cb1d7b6467c7d2c5bb03b0a2cfa1cfbb",
       "status": "FAILED",
-      "feeStroops": 24781
+      "feeStroops": 24779
     },
     "rejection.e": {
-      "hash": "2e3c3e627fef56b1ffdf5735934c49c4511fc8884a271e8b68f38a7febe45742",
-      "url": "https://stellar.expert/explorer/testnet/tx/2e3c3e627fef56b1ffdf5735934c49c4511fc8884a271e8b68f38a7febe45742",
+      "hash": "72ed39af9764909c49689c3be6b0ecd2401b40377df4018a8b04843b91247e13",
+      "url": "https://stellar.expert/explorer/testnet/tx/72ed39af9764909c49689c3be6b0ecd2401b40377df4018a8b04843b91247e13",
       "status": "FAILED",
-      "feeStroops": 24781
+      "feeStroops": 24779
     },
     "rejection.f": {
-      "hash": "893405f314d9eb1ab950a5015fd9ee2a5aee521f3c8e838510fb3a6ef0424572",
-      "url": "https://stellar.expert/explorer/testnet/tx/893405f314d9eb1ab950a5015fd9ee2a5aee521f3c8e838510fb3a6ef0424572",
+      "hash": "0dcb2c367e3dd9becb7984e9c33937f0850eec511f6f434e4fdbb515423ae3ba",
+      "url": "https://stellar.expert/explorer/testnet/tx/0dcb2c367e3dd9becb7984e9c33937f0850eec511f6f434e4fdbb515423ae3ba",
       "status": "FAILED",
-      "feeStroops": 24781
+      "feeStroops": 24779
     },
     "rejection.g": {
-      "hash": "61ab3c495e1d8a311e386c0441d5ff7844caff23d626b6596b20b909d6ff3479",
-      "url": "https://stellar.expert/explorer/testnet/tx/61ab3c495e1d8a311e386c0441d5ff7844caff23d626b6596b20b909d6ff3479",
+      "hash": "9fe53df5b656af680fcecdb524a343742139d604e2ee95dc775a9ca171d18449",
+      "url": "https://stellar.expert/explorer/testnet/tx/9fe53df5b656af680fcecdb524a343742139d604e2ee95dc775a9ca171d18449",
       "status": "FAILED",
-      "feeStroops": 26275
+      "feeStroops": 26273
     },
     "rejection.h": {
-      "hash": "c0dbd1a273550f935b0bd9bc4c21ea7c3bf54a8260c7b998e2f930ae8f758323",
-      "url": "https://stellar.expert/explorer/testnet/tx/c0dbd1a273550f935b0bd9bc4c21ea7c3bf54a8260c7b998e2f930ae8f758323",
+      "hash": "f6b2b84cdd3733eaedda2bfa387015b6e68289ff5d868a06b5dcb9a5e1986172",
+      "url": "https://stellar.expert/explorer/testnet/tx/f6b2b84cdd3733eaedda2bfa387015b6e68289ff5d868a06b5dcb9a5e1986172",
       "status": "FAILED",
-      "feeStroops": 26275
+      "feeStroops": 26273
     },
     "rejection.i": {
-      "hash": "fc92c1f08be129d26e8cbae844d3ea6051315ce76ff79c8f0509988406193def",
-      "url": "https://stellar.expert/explorer/testnet/tx/fc92c1f08be129d26e8cbae844d3ea6051315ce76ff79c8f0509988406193def",
+      "hash": "f7b29d8a4be803e03afe1c608215de97639686c5f5c220ce7933e20719c763da",
+      "url": "https://stellar.expert/explorer/testnet/tx/f7b29d8a4be803e03afe1c608215de97639686c5f5c220ce7933e20719c763da",
       "status": "FAILED",
-      "feeStroops": 24781
+      "feeStroops": 24779
     },
     "rejection.j": {
-      "hash": "64c3316bd8d291a4e1ae3645539bf8bb0f5d7b444c87dbbb6e468954a2bc1dd0",
-      "url": "https://stellar.expert/explorer/testnet/tx/64c3316bd8d291a4e1ae3645539bf8bb0f5d7b444c87dbbb6e468954a2bc1dd0",
+      "hash": "d0663dddd3c366cb65bb7693b94b3d2e3e748e72f0c58f120a5d31aa1583082b",
+      "url": "https://stellar.expert/explorer/testnet/tx/d0663dddd3c366cb65bb7693b94b3d2e3e748e72f0c58f120a5d31aa1583082b",
       "status": "FAILED",
-      "feeStroops": 24776
+      "feeStroops": 24774
     },
     "rejection.k": {
-      "hash": "0fe5d520d7dad56e3487d304fc66d05ce0e41f676a97f4b207b61912c65f55d5",
-      "url": "https://stellar.expert/explorer/testnet/tx/0fe5d520d7dad56e3487d304fc66d05ce0e41f676a97f4b207b61912c65f55d5",
+      "hash": "65e39596537977b479d386a64b27b8ea5ec00e42ab274182079cda42edba663c",
+      "url": "https://stellar.expert/explorer/testnet/tx/65e39596537977b479d386a64b27b8ea5ec00e42ab274182079cda42edba663c",
       "status": "FAILED",
-      "feeStroops": 24781
+      "feeStroops": 24779
     },
     "rejection.l": {
-      "hash": "aafa1ea00e4d8b2e4a8bac6f25357abca27e65b747e3a282af851f444be3b9a7",
-      "url": "https://stellar.expert/explorer/testnet/tx/aafa1ea00e4d8b2e4a8bac6f25357abca27e65b747e3a282af851f444be3b9a7",
+      "hash": "dc92ecf93c55f5c12c3a8da78924b936433d2a6a6f8fc78f314a56ad58586739",
+      "url": "https://stellar.expert/explorer/testnet/tx/dc92ecf93c55f5c12c3a8da78924b936433d2a6a6f8fc78f314a56ad58586739",
       "status": "FAILED",
-      "feeStroops": 24781
+      "feeStroops": 24779
     },
     "batch29": {
       "hash": "d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730",
