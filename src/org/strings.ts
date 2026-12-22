@@ -204,6 +204,7 @@ export const strings = {
     compareNone: 'Attest a registration first.',
     todayTitle: 'Today’s path',
     todaySend: 'Send a plain USDC payment',
+    todayVerdict: 'Refused',
     todayFailed: 'FAILED on the ledger · result {code}',
     todayNote:
       'Today: the recipient registers online, one transaction opens the account with its trustline, and a second one pays. 2 transactions, and registering needs the recipient’s internet.',

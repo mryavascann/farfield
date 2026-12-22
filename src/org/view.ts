@@ -211,11 +211,7 @@ function appendOpeningEffects(container: HTMLElement, effects: OpeningEffects, c
   } else {
     const list = el('ul', undefined, 'effects');
     for (const effect of [copy.effectAccount, copy.effectTrustline, fill(copy.effectCredit, { amount: effects.amount })]) {
-      const item = el('li');
-      const mark = el('span', '\u2713', 'effect-mark');
-      mark.setAttribute('aria-hidden', 'true');
-      item.append(mark, el('span', effect));
-      list.append(item);
+      list.append(el('li', effect));
     }
     container.append(list, para(copy.effectSummary, undefined, 'effect-summary'));
   }
@@ -230,26 +226,33 @@ function field(id: string, label: string, input: HTMLInputElement | HTMLTextArea
   const l = el('label', label);
   l.htmlFor = id;
   input.id = id;
-  wrap.append(l);
+  wrap.append(l, input);
   if (hint) {
     const h = para(hint, undefined, 'hint');
     h.id = `${id}-hint`;
     input.setAttribute('aria-describedby', h.id);
     wrap.append(h);
   }
-  wrap.append(input);
   return wrap;
 }
 
-function textInput(value: string, onInput: (v: string) => void, opts: { decimal?: boolean; invalid?: boolean } = {}): HTMLInputElement {
+function textInput(value: string, onInput: (v: string) => void, invalid = false): HTMLInputElement {
   const i = el('input');
   i.type = 'text';
   i.value = value;
   i.autocomplete = 'off';
   i.spellcheck = false;
-  if (opts.decimal) i.inputMode = 'decimal';
-  if (opts.invalid) i.setAttribute('aria-invalid', 'true');
+  if (invalid) i.setAttribute('aria-invalid', 'true');
   i.addEventListener('input', () => onInput(i.value));
+  return i;
+}
+
+/** Amounts are set as large as their place allows; a longer one gets smaller figures instead of being cut. */
+function amountInput(value: string, onInput: (v: string) => void, invalid = false): HTMLInputElement {
+  const fit = () => { i.className = i.value.length > 9 ? 'long' : i.value.length > 6 ? 'medium' : ''; };
+  const i = textInput(value, (v) => { fit(); onInput(v); }, invalid);
+  i.inputMode = 'decimal';
+  fit();
   return i;
 }
 
@@ -276,14 +279,15 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
 
   const header = el('header', undefined, 'panel-header');
   const title = el('h1');
-  title.append(`${PRODUCT_NAME} · ${copy.heading} `);
-  title.append(el('span', copy.testnet, 'badge'));
+  title.append(el('b', PRODUCT_NAME), ' ', el('span', copy.heading), ' ', el('span', copy.testnet, 'badge'));
   header.append(title, para(copy.keysNote, undefined, 'keys-note'));
 
-  const main = el('div', undefined, 'panel-body');
+  const body = el('div', undefined, 'panel-body');
+  const sheet = el('div', undefined, 'panel-sheet');
   if (!vm.storageOk) {
-    main.append(para(vm.storageError ?? copy.storageError, 'alert', 'notice error'));
-    root.replaceChildren(header, main);
+    sheet.append(para(vm.storageError ?? copy.storageError, 'alert', 'notice error'));
+    body.append(sheet);
+    root.replaceChildren(header, body);
     return;
   }
   const pending = vm.ui.submitting ? undefined : vm.state?.pending;
@@ -294,18 +298,25 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
   if (result) {
     const p = notice(result)!;
     p.append(' ', txLink(vm.config, result.hash));
-    main.append(p);
+    sheet.append(p);
   }
   if (vm.ui.networkTrouble) {
     const p = para(`${copy.recordedRun} `, 'status', 'notice recorded-run');
     p.append(link(copy.recordedRunLink, vm.config.served === 'hosted' ? RECORDED_PAGE : `${SITE_URL}/${RECORDED_PAGE}`));
-    main.append(p);
+    sheet.append(p);
   }
-  main.append(drawGuide(vm, h), drawSetup(vm, h));
-  if (vm.state && setupComplete(vm.state)) {
-    main.append(drawViews(vm, h));
+  const side = el('div', undefined, 'panel-side');
+  side.append(drawGuide(vm, h));
+  body.append(side, sheet);
+  if (setupComplete(vm.state)) {
+    const foot = el('div', undefined, 'panel-foot');
+    foot.append(drawSetup(vm, h), para(copy.sharedNote, undefined, 'shared-note'));
+    sheet.append(drawViews(vm, h));
+    body.append(foot);
+  } else {
+    sheet.append(drawSetup(vm, h));
   }
-  root.replaceChildren(header, main);
+  root.replaceChildren(header, body);
 
   if (focusId) {
     const again = document.getElementById(focusId) as HTMLInputElement | null;
@@ -332,7 +343,13 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
   heading.tabIndex = -1;
   section.append(heading);
 
-  if (!complete) section.append(para(copy.setupIntro));
+  if (!complete) section.append(para(copy.setupIntro, undefined, 'setup-intro'));
+  else if (state?.setup.contractId) {
+    const c = state.setup.contractId;
+    const p = el('p', undefined, 'contract-id');
+    p.append(el('code', c), ' ', link(copy.contractLink, explorerContractUrl(config, c)));
+    section.append(para(copy.setupDone, 'status', 'setup-done'), p);
+  }
 
   const done = state?.setup.done ?? [];
   const started = !!state;
@@ -384,13 +401,6 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
     section.append(btn(copy.setupStart, h.startSetup, { primary: true, id: 'setup-start', disabled: ui.setupRunning }));
   }
 
-  if (complete && state?.setup.contractId) {
-    const c = state.setup.contractId;
-    const p = el('p', undefined, 'contract-id');
-    p.append(el('code', c), ' ');
-    p.append(link(copy.contractLink, explorerContractUrl(config, c)));
-    section.append(para(copy.setupDone, 'status'), p);
-  }
   if (state && !ui.setupRunning) {
     const disabled = writeBusy(ui, state);
     if (ui.resetPending) {
@@ -438,17 +448,12 @@ function drawGuide(vm: ViewModel, h: Handlers): HTMLElement {
     return section;
   }
 
-  const icons = { done: '✓', current: '●', upcoming: '○' };
   const list = el('ol', undefined, 'guide-steps');
   for (const { id, status } of steps) {
     const step = id === 'pay' && (comparable || !attested.length) ? copy.guideCompare : copy.guide[id];
     const waiting = id === 'register' && ui.setupRunning && state?.registrations.at(-1);
     const item = el('li', undefined, `guide-step guide-${status}`);
-    const icon = el('span', icons[status], 'guide-icon');
-    icon.setAttribute('aria-hidden', 'true');
-    const label = el('span', undefined, 'guide-status');
-    label.append(icon, ` ${copy.guideStatus[status]}`);
-    item.append(label, el('strong', step.title, 'guide-title'), para(waiting ? fill(copy.guideWaiting, { code: waiting.addressCode })
+    item.append(el('strong', step.title, 'guide-title'), el('span', copy.guideStatus[status], 'guide-status'), para(waiting ? fill(copy.guideWaiting, { code: waiting.addressCode })
       : id === 'register' && ui.setupRunning ? copy.guideWhileRunning : step.description));
     if (status === 'current') {
       item.setAttribute('aria-current', 'step');
@@ -474,8 +479,7 @@ function drawViews(vm: ViewModel, h: Handlers): HTMLElement {
   officer.setAttribute('aria-pressed', String(vm.ui.view === 'officer'));
   manager.setAttribute('aria-pressed', String(vm.ui.view === 'manager'));
   nav.append(officer, manager);
-  wrap.append(nav, para(copy.sharedNote, undefined, 'shared-note'));
-  wrap.append(vm.ui.view === 'officer' ? drawOfficer(vm, h) : drawManager(vm, h));
+  wrap.append(nav, vm.ui.view === 'officer' ? drawOfficer(vm, h) : drawManager(vm, h));
   return wrap;
 }
 
@@ -496,7 +500,7 @@ function phoneQr(url: string): HTMLElement {
 }
 
 function drawPhone(config: PanelConfig): HTMLElement {
-  const box = el('div', undefined, 'setup phone-registration');
+  const box = el('div', undefined, 'phone-registration');
   if (config.served === 'hosted') {
     box.append(link(copy.phoneHosted, config.recipientUrl ?? 'recipient.html'));
     return box;
@@ -528,11 +532,21 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   const heading = el('h2', copy.officerTitle);
   heading.id = 'officer-title';
   heading.tabIndex = -1;
-  section.append(heading, drawPhone(config));
-  section.append(para(config.served === 'kiosk' ? copy.inboxKiosk : copy.inboxHosted, undefined, 'hint'));
-  if (ui.inboxError) section.append(para(copy.inboxKioskError, 'status', 'notice'));
+  section.append(heading);
+
+  // new registrations
+  const received = byStatus(s, 'received');
+  section.append(el('h3', `${copy.newTitle} (${received.length})`));
+  if (!received.length) section.append(para(copy.noNew, undefined, 'empty'));
+  const list = el('ul', undefined, 'cards');
+  const numbers = programmeNumbers(s, ui.refDrafts, vm.config.served === 'hosted');
+  for (const r of received) list.append(drawReceived(r, numbers[r.recipient]!, vm, h));
+  if (received.length) section.append(list);
 
   // intake
+  const arrivals = el('div', undefined, 'arrivals');
+  arrivals.append(drawPhone(config), para(config.served === 'kiosk' ? copy.inboxKiosk : copy.inboxHosted, undefined, 'hint'));
+  if (ui.inboxError) arrivals.append(para(copy.inboxKioskError, 'status', 'notice'));
   const intake = el('div', undefined, 'intake');
   const form = el('form');
   const area = el('textarea');
@@ -548,7 +562,7 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
     h.paste(area.value);
   });
   intake.append(form);
-  const cam = el('div', undefined, 'camera');
+  const cam = el('div', undefined, ui.camera.state === 'off' && !ui.camera.error ? 'camera' : 'camera camera-open');
   if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start' }));
   else {
     if (ui.camera.video) cam.append(ui.camera.video);
@@ -556,18 +570,10 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   }
   if (ui.camera.error) cam.append(para(ui.camera.error, 'alert', 'notice error'));
   intake.append(cam);
-  section.append(intake);
+  arrivals.append(intake);
   const live = notice(ui.officerNotice);
-  if (live) section.append(live);
-
-  // new registrations
-  const received = byStatus(s, 'received');
-  section.append(el('h3', `${copy.newTitle} (${received.length})`));
-  if (!received.length) section.append(para(copy.noNew, undefined, 'empty'));
-  const list = el('ul', undefined, 'cards');
-  const numbers = programmeNumbers(s, ui.refDrafts, vm.config.served === 'hosted');
-  for (const r of received) list.append(drawReceived(r, numbers[r.recipient]!, vm, h));
-  if (received.length) section.append(list);
+  if (live) arrivals.append(live);
+  section.append(arrivals);
 
   const attested = byStatus(s, 'attested');
   section.append(el('h3', `${copy.attestedTitle} (${attested.length})`));
@@ -591,18 +597,27 @@ function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handler
   const ask = el('p', undefined, 'ask-code');
   const text = fill(copy.askCode, { code: r.addressCode });
   const at = text.indexOf(r.addressCode);
-  ask.append(text.slice(0, at), el('strong', r.addressCode, 'code'), text.slice(at + r.addressCode.length));
-  li.append(ask);
+  // The question mark stays with the digits, on their line and in their size.
+  const asked = el('span', undefined, 'asked');
+  asked.append(el('strong', r.addressCode, 'code'), text.slice(at + r.addressCode.length));
+  ask.append(text.slice(0, at), asked);
+  const person = el('div', undefined, 'person');
+  person.append(ask);
   const meta = el('p', undefined, 'meta');
   meta.append(fill(copy.address, { address: shortAddress(r.recipient) }), ' · ', copy.source[r.source]);
   meta.title = r.recipient;
-  li.append(meta);
-  li.append(para(validUntilLine(r.validUntilLedger, estimateDate(r.validUntilLedger, ui.ledgerRef)), undefined, 'meta'));
+  person.append(meta, para(validUntilLine(r.validUntilLedger, estimateDate(r.validUntilLedger, ui.ledgerRef)), undefined, 'meta'));
+  li.append(person);
 
   const inspector = el('div', undefined, 'inspector');
   inspector.append(el('h4', copy.inspectorTitle));
   const lines = el('ul', undefined, 'plain');
-  for (const t of [copy.signedTrust, copy.signedAmount, copy.signedSender, copy.signedOrg]) lines.append(el('li', t));
+  for (const t of [copy.signedTrust, copy.signedAmount, copy.signedSender, copy.signedOrg]) {
+    const line = el('li', undefined, t === copy.signedTrust ? 'signed-yes' : undefined);
+    const at = t.indexOf(': ') + 2;
+    line.append(t.slice(0, at), el('b', t.slice(at)));
+    lines.append(line);
+  }
   inspector.append(lines);
   const raw = el('details');
   const token = el('p', r.token, 'token');
@@ -612,7 +627,7 @@ function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handler
 
   const form = el('form', undefined, 'attest');
   const id = idFor('ref', r.recipient);
-  const input = textInput(number, (v) => h.refDraft(r.recipient, v), { invalid: !!ui.refErrors[r.recipient] });
+  const input = textInput(number, (v) => h.refDraft(r.recipient, v), !!ui.refErrors[r.recipient]);
   const f = field(id, copy.refLabel, input, vm.config.served === 'hosted' ? copy.refHint : copy.refHintField);
   const err = para(ui.refErrors[r.recipient] ?? '', undefined, 'field-error');
   err.id = `${id}-error`;
@@ -652,7 +667,7 @@ export function showClaimHash(recipient: string, hash: string | null, error?: st
   if (!line) return;
   line.replaceChildren();
   if (!hash) return;
-  line.append(fill(copy.claimHash, { hash: shortHash(hash) }), ' — ', el('span', copy.hashNote, 'hint'));
+  line.append(el('b', fill(copy.claimHash, { hash: shortHash(hash) })), ' ', el('span', copy.hashNote, 'hint'));
 }
 
 // ---------------------------------------------------------------- manager
@@ -694,15 +709,15 @@ function drawManager(vm: ViewModel, h: Handlers): HTMLElement {
   const heading = el('h2', copy.managerTitle);
   heading.id = 'manager-title';
   heading.tabIndex = -1;
-  section.append(heading, drawCounters(vm, h));
+  section.append(heading);
 
   const cap = ui.counters.data?.config.firstTrancheCap;
   const defaults = el('div', undefined, 'defaults');
-  const def = textInput(ui.defaultDraft ?? s.defaultAmount, h.defaultAmount, { decimal: true, invalid: !!ui.defaultError });
+  const def = amountInput(ui.defaultDraft ?? s.defaultAmount, h.defaultAmount, !!ui.defaultError);
   defaults.append(field('default-amount', copy.defaultAmount, def, cap !== undefined ? fill(copy.capNote, { cap: displayUsdc(cap) }) : undefined));
-  defaults.append(btn(copy.applyDefault, h.applyDefault, { id: 'apply-default', disabled: writeBusy(ui, s) }));
   if (ui.defaultError) defaults.append(para(ui.defaultError, 'alert', 'field-error'));
-  section.append(defaults);
+  defaults.append(btn(copy.applyDefault, h.applyDefault, { id: 'apply-default', disabled: writeBusy(ui, s) }));
+  section.append(defaults, drawCounters(vm, h));
 
   section.append(drawReady(vm, h), drawCompare(vm, h), drawPaid(vm, h));
   return section;
@@ -753,11 +768,10 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
       box.setAttribute('aria-label', fill(copy.select, { code: r.addressCode }));
       box.addEventListener('change', () => h.toggle(r.recipient, box.checked));
       const c1 = el('td');
-      c1.append(box);
-      const amount = textInput(ui.amountDrafts[r.recipient] ?? s.defaultAmount, (v) => h.amountDraft(r.recipient, v), {
-        decimal: true,
-        invalid: !!ui.amountErrors[r.recipient],
-      });
+      const tick = el('label', undefined, 'tick');
+      tick.append(box);
+      c1.append(tick);
+      const amount = amountInput(ui.amountDrafts[r.recipient] ?? s.defaultAmount, (v) => h.amountDraft(r.recipient, v), !!ui.amountErrors[r.recipient]);
       amount.id = idFor('amt', r.recipient);
       amount.disabled = blocked;
       amount.setAttribute('aria-label', fill(copy.amountFor, { code: r.addressCode }));
@@ -776,8 +790,8 @@ function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
     const scroll = el('div', undefined, 'table-scroll');
     scroll.append(table);
     section.append(scroll);
-    if (ui.selectionError) section.append(para(ui.selectionError, 'alert', 'notice error'));
     section.append(btn(copy.sendSelected, h.sendSelected, { primary: true, id: 'send-selected', disabled: blocked || ui.selected.size === 0 }));
+    if (ui.selectionError) section.append(para(ui.selectionError, 'alert', 'notice error'));
     if (ui.sending) section.append(para(copy.sending, 'status', 'loading'));
   }
 
@@ -852,8 +866,8 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
     const message = confirmed ? fill(copy.todayFailed, { code: c.resultCode }) :
       c.resultCode === 'success' ? copy.classicSuccess :
       c.verified ? fill(copy.classicOther, { code: c.resultCode }) : copy.classicUnknown;
-    const p = para(message, undefined, confirmed ? 'outcome failed' : 'outcome');
-    left.append(p);
+    if (confirmed) left.append(el('strong', copy.todayVerdict, 'verdict'));
+    left.append(para(message, undefined, confirmed ? 'outcome failed' : 'outcome'));
     const lp = el('p');
     lp.append(txLink(config, c.classicHash, `${copy.txLink} ${shortHash(c.classicHash)}`));
     left.append(lp);
@@ -874,7 +888,9 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
     if (res && !res.effects) {
       right.append(para(copy.effectsChecking, 'status', 'hint loading'), txLink(config, opened.hash, copy.viewTransaction));
     } else {
-      appendOpeningEffects(right, res?.effects ?? { amount: displayUsdc(toStroops(opened.amount)) }, config, opened.hash);
+      const effects = res?.effects ?? { amount: displayUsdc(toStroops(opened.amount)) };
+      if ('amount' in effects) right.append(el('strong', copy.paidTitle, 'verdict'));
+      appendOpeningEffects(right, effects, config, opened.hash);
     }
   } else {
     right.append(
@@ -925,7 +941,7 @@ function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
     const busy = !!ui.rowBusy[r.recipient] || (!!s.pending && !ui.submitting);
     const form = el('form', undefined, 'tranche');
     const id = idFor('tranche', r.recipient);
-    const input = textInput(ui.trancheDrafts[r.recipient] ?? s.defaultAmount, (v) => h.trancheDraft(r.recipient, v), { decimal: true });
+    const input = amountInput(ui.trancheDrafts[r.recipient] ?? s.defaultAmount, (v) => h.trancheDraft(r.recipient, v));
     input.disabled = busy;
     const f = field(id, fill(copy.nextAmount, { code: r.addressCode }), input, copy.noRecipientSignature);
     const submit = el('button', copy.nextTranche);
