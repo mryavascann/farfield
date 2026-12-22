@@ -35,6 +35,7 @@ export function siteCsp(installable = false): string {
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline'",
     installable ? "img-src 'self' data: blob:" : 'img-src data: blob:',
+    'font-src data:',
     `connect-src 'self' ${testnetConnectSources().join(' ')}`,
     ...(installable ? ["worker-src 'self'", "manifest-src 'self'"] : []),
     "base-uri 'none'",

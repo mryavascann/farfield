@@ -1,3 +1,4 @@
 * text=auto eol=lf
 *.wasm binary
+*.woff2 binary
 docs/ledger/*.json linguist-generated -diff

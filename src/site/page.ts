@@ -23,6 +23,7 @@ export function siteIndexCsp(): string {
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline'",
     "img-src 'self' data:",
+    'font-src data:',
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; ');

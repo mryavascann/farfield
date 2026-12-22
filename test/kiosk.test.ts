@@ -11,7 +11,7 @@ import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
 import { readPanelConfig, testnetPanelConfig } from '../src/org/config';
 
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const HTML = '<!doctype html><title>Recipient</title><script type="application/json" id="farfield-config">null</script>';
 const REFERENCE = { ledger: 1_000_000, unixSeconds: 1_700_000_000 };
 const EXPIRY = 2_555_200;

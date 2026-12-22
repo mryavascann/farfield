@@ -243,7 +243,7 @@ We opened this repository and wrote our prototypes on 18 December 2026, within t
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The embedded fonts keep their own licence, the SIL Open Font License: [docs/FONTS.md](docs/FONTS.md).
 
 [haiti]: https://innovation.eurasia.undp.org/digital-payments-that-work-under-real-constraints/
 [fonkoze]: https://www.prosperglobalventures.com/blog/digital-cash-in-fragile-contexts-cash-transfers-in-stablecoins-for-vulnerable-women-in-rural-haiti

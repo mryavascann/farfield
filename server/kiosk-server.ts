@@ -8,7 +8,7 @@ import { decodeRegistrationToken, TokenError } from '../src/core/token';
 import type { PanelConfig } from '../src/org/config';
 import type { RecipientConfig } from '../src/recipient/registration';
 
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /**
  * Content Security Policy for one request. Pages reach the local network with `connect-src 'self'`
