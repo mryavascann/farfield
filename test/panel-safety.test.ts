@@ -58,6 +58,8 @@ class ElementStub extends EventTarget {
   setAttribute() {}
   focus() { fake.focused(this.id); }
   scrollIntoView() { fake.scrolled(this.id); }
+  click() {}
+  remove() {}
   getBoundingClientRect() { return { top: fake.top(this.id) }; }
   async play() {}
   all(): ElementStub[] { return [this, ...this.children.flatMap((child) => child.all())]; }
@@ -365,6 +367,32 @@ it('keeps the comparison in place while the row above it moves to the paid list'
   const settled = scrolled;
   p.h.showView('manager');
   expect(scrolled, 'an ordinary redraw leaves the page where it is').toBe(settled);
+});
+
+it('exports the payments only when every one can be read from the ledger', async () => {
+  const p = await boot(await org(true));
+  const files: Blob[] = [];
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: (file: Blob) => { files.push(file); return 'blob:report'; }, revokeObjectURL() {},
+  }));
+  fake.horizon.mockRejectedValueOnce(Error('Horizon 503'));
+  p.h.exportPayments();
+  expect(p.field('export-payments')?.disabled).toBe(true);
+  await tick();
+  expect(files).toHaveLength(0);
+  expect(p.text()).toMatch(/could not read every payment/i);
+  fake.horizon.mockResolvedValue({ hash: 'd'.repeat(64), successful: true, created_at: '2026-12-22T09:01:00Z' });
+  p.h.exportPayments();
+  await tick();
+  expect(files).toHaveLength(1);
+  expect(await files[0]!.text()).toContain(`${id.slice(0, 5)},${who},1.0000000,USDC`);
+  expect(p.text()).toMatch(/1 payment exported/i);
+  expect(p.text()).not.toMatch(/could not read every payment/i);
+  expect(p.field('export-payments')?.disabled).toBe(false);
+});
+
+it('offers no export before the first payment', async () => {
+  expect((await boot(await org())).field('export-payments')).toBeUndefined();
 });
 
 it('rechecks the unopened address when the manager starts the comparison', async () => {

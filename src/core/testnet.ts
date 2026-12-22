@@ -223,6 +223,8 @@ export interface HorizonTransaction {
   hash: string;
   successful: boolean;
   ledger: number;
+  /** Closing time of the ledger. */
+  created_at: string;
   result_xdr: string;
   operation_count: number;
   source_account: string;

@@ -47,6 +47,8 @@ About two minutes on the hosted site. Keep both tabs in the same browser.
 3. Back in the panel, choose **Go to field officer**. Match the four digits and choose **Attest**. An example programme number is filled in.
 4. Choose **Go to the comparison**. **Send a plain USDC payment** fails on the ledger. **Open and pay in one transaction** then opens the same address and pays it. The balance appears in the recipient tab by itself.
 
+The manager can then [export the payments](docs/TRYING.md#export-the-payments) as a CSV file: one row per tranche, with its time read from the ledger.
+
 ### 2. One command: `npm run demo`
 
 Use Node.js 22.12 or newer and run `npm install` once from the repository root. In Windows PowerShell, use `npm.cmd` if the script execution policy blocks `npm`. The compiled contract is included.

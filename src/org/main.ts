@@ -8,7 +8,7 @@ import { splitBatches } from '../core/limits';
 import { TESTNET, USDC, toStroops } from '../core/network';
 import { nextSetupStep, runSetupStep } from '../core/org-setup';
 import { transactionOutcome, TxFailedError, TxUnknownError } from '../core/submit';
-import { accountExists, rpcServer } from '../core/testnet';
+import { accountExists, horizonTransaction, rpcServer } from '../core/testnet';
 import { PRODUCT_NAME } from '../core/brand';
 import { readQrFrame } from '../recipient/qr-scan';
 import {
@@ -58,9 +58,10 @@ import {
   type RegistrationSource,
   type TokenProblem,
 } from './model';
+import { countPayments, paymentReport, reportFileName } from './payment-report';
 import { batchTitle, copy, fill } from './strings';
 import { PanelStorage } from './storage';
-import { drawPanel, initialUi, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock } from './view';
+import { drawPanel, initialUi, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type Ui } from './view';
 
 const POLL_MS = 3_000;
 const GUIDE_STORAGE_KEY = 'farfield-org/guide-hidden';
@@ -717,6 +718,29 @@ function start(root: HTMLElement, config: PanelConfig): void {
     }
   }
 
+  async function exportPayments(): Promise<void> {
+    if (!state || ui.report === 'reading') return;
+    const org = state;
+    ui.report = 'reading';
+    render();
+    let report: Ui['report'];
+    try {
+      const url = URL.createObjectURL(new Blob([await paymentReport(org, horizonTransaction)], { type: 'text/csv' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = reportFileName(new Date());
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const count = countPayments(org);
+      report = { text: fill(count === 1 ? copy.exportDone.one : copy.exportDone.other, { count }), kind: 'status' };
+    } catch {
+      report = { text: copy.exportFailed, kind: 'alert' };
+    }
+    if (!current(org)) return;
+    ui.report = report;
+    render();
+  }
+
   // ---------------------------------------------------------------- comparison
 
   function compareRegistration() {
@@ -915,6 +939,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     },
     confirmUnbind: (r) => void confirmUnbind(r),
+    exportPayments: () => void exportPayments(),
     compareTarget(r) {
       ui.compareTarget = r;
       ui.compareError = undefined;

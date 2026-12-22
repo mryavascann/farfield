@@ -25,6 +25,7 @@ import {
   type OrgState,
   type Registration,
 } from './model';
+import { countPayments } from './payment-report';
 import { copy, fill, setupTransactionLabel, setupTransactionsSummary, trancheCount, validUntilLine } from './strings';
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
@@ -73,6 +74,8 @@ export interface Ui {
   compareBusy: 'today' | 'farfield' | null;
   compareResult?: { recipient: string; effects?: OpeningEffects };
   compareError?: string;
+  /** Progress or outcome of the last payment export. */
+  report?: Notice | 'reading';
   ledgerRef?: LedgerReference;
 }
 
@@ -133,6 +136,7 @@ export interface Handlers {
   requestUnbind(recipient: string): void;
   cancelUnbind(recipient: string): void;
   confirmUnbind(recipient: string): void;
+  exportPayments(): void;
   compareTarget(recipient: string): void;
   compareToday(): void;
   compareFarfield(): void;
@@ -882,6 +886,18 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   return section;
 }
 
+function drawExport(ui: Ui, h: Handlers): HTMLElement {
+  const box = el('div', undefined, 'export');
+  const { report } = ui;
+  box.append(
+    btn(copy.exportPayments, h.exportPayments, { id: 'export-payments', disabled: report === 'reading' }),
+    para(copy.exportNote, undefined, 'hint'),
+  );
+  if (report === 'reading') box.append(para(copy.exportReading, 'status', 'loading'));
+  else if (report) box.append(para(report.text, report.kind, report.kind === 'alert' ? 'notice error' : 'notice'));
+  return box;
+}
+
 function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui, config } = vm;
   const s = state!;
@@ -953,6 +969,7 @@ function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
     list.append(li);
   }
   if (paid.length) section.append(list);
+  if (countPayments(s)) section.append(drawExport(ui, h));
 
   const unbound = byStatus(s, 'unbound');
   if (unbound.length) {

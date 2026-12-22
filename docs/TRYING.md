@@ -63,6 +63,14 @@ Open **Programme manager**, select the row, enter an amount such as 4.5 USDC and
 
 The comparison needs a registration that has not been paid, so run it before **Send selected** or register one more person.
 
+## Export the payments
+
+In **Programme manager**, choose **Export payments (CSV)** under the paid recipients. The panel looks up every payment on Horizon and writes one row per confirmed tranche. If any payment cannot be read, it makes no file.
+
+The first seven columns have the names used by the Stellar Disbursement Platform's payment export: `Receiver.ExternalID` (the programme number), `ReceiverWallet.Address`, `Amount`, `Asset.Code`, `Asset.Issuer`, `StellarTransactionID` and `Status`. `Tranche` and `LedgerClosedAt` are added. The programme number and amount come from the panel; success and time come from the ledger. People opened in one batch share a transaction ID, so the ID and the address together identify a row.
+
+The file links programme numbers to public addresses. Keep it private.
+
 ## A second person in the same browser
 
 On the hosted site, once the panel has the first registration, the recipient page offers **Register another person (demo)** while the panel is open in another tab. The first person's key stays where it is: **Back to the first person** returns to it, and both people are still there after the tab is closed and opened again. It is offered only where a panel in the same browser has answered, and never on the kiosk page.

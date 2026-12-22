@@ -760,6 +760,8 @@ nav button[aria-pressed="true"]:hover { background: var(--c2); box-shadow: none;
 
 /* ---------------------------------------------------------------- manager: paid */
 
+.export { margin-top: var(--s4); }
+.export .hint { margin-top: var(--s2); }
 .paid-line { margin: 0 0 var(--s1); font-size: 1.0625rem; font-weight: 600; line-height: 1.6; }
 .paid-line .code { font-size: 1.375rem; vertical-align: middle; }
 .tranche {
