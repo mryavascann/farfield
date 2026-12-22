@@ -251,6 +251,40 @@ describe('the visit', () => {
     await until(live, 'the scenes in one place');
     await waitPart('table');
   });
+
+  it.each([
+    ['a tablet is turned', [768, 1024], [1024, 768]], ['a tablet is turned back', [1024, 768], [768, 1024]],
+    ['a window gets lower', [1440, 900], [1440, 640]], ['a window gets higher', [1280, 620], [1280, 1000]],
+  ] as const)('keeps its place when %s', async (_what, before, after) => {
+    const turn = async ([width, height]: readonly [number, number]) => {
+      await resize(width, height);
+      await until(() => page.run((w, h) => innerWidth === w && innerHeight === h, width, height), 'the other window');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    };
+    await open(before[0], before[1]);
+    for (const [index, place] of STOPS.entries()) {
+      await turn(before);
+      await scrollToPoint(place);
+      await watchParts();
+      await turn(after);
+      expect(await live()).toBe(true);
+      expect(await page.run(() => window.parts), String(place)).toEqual([PARTS[index]]);
+      expect(await page.run(() => scrollY / document.querySelector<HTMLElement>('.stage')!.offsetHeight), String(place)).toBeCloseTo(place, 2);
+    }
+  });
+
+  it('does not go back into the visit when the window changes further down', async () => {
+    await open(1440, 900);
+    const from = await page.run(() => {
+      scrollTo({ top: document.querySelector<HTMLElement>('#programmes')!.offsetTop, behavior: 'instant' });
+      return scrollY;
+    });
+    await until(async () => !(await moving()), 'the page to rest');
+    await resize(1440, 1000);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(await page.run(() => scrollY)).toBeGreaterThanOrEqual(from);
+    expect(await page.run(() => document.querySelector('#visit')!.getBoundingClientRect().bottom)).toBeLessThan(0);
+  });
 });
 
 describe('without motion or without room', () => {

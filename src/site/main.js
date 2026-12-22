@@ -345,9 +345,12 @@
   };
 
   let size = [innerWidth, innerHeight];
+  let stageHeight = 0; // what the visit is measured in while the scenes share one place
   const measure = () => {
     const [width, height] = size;
     size = [innerWidth, innerHeight];
+    // The scenes go on in a window of another height: the same point of the visit is now further up or down.
+    if (live && fits() && goal < END && stage.offsetHeight !== stageHeight) jump(visit.offsetTop + goal * stage.offsetHeight);
     // A phone's browser bars come and go while scrolling; that is not another window.
     if ((width !== innerWidth || Math.abs(height - innerHeight) > 150) && live !== fits()) {
       const inVisit = scrollY < visit.offsetTop + visit.offsetHeight - 1;
@@ -361,6 +364,7 @@
       colourBar();
       follow();
     } else readStill();
+    stageHeight = stage.offsetHeight;
     scaleTable();
     markBar();
   };
@@ -389,6 +393,7 @@
 
   if (fits()) start(0);
   else stop();
+  stageHeight = stage.offsetHeight;
   scaleTable();
   markBar();
 
