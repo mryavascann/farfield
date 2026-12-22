@@ -14,16 +14,17 @@ import { PRODUCT_NAME, RECORDED_PAGE, REPO_URL } from '../src/core/brand';
 import { TEST_ANCHOR, TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { wasmSha256Hex } from '../src/core/org-setup';
 import { testnetPanelConfig } from '../src/org/config';
-import { SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
+import { LARGE_IMAGES, PHONE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import { recordedRunHtml, type RecordedRun } from '../src/site/recorded';
+import { storyFacts } from '../src/site/story';
 import { checkFrozen, readFrozen } from './lib/frozen';
 import { bundlePage, inlineStyles, ROOT } from './lib/page';
 
 const OUT = resolve(ROOT, 'site');
 const WASM = resolve(ROOT, 'contracts/disburser/artifacts/disburser.wasm');
 const SITE_SRC = resolve(ROOT, 'src/site');
-const THEME_COLOR = '#12393d';
-const BACKGROUND_COLOR = '#f5f3ee';
+const THEME_COLOR = '#052c38';
+const BACKGROUND_COLOR = '#e4edf3';
 const ICON_SIZES = [192, 512];
 
 type SiteFile = string | Uint8Array;
@@ -66,25 +67,22 @@ async function latestLedger(): Promise<LedgerReference | null> {
   }
 }
 
+/** Every transaction the pages show is checked against its ledger record; one that does not hold stops the build. */
+const outcome = (hash: string) => checkFrozen(hash, readFrozen(hash));
+const source = (name: string) => readFile(resolve(SITE_SRC, name), 'utf8');
+const styleSheets = async (...names: string[]) => (await Promise.all(names.map((name) => inlineStyles(resolve(SITE_SRC, name))))).join('\n');
+const recordedRun = async () => JSON.parse(await source('recorded-run.json')) as RecordedRun;
+
 async function indexHtml(): Promise<string> {
-  const [styles, script] = await Promise.all([
-    readFile(resolve(SITE_SRC, 'styles.css'), 'utf8'),
-    readFile(resolve(SITE_SRC, 'main.js'), 'utf8'),
-  ]);
-  const html = siteIndexHtml({ styles, script: script.replace(/<\/(script)/gi, '<\\/$1'), repoUrl: REPO_URL });
+  const [styles, script, run] = await Promise.all([styleSheets('base.css', 'styles.css'), source('main.js'), recordedRun()]);
+  const html = siteIndexHtml({ styles, script: script.replace(/<\/(script)/gi, '<\\/$1'), repoUrl: REPO_URL, story: storyFacts(run, outcome) });
   const policy = siteIndexCsp();
   return withManifest(html.replace(`content="${policy}"`, `content="${policy}; manifest-src 'self'"`));
 }
 
-/** Every transaction the recorded run shows is checked against its ledger record; one that does not hold stops the build. */
 async function recordedHtml(): Promise<string> {
-  const styleSheets = async (...names: string[]) => (await Promise.all(names.map((name) => inlineStyles(resolve(SITE_SRC, name))))).join('\n');
-  const [styles, script, run] = await Promise.all([
-    styleSheets('base.css', 'recorded.css'),
-    readFile(resolve(SITE_SRC, 'recorded-page.js'), 'utf8'),
-    readFile(resolve(SITE_SRC, 'recorded-run.json'), 'utf8'),
-  ]);
-  return recordedRunHtml({ run: JSON.parse(run) as RecordedRun, outcome: (hash) => checkFrozen(hash, readFrozen(hash)), styles, script, repoUrl: REPO_URL });
+  const [styles, script, run] = await Promise.all([styleSheets('base.css', 'recorded.css'), source('recorded-page.js'), recordedRun()]);
+  return recordedRunHtml({ run, outcome, styles, script, repoUrl: REPO_URL });
 }
 
 function pngChunk(type: string, data: Buffer): Buffer {
@@ -176,15 +174,14 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
     ['manifest.webmanifest', `${JSON.stringify(manifest, null, 2)}\n`],
   ]);
   for (const size of ICON_SIZES) files.set(`icon-${size}.png`, pngIcon(size));
-  let imageBytes = 0;
-  for (const name of SITE_IMAGES) {
-    const image = await readFile(resolve(SITE_SRC, 'img', name));
-    files.set(`img/${name}`, image);
-    imageBytes += image.byteLength;
-  }
+  const addImages = async (names: readonly string[]) => {
+    for (const name of names) files.set(`img/${name}`, await readFile(resolve(SITE_SRC, 'img', name)));
+  };
+  await addImages(PHONE_IMAGES);
   files.set('sw.js', await serviceWorker(files));
-  // After the service worker, so a phone does not store it for offline use.
+  // After the service worker, so a phone does not store them for offline use.
   files.set(RECORDED_PAGE, await recordedHtml());
+  await addImages(LARGE_IMAGES);
   await mkdir(resolve(output, 'img'), { recursive: true });
   for (const [name, body] of files) {
     await writeFile(resolve(output, name), body);
@@ -193,7 +190,8 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
     }
   }
   if (output === OUT) {
-    console.log(`site/img: ${SITE_IMAGES.length} images, ${imageBytes} bytes`);
+    const images = [...files].flatMap(([name, body]) => (name.startsWith('img/') ? [body.length] : []));
+    console.log(`site/img: ${images.length} images, ${images.reduce((sum, size) => sum + size, 0)} bytes`);
     if (!ledger) console.log('No ledger reference: Horizon unreachable at build time');
   }
 }

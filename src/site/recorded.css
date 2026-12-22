@@ -36,7 +36,7 @@
 .recorded-txs strong, .recorded-txs span { flex-basis: 100%; }
 .recorded-txs strong { color: var(--ok); font-size: 1.125rem; font-weight: 800; }
 .recorded-txs .failed strong { color: var(--err); }
-.recorded-txs a { margin-right: 20px; padding: 10px 0; font-weight: 700; text-underline-offset: 4px; }
+.recorded-txs a { margin-right: 20px; padding: 11px 0; font-weight: 700; text-underline-offset: 4px; }
 
 .recorded-nav { display: flex; }
 .recorded-text .recorded-nav { margin-top: 28px; }

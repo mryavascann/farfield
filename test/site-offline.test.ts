@@ -5,13 +5,13 @@ import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildSite } from '../scripts/build-site';
 import { ROOT } from '../scripts/lib/page';
-import { SITE_IMAGES } from '../src/site/page';
+import { LARGE_IMAGES, PHONE_IMAGES } from '../src/site/page';
 
 const origin = 'https://www.farfield.cash';
 const reference = { ledger: 1_000_000, unixSeconds: 1_800_000_000 };
 const assets = [
   'index.html', 'recipient.html', 'org.html', 'disburser.wasm', 'manifest.webmanifest',
-  'icon-192.png', 'icon-512.png', ...SITE_IMAGES.map((name) => `img/${name}`),
+  'icon-192.png', 'icon-512.png', ...PHONE_IMAGES.map((name) => `img/${name}`),
 ];
 const site = resolve(ROOT, 'site');
 let output: string;
@@ -84,6 +84,10 @@ describe('hosted offline build', () => {
     );
     expect(sw.skipWaiting).toHaveBeenCalledOnce();
     for (const asset of assets) expect((await readFile(resolve(output, asset))).byteLength).toBeGreaterThan(0);
+    // The photographs for larger windows are published but not stored: a phone never shows them.
+    for (const name of LARGE_IMAGES) expect((await readFile(resolve(output, `img/${name}`))).byteLength).toBeGreaterThan(0);
+    const stored = await Promise.all(PHONE_IMAGES.map(async (name) => (await readFile(resolve(output, `img/${name}`))).byteLength));
+    expect(stored.reduce((sum, bytes) => sum + bytes, 0)).toBeLessThan(600_000);
     sw.keys.mockResolvedValueOnce(['farfield-00000000', name, 'another-app']);
     await sw.dispatch('activate');
     expect(sw.remove.mock.calls).toEqual([['farfield-00000000']]);
@@ -140,7 +144,7 @@ describe('hosted offline build', () => {
     const manifest = JSON.parse(await readFile(resolve(output, 'manifest.webmanifest'), 'utf8'));
     expect(manifest).toMatchObject({
       name: 'Farfield', short_name: 'Farfield', start_url: 'recipient.html', display: 'standalone',
-      theme_color: '#12393d', background_color: '#f5f3ee',
+      theme_color: '#052c38', background_color: '#e4edf3',
     });
     expect(manifest.icons).toHaveLength(2);
     for (const size of [192, 512]) {
@@ -159,7 +163,7 @@ describe('hosted offline build', () => {
       const html = await readFile(resolve(output, name), 'utf8');
       const head = html.split('</head>')[0]!;
       expect(head).toContain('<link rel="manifest" href="manifest.webmanifest">');
-      expect(head).toContain('<meta name="theme-color" content="#12393d">');
+      expect(head).toContain('<meta name="theme-color" content="#052c38">');
       expect(head).toContain("manifest-src 'self'");
       if (name === 'recipient.html') {
         expect(head).toContain("worker-src 'self'");

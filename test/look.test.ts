@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { siteCsp } from '../scripts/build-site';
-import { bundlePage, ROOT } from '../scripts/lib/page';
+import { bundlePage, inlineStyles, ROOT } from '../scripts/lib/page';
 import { contentSecurityPolicy } from '../server/kiosk-server';
 import { testnetConnectSources } from '../src/core/network';
 import { strings, type Language } from '../src/recipient/strings';
@@ -52,6 +52,28 @@ describe.each(['org', 'recipient'] as const)('the %s page', (name) => {
   it('says where its fonts come from', () => {
     expect(styles).toContain('SIL Open Font License');
     expect(styles).toContain('docs/FONTS.md');
+  });
+});
+
+describe('the styles of the site’s own pages', () => {
+  it('carry their fonts and pictures and say where the fonts come from', async () => {
+    const styles = (await Promise.all(['base', 'styles', 'recorded'].map((name) => inlineStyles(resolve(ROOT, `src/site/${name}.css`))))).join('\n');
+    const urls = [...styles.matchAll(/url\(["']?([^"')]+)/g)].map((match) => match[1]!);
+    expect(urls.filter((url) => url.startsWith('data:font/woff2;base64,d09GMg'))).toHaveLength(4);
+    // The two outlines of the mountains; a WebP file starts with "RIFF".
+    expect(urls.filter((url) => url.startsWith('data:image/webp;base64,UklGR'))).toHaveLength(2);
+    expect(urls).toHaveLength(6);
+    expect(styles).toContain('SIL Open Font License');
+    expect(styles).toContain('docs/FONTS.md');
+  });
+
+  it('style nothing that the page does not have', async () => {
+    const page = `${read('src/site/page.ts')}${read('src/site/visit.ts')}${read('src/site/html.ts')}${read('src/site/main.js')}`;
+    const recorded = `${read('src/site/recorded.ts')}${read('src/site/recorded-page.js')}`;
+    const named = (file: string) => [...new Set(rules(read(file)).flatMap(({ selector }) => [...selector.matchAll(/[.#]([a-z][\w-]*)/gi)].map(([, name]) => name!)))];
+    for (const [file, source] of [['src/site/styles.css', page], ['src/site/recorded.css', recorded], ['src/site/base.css', page]] as const) {
+      expect(named(file).filter((name) => !new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(source)), file).toEqual([]);
+    }
   });
 });
 
@@ -109,7 +131,7 @@ function rules(css: string): { around: string[]; selector: string; body: string 
   return found;
 }
 
-describe.each(['src/org/styles.css', 'src/recipient/styles.css', 'src/site/base.css', 'src/site/recorded.css'])('%s on an older browser', (file) => {
+describe.each(['src/org/styles.css', 'src/recipient/styles.css', 'src/site/base.css', 'src/site/styles.css', 'src/site/recorded.css'])('%s on an older browser', (file) => {
   const all = rules(read(file));
   const asked = ({ around }: { around: string[] }) => around.some((rule) => rule.startsWith('@supports'));
   const NEW = /\d(?:svh|dvh|lvh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b|color-mix\(|atan2\(/;
