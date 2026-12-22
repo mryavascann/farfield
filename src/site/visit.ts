@@ -63,7 +63,8 @@ const account = (story: Story) => `<div class="screen account"><div class="page"
               <ul class="payments"><li><b>${escape(fill(copy.paymentReceived, { value: story.amount, asset: 'USDC' }))}</b><time datetime="${story.receivedAt}">${escape(story.received)}</time>${ext(explorer(story.paid.hash), escape(copy.transactionLink))}</li></ul>
             </div></div>`;
 
-const airplaneSwitch = `<button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="airplane-phone" data-to="switch"><span><span id="airplane-phone">Airplane <br>mode</span><small aria-hidden="true">Off</small></span><span class="track"><span class="knob">${plane}</span></span></button>`;
+/** It belongs to the phone, not to the page under it, and says so. */
+const airplaneSwitch = `<button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="airplane-phone" aria-describedby="phone-setting" data-to="switch"><span class="whose" id="phone-setting">Phone setting</span><span><span id="airplane-phone">Airplane <br>mode</span><small aria-hidden="true">Off</small></span><span class="track"><span class="knob">${plane}</span></span></button>`;
 
 /** Her hand with the phone; the second photograph is the same hand by night. */
 const hand = (phone: string, loading: 'eager' | 'lazy') => `<div class="hand">
@@ -126,7 +127,7 @@ export function visitHtml(story: Story): string {
         <div class="words">
           <p class="first">It makes its own key, offline.</p>
           <div class="moments">
-            <div class="moment moment-key"><p>In the field, the page comes from the officer’s laptop over local <span class="nowrap">Wi-Fi</span>. <b class="cue">Press Create my key.</b></p><p class="go on-phones">${tryIt(' outline')}</p></div>
+            <div class="moment moment-key"><p>In the field, the page can also come from the officer’s laptop over local <span class="nowrap">Wi-Fi</span>. <b class="cue">Press Create my key.</b></p><p class="go on-phones">${tryIt(' outline')}</p></div>
             <div class="moment moment-code"><p>She saves a private backup, then signs one thing: her account may accept USDC. The screen shows a registration QR and four digits.</p><p class="go"><a class="button" href="#table" data-to="#table">Show the officer</a></p></div>
           </div>
         </div>

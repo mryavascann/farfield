@@ -5,6 +5,7 @@
  */
 import evidence from '../../docs/evidence.json';
 import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
+import { copy as phoneCopy } from '../recipient/strings';
 import { AI_LABEL, bytesQr, escape, ext, qrSymbol, sky, SKY_WIDTH, skySizes, txLink } from './html';
 import type { Story } from './story';
 import { visitHtml, visitSymbols } from './visit';
@@ -256,7 +257,7 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
             ${readmeLink}
           </div>
         </div>
-        <p>After the registration reaches the panel, match the four digits, check the programme number and choose <b>Attest</b>. With the laptop online, follow the guide to the comparison, or select the row under <b>Programme manager</b> and choose <b>Send selected</b>. Once online, the open recipient page shows the payment by itself.</p>
+        <p>After the registration reaches the panel, match the four digits, check the programme number and choose <b>Attest</b>. With the laptop online, follow the guide to the comparison, or select the row under <b>Programme manager</b> and choose <b>Send selected</b>. Once online, a recipient page opened from this site shows the payment by itself. After the field setup, <a href="recipient.html">open it here</a> and choose <b>${phoneCopy.restore}</b>.</p>
         <p>For wallets, ${ext(repo ? `${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet` : '#wallets', 'generate an FF1 token')} with the recipient’s own key.</p>
       </div>
     </section>
@@ -296,7 +297,7 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
     </section>
     </main>
 
-    <footer class="end"><p class="wordmark">${name}</p><p>Testnet demo with fictional names. Photographs are AI-generated illustrations. Every screen is from the working demo, with data from the recorded run.</p></footer>
+    <footer class="end"><p class="wordmark">${name}</p><p>Testnet demo with fictional names. Photographs are AI-generated illustrations. The phone and laptop screens are redrawn from the working demo, with values from the recorded run.</p></footer>
     <script>${script}</script>
   </body>
 </html>

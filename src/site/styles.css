@@ -243,6 +243,7 @@ ul { list-style: none; }
   cursor: pointer;
 }
 .switch small { display: block; margin-top: 0.22em; font-size: 0.75em; font-weight: 700; }
+.whose { grid-column: 1 / -1; margin-bottom: 0.4em; font-size: 0.64em; font-weight: 700; line-height: 1; }
 .track { position: relative; width: 1.56em; height: 0.86em; border: 0.042em solid #fff; border-radius: 1em; background: rgba(255, 255, 255, 0.1); font-size: var(--track); transition: background-color 0.3s, border-color 0.3s; }
 .knob { position: absolute; left: 0.055em; top: 0.055em; display: flex; align-items: center; justify-content: center; width: 0.666em; height: 0.666em; border-radius: 50%; background: #fff; color: var(--c2); transition: transform 0.34s cubic-bezier(0.3, 1.35, 0.5, 1), background-color 0.3s, color 0.3s; }
 .knob svg { width: 0.46em; height: 0.46em; fill: currentColor; transition: transform 0.34s; }
@@ -275,12 +276,15 @@ ul { list-style: none; }
   z-index: 7;
   width: calc(var(--u) * 358);
   height: var(--tile);
+  align-content: center;
   padding: 0 calc(var(--u) * 20) 0 calc(var(--u) * 24);
   border-radius: calc(var(--u) * 28);
+  font-size: calc(var(--u) * 30);
   transition: top 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), height 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), opacity 0.25s, visibility 0s;
 }
 .phone[data-screen="welcome"] > .switch, .phone[data-screen="registration"] > .switch { --track: calc(var(--u) * 84); top: calc(var(--u) * 10); height: calc(var(--u) * 106); font-size: calc(var(--u) * 28); }
 .phone[data-screen="signal"] > .switch, .phone[data-screen="account"] > .switch { top: calc(var(--u) * 18); height: calc(var(--u) * 150); }
+.phone[data-screen="welcome"] .whose, .phone[data-screen="registration"] .whose { display: none; }
 .phone[data-screen="registration"] > .switch, .phone[data-screen="account"] > .switch { visibility: hidden; opacity: 0; transition: top 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), opacity 0.25s, visibility 0s 0.25s; }
 .phone > .switch:focus-visible { outline: 5px solid var(--c2); outline-offset: 5px; border-radius: calc(var(--u) * 28); box-shadow: 0 0 0 5px #fff; }
 
@@ -475,8 +479,11 @@ button.attest::after { content: ""; position: absolute; top: -16px; left: -14px;
   .go .button { display: block; width: 100%; padding: 17px 20px; font-size: 19px; text-align: center; }
   .go .button.outline { padding: 14px 20px; }
   .go .aside-link { display: none; }
-  .run-label, .scene-evening .run-label, .scene-table .run-label, .scene-ledger .run-label, .run-label.dark { left: var(--gutter); right: auto; top: auto; bottom: 9px; color: #fff; font-size: min(12.6px, 3.35vw); line-height: 1.32; text-align: left; text-shadow: none; }
-  .ai-label { bottom: 26px; font-size: min(12.6px, 3.35vw); line-height: 1.32; text-shadow: none; }
+  /* Two lines: the label of the run fills the first, and the label of the picture stands at the end of the second. */
+  .run-label, .scene-evening .run-label, .scene-table .run-label, .scene-ledger .run-label, .run-label.dark { left: var(--gutter); right: var(--gutter); top: auto; bottom: 9px; color: #fff; font-size: min(12.6px, 3.25vw); line-height: 1.32; text-align: left; text-shadow: none; }
+  .run-label { max-width: 400px; }
+  .run-label b { display: inline; }
+  .ai-label { bottom: 9px; font-size: min(12.6px, 3.25vw); line-height: 1.32; text-shadow: none; }
   .day { left: 0; right: 0; bottom: var(--strip); width: auto; }
   .day ol { padding: 0; }
   .day li { display: none; }
@@ -584,6 +591,7 @@ button.attest::after { content: ""; position: absolute; top: -16px; left: -14px;
   .go .aside-link { display: none; }
   .scene-table .words { font-size: 13.6px; }
   .scene-ledger .words { width: 236px; }
+  .scene-ledger .ai-label { left: var(--gutter); bottom: 51px; }
   .switch.in-band { --track: 40px; padding: 10px 14px; font-size: 16px; }
 }
 

@@ -24,10 +24,14 @@ export interface RecordedRun {
 /** What the kept ledger record of a transaction says, after it was checked. */
 export interface RecordedOutcome { ledger: number; closedAt: string; successful: boolean }
 
-export function recordedLabel(recordedAt: string): string {
+const label = (what: string, recordedAt: string) => {
   const day = new Date(recordedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  return `Recorded run, ${day}. Real testnet transactions, not live.`;
-}
+  return `${what}, ${day}. Real testnet transactions, not live.`;
+};
+/** Above the screens of the run as they were. */
+export const recordedLabel = (recordedAt: string) => label('Recorded run', recordedAt);
+/** Next to screens that are drawn again with the values of the run. */
+export const valuesLabel = (recordedAt: string) => label('Values from the recorded run', recordedAt);
 
 export const recordedPolicy = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
 

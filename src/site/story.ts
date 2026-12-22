@@ -6,7 +6,7 @@
 import { addressCode } from '../core/address-code';
 import { TESTNET } from '../core/network';
 import { decodeRegistrationToken } from '../core/token';
-import { recordedLabel, type RecordedOutcome, type RecordedRun, type RecordedStep } from './recorded';
+import { valuesLabel, type RecordedOutcome, type RecordedRun, type RecordedStep } from './recorded';
 
 /** A kept ledger record after it was checked, with what it paid and to whom. */
 export interface StoryOutcome extends RecordedOutcome {
@@ -82,5 +82,5 @@ export function storyFacts(run: RecordedRun, outcome: (hash: string) => StoryOut
   const effects = [...comparison.matchAll(/class="effect-mark"[^>]*>[^<]*<\/span><span>([^<]+)</g)].map(([, effect]) => effect!);
   if (!effects.some((effect) => effect.startsWith(`${amount} USDC`))) throw new Error(`the comparison does not show the amount ${amount}`);
 
-  return { label: recordedLabel(run.recordedAt), address, code, token, programme, claimHash, amount, allowance, received, receivedAt, effects, refused: { hash: refused, result }, paid: { hash: paid } };
+  return { label: valuesLabel(run.recordedAt), address, code, token, programme, claimHash, amount, allowance, received, receivedAt, effects, refused: { hash: refused, result }, paid: { hash: paid } };
 }

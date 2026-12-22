@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
 import { SITE_URL } from '../src/core/brand';
 import { copy as panelCopy, fill } from '../src/org/strings';
+import { pageMode } from '../src/recipient/config';
 import { copy as phoneCopy } from '../src/recipient/strings';
 import { EVIDENCE_TXS, LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import type { RecordedRun } from '../src/site/recorded';
@@ -137,7 +138,7 @@ describe('landing page', () => {
     // The hand and its front are parts of a picture whose content is told in words.
     expect([...described].sort()).toEqual(['hold', 'table', 'team-table', 'valley-evening', 'valley-morning', 'valley-night']);
     expect(html).toContain('Testnet demo with fictional names.');
-    expect(html).toContain('Every screen is from the working demo');
+    expect(html).toContain('The phone and laptop screens are redrawn from the working demo, with values from the recorded run.');
   });
 
   it('says in every scene of the visit that the run is recorded, with the values of the record', () => {
@@ -167,6 +168,21 @@ describe('landing page', () => {
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain(fill(phoneCopy.showCode, values));
     expect(page()).toMatch(new RegExp(`${panelCopy.askCode.split('{code}')[0]!.trim()}<strong>${story.code}\\?</strong>`));
+  });
+
+  it('says where the page comes from and where the balance can be seen', () => {
+    // A page from the officer's laptop stays offline (`pageMode`), so only the online page finds the balance by itself.
+    expect(pageMode(false, { backedUp: true })).toBe('offline');
+    const text = words(page()).replace(/\s+/g, ' ');
+    expect(text).toContain('In the field, the page can also come from the officer’s laptop over local Wi-Fi.');
+    expect(text).toContain('Once online, a recipient page opened from this site shows the payment by itself.');
+    expect(text).toContain(`After the field setup, open it here and choose ${phoneCopy.restore}.`);
+    expect(text).not.toContain('the open recipient page shows');
+  });
+
+  it('marks the airplane mode switch as a setting of the phone, not a part of the product', () => {
+    const evening = scenes(page())[0]!.body;
+    expect(evening).toMatch(/role="switch"[^>]* aria-describedby="phone-setting"[\s\S]*id="phone-setting">Phone setting</);
   });
 
   it('works without the script: nothing to press that would do nothing', () => {

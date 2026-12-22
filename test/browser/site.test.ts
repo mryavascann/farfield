@@ -389,6 +389,37 @@ describe('every window', () => {
     expect(page.errors).toEqual([]);
   });
 
+  it.each([
+    [320, 568], [320, 640], [344, 720], [360, 740], [375, 667], [390, 844], [430, 932], [600, 960], [844, 390], [667, 375], [568, 320], [1024, 768], [1440, 900],
+  ])('%i × %i keeps the two labels of a scene whole and apart', async (width, height) => {
+    await open(width, height);
+    const found: Record<string, string[]> = {};
+    for (const point of (await live()) ? [0, 0.22, 0.74, 1.16, 1.55] : SCENES) {
+      if (typeof point === 'number') await scrollToPoint(point);
+      else await page.run((id) => document.getElementById(id)!.scrollIntoView({ behavior: 'instant', block: 'end' }), point);
+      const problems = await page.run(() => {
+        const seen = (e: Element) => getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0;
+        const lines = (selector: string) => [...document.querySelectorAll(selector)].filter(seen).flatMap((e) => {
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          return [...range.getClientRects()].filter((box) => box.width > 2 && box.bottom > 0 && box.top < innerHeight);
+        });
+        const [run, picture] = [lines('.run-label'), lines('.ai-label')];
+        const controls = [...document.querySelectorAll('.stage .button, .stage .switch, .stage .receipt')].filter(seen).map((e) => e.getBoundingClientRect());
+        // Boxes of lines that follow each other overlap by a pixel or two; their letters do not.
+        const meet = (a: DOMRect, b: DOMRect, room = 0) => a.left < b.right + room && b.left < a.right + room && a.top < b.bottom - 3 && b.top < a.bottom - 3;
+        return [
+          ...(run.length && picture.length ? [] : ['a label is missing']),
+          ...(run.some((a) => picture.some((b) => meet(a, b, 8))) ? ['the labels meet'] : []),
+          ...([...run, ...picture].some((a) => controls.some((b) => meet(a, b))) ? ['a label is under a control'] : []),
+          ...([...run, ...picture].some((a) => a.left < 0 || a.right > innerWidth) ? ['a label leaves the window'] : []),
+        ];
+      });
+      if (problems.length) found[point] = problems;
+    }
+    expect(found).toEqual({});
+  });
+
   it.each([[320, 640], [390, 844], [768, 1024], [1440, 900], [1920, 1080]])('%i × %i keeps the words readable on the photographs', async (width, height) => {
     await open(width, height);
     // Pictures are taken at once, so nothing may be on its way from one colour to another.
