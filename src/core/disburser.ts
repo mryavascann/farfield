@@ -27,6 +27,7 @@ import {
   type Transaction,
 } from '@stellar/stellar-sdk';
 import { contractEventsBytes, type TxMetrics } from './limits';
+import { prepareWithRoom, resourceFeeWithRoom } from './rent';
 import { submitAndWait, type SubmitResult } from './submit';
 
 /** Error codes of `contracts/disburser/src/types.rs`. */
@@ -276,7 +277,7 @@ export class Disburser {
   readonly server: rpc.Server;
   readonly networkPassphrase: string;
   readonly contractId: string;
-  /** Inclusion fee in stroops added to the minimum resource fee. */
+  /** Inclusion fee in stroops, on top of the resource fee. */
   inclusionFee = 100_000n;
   /** Admin signature lifetime in ledgers after the simulated ledger. */
   adminAuthLedgers = 100;
@@ -298,7 +299,7 @@ export class Disburser {
         .setTimeout(120)
         .addOperation(op)
         .build();
-      const prepared = await p.server.prepareTransaction(tx);
+      const prepared = await prepareWithRoom(p.server, tx);
       prepared.sign(p.deployer);
       return submitAndWait(p.server, prepared);
     };
@@ -446,9 +447,10 @@ export class Disburser {
     if (rpc.Api.isSimulationRestore(enforced)) throw new SimulationFailed('enforce', 'ledger entries must be restored first');
     const ok = enforced as rpc.Api.SimulateTransactionSuccessResponse;
 
-    const data = ok.transactionData.build();
-    const fee = (BigInt(ok.minResourceFee) + this.inclusionFee).toString();
-    const tx = build(auth, data, fee);
+    const simulatedFee = BigInt(ok.minResourceFee);
+    const data = ok.transactionData.setResourceFee(await resourceFeeWithRoom(this.server, simulatedFee, this.inclusionFee)).build();
+    // The builder adds the resource fee to the inclusion fee.
+    const tx = build(auth, data, this.inclusionFee.toString());
     tx.sign(sender);
 
     const fp = data.resources.footprint;
@@ -463,7 +465,7 @@ export class Disburser {
       writeBytes: data.resources.writeBytes,
       txSizeBytes: tx.toEnvelope().toXdr().length,
       contractEventsBytes: contractEventsBytes(ok.events) + retBytes,
-      resourceFee: BigInt(String(data.resourceFee)),
+      resourceFee: simulatedFee,
     };
     const authorizers = auth.map((e) => authEntryAddress(e) ?? `source:${sender.publicKey()}`);
     return { fn, tx, metrics, events: ok.events, authorizers };

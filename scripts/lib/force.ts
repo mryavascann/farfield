@@ -214,7 +214,7 @@ export async function forceSubmit(d: Disburser, c: ForcedCall): Promise<{ simula
     .build();
 
   const source = await d.server.getAccount(c.sender.publicKey());
-  const tx = buildTx(d, source, c.fn, c.args, auth, data, (resourceFee + 10_000n).toString());
+  const tx = buildTx(d, source, c.fn, c.args, auth, data, '10000');
   tx.sign(c.sender);
   const sent = await d.server.sendTransaction(tx);
   if (sent.status !== 'PENDING') {
