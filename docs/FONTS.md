@@ -1,16 +1,17 @@
 # Embedded fonts
 
-The organisation panel and the recipient page carry their fonts inside the page, so they look the same without internet and ask no font service for anything. The files are in [`src/fonts`](../src/fonts), and the build puts them into each page.
+The site's pages, the organisation panel and the recipient page carry their fonts inside the page, so they look the same without internet and ask no font service for anything. The files are in [`src/fonts`](../src/fonts), and the build puts them into each page.
 
 | File | Font | Used for |
 |---|---|---|
-| `archivo-extracondensed-black.woff2` | Archivo 2.001, width 62, weight 900 | Codes, amounts and headings on both pages |
-| `nunito-bold.woff2` | Nunito 3.602, weight 700 | Text of the organisation panel |
-| `nunito-extrabold.woff2` | Nunito 3.602, weight 800 | Labels and buttons of the organisation panel |
+| `archivo-extracondensed-black.woff2` | Archivo 2.001, width 62, weight 900 | Codes, amounts and headings on every page |
+| `nunito-medium.woff2` | Nunito 3.602, weight 500 | Text of the landing page and the recorded run |
+| `nunito-bold.woff2` | Nunito 3.602, weight 700 | Text of the organisation panel; labels of the landing page and the recorded run |
+| `nunito-extrabold.woff2` | Nunito 3.602, weight 800 | Labels and buttons of the organisation panel, the landing page and the recorded run |
 
 Text on the recipient page uses the phone's own font. So do headings in the ten languages that need letters Archivo's file does not have; `src/recipient/styles.css` lists them.
 
-Both fonts are under the SIL Open Font License 1.1, not under this repository's MIT licence. The files are Modified Versions: Archivo was fixed at one width and one weight, all three were cut to the characters below, and hinting was removed. Neither font has a Reserved Font Name.
+Both fonts are under the SIL Open Font License 1.1, not under this repository's MIT licence. The files are Modified Versions: Archivo was fixed at one width and one weight, all four were cut to the characters below, and hinting was removed. Neither font has a Reserved Font Name.
 
 - Archivo: Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
 - Nunito: Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)
@@ -26,6 +27,8 @@ pyftsubset archivo.ttf --flavor=woff2 --no-hinting --layout-features=kern,ccmp,l
 pyftsubset Nunito-Bold.woff2 --flavor=woff2 --no-hinting --layout-features=kern,ccmp \
   --unicodes=20-7E,A0,B7,2013,2014,2018,2019,201C,201D,2026
 ```
+
+`Nunito-ExtraBold.woff2` is cut with the same options. `Nunito-Medium.woff2` also keeps `F2`, the ò in Kreyòl.
 
 ## Licence
 

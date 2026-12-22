@@ -9,14 +9,17 @@ import { build } from 'esbuild';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** The stylesheet with every font file it names embedded in it. The pages' policies allow no other font. */
-async function inlineStyles(file: string): Promise<string> {
+const EMBEDDED = { woff2: 'font/woff2', webp: 'image/webp' };
+
+/** The stylesheet with every font and image file it names embedded in it. The pages' policies allow no other font. */
+export async function inlineStyles(file: string): Promise<string> {
   const styles = await readFile(file, 'utf8');
-  const fonts = new Map<string, string>();
-  for (const [, path] of styles.matchAll(/url\("([^"]+\.woff2)"\)/g)) {
-    fonts.set(path!, (await readFile(resolve(dirname(file), path!))).toString('base64'));
+  const named = /url\("([^"]+\.(woff2|webp))"\)/g;
+  const files = new Map<string, string>();
+  for (const [, path] of styles.matchAll(named)) {
+    files.set(path!, (await readFile(resolve(dirname(file), path!))).toString('base64'));
   }
-  return styles.replace(/url\("([^"]+\.woff2)"\)/g, (_, path: string) => `url(data:font/woff2;base64,${fonts.get(path)})`);
+  return styles.replace(named, (_, path: string, type: keyof typeof EMBEDDED) => `url(data:${EMBEDDED[type]};base64,${files.get(path)})`);
 }
 
 /** `entry` replaces the page's own script; the browser tests draw their screens in the real page this way. */

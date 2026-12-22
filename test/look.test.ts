@@ -7,6 +7,7 @@ import { contentSecurityPolicy } from '../server/kiosk-server';
 import { testnetConnectSources } from '../src/core/network';
 import { strings, type Language } from '../src/recipient/strings';
 import { siteIndexCsp } from '../src/site/page';
+import { recordedPolicy } from '../src/site/recorded';
 
 const read = (name: string) => readFileSync(resolve(ROOT, name), 'utf8');
 const FONTS = readdirSync(resolve(ROOT, 'src/fonts'));
@@ -16,6 +17,7 @@ describe('content security policy', () => {
   const testnet = `'self' ${services.join(' ')}`;
   it.each<[string, string, string | undefined]>([
     ['the landing page', siteIndexCsp(), undefined],
+    ['the recorded run', recordedPolicy(), undefined],
     ['the hosted panel', siteCsp(), testnet],
     ['the hosted recipient page', siteCsp(true), testnet],
     ['the laptop’s pages on the local network', contentSecurityPolicy(false, services), "'self'"],
@@ -107,10 +109,10 @@ function rules(css: string): { around: string[]; selector: string; body: string 
   return found;
 }
 
-describe.each(['src/org/styles.css', 'src/recipient/styles.css'])('%s on an older browser', (file) => {
+describe.each(['src/org/styles.css', 'src/recipient/styles.css', 'src/site/base.css', 'src/site/recorded.css'])('%s on an older browser', (file) => {
   const all = rules(read(file));
   const asked = ({ around }: { around: string[] }) => around.some((rule) => rule.startsWith('@supports'));
-  const NEW = /\d(?:svh|dvh|lvh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b|color-mix\(/;
+  const NEW = /\d(?:svh|dvh|lvh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b|color-mix\(|atan2\(/;
 
   it('states an older value next to every newer one', () => {
     for (const rule of all.filter((item) => !asked(item))) {

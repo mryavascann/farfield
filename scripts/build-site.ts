@@ -17,7 +17,7 @@ import { testnetPanelConfig } from '../src/org/config';
 import { SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import { recordedRunHtml, type RecordedRun } from '../src/site/recorded';
 import { checkFrozen, readFrozen } from './lib/frozen';
-import { bundlePage, ROOT } from './lib/page';
+import { bundlePage, inlineStyles, ROOT } from './lib/page';
 
 const OUT = resolve(ROOT, 'site');
 const WASM = resolve(ROOT, 'contracts/disburser/artifacts/disburser.wasm');
@@ -78,11 +78,13 @@ async function indexHtml(): Promise<string> {
 
 /** Every transaction the recorded run shows is checked against its ledger record; one that does not hold stops the build. */
 async function recordedHtml(): Promise<string> {
-  const [run, base, own, script] = await Promise.all(
-    ['recorded-run.json', 'styles.css', 'recorded.css', 'recorded-page.js'].map((name) => readFile(resolve(SITE_SRC, name), 'utf8')));
-  return recordedRunHtml({
-    run: JSON.parse(run!) as RecordedRun, outcome: (hash) => checkFrozen(hash, readFrozen(hash)), styles: `${base}\n${own}`, script: script!, repoUrl: REPO_URL,
-  });
+  const styleSheets = async (...names: string[]) => (await Promise.all(names.map((name) => inlineStyles(resolve(SITE_SRC, name))))).join('\n');
+  const [styles, script, run] = await Promise.all([
+    styleSheets('base.css', 'recorded.css'),
+    readFile(resolve(SITE_SRC, 'recorded-page.js'), 'utf8'),
+    readFile(resolve(SITE_SRC, 'recorded-run.json'), 'utf8'),
+  ]);
+  return recordedRunHtml({ run: JSON.parse(run) as RecordedRun, outcome: (hash) => checkFrozen(hash, readFrozen(hash)), styles, script, repoUrl: REPO_URL });
 }
 
 function pngChunk(type: string, data: Buffer): Buffer {

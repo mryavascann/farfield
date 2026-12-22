@@ -1,0 +1,84 @@
+/*
+ * What the landing page and the recorded run share: fonts, colours and the pieces both have.
+ * The colours are those of the valley in the photographs: a morning sky, the night and a lit window.
+ *
+ * Fonts: Archivo, Copyright 2020 The Archivo Project Authors; Nunito, Copyright 2014 The Nunito
+ * Project Authors; both under the SIL Open Font License 1.1. See docs/FONTS.md.
+ */
+@font-face {
+  font-family: "Archivo";
+  src: url("../fonts/archivo-extracondensed-black.woff2") format("woff2");
+  font-weight: 900;
+  font-display: block;
+}
+@font-face {
+  font-family: "Nunito";
+  src: url("../fonts/nunito-medium.woff2") format("woff2");
+  font-weight: 500;
+  font-display: block;
+}
+@font-face {
+  font-family: "Nunito";
+  src: url("../fonts/nunito-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: block;
+}
+@font-face {
+  font-family: "Nunito";
+  src: url("../fonts/nunito-extrabold.woff2") format("woff2");
+  font-weight: 800;
+  font-display: block;
+}
+
+:root {
+  --c1: #e4edf3; /* morning sky */
+  --c2: #052c38; /* night */
+  --c3: #f5ba4d; /* a lit window: the action to take */
+  --c3-bright: #ffd07a;
+  --muted: #35525c;
+  --line: #b0c0c8;
+  --dark-muted: #c0ced5;
+  --dark-line: #3b5a65;
+  --deep: #031d26;
+  --ok: #12654a;
+  --err: #a3391d;
+
+  --font-head: "Archivo", "Arial Narrow", "Roboto Condensed", "sans-serif-condensed", sans-serif;
+  --font-body: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-code: ui-monospace, "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --gutter: clamp(20px, 4.4vw, 96px);
+  --radius: 6px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-top: 64px; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--c1); color: var(--c2); font: 500 1.125rem/1.55 var(--font-body); }
+img { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+
+.wordmark {
+  display: inline-block;
+  padding: 8px 0;
+  color: inherit;
+  font: 900 clamp(34px, 2.3vw, 44px)/1 var(--font-head);
+  font-stretch: condensed;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Two colours: the white one shows on dark ground, the dark one on light. */
+:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 3px var(--c2), 0 0 0 9px var(--c2);
+}

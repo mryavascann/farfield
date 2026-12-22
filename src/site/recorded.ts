@@ -29,6 +29,8 @@ export function recordedLabel(recordedAt: string): string {
   return `Recorded run, ${day}. Real testnet transactions, not live.`;
 }
 
+export const recordedPolicy = () => "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
+
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 /** Nothing on a recorded screen can be reached with the keyboard; the page's style does the same for a pointer. */
 const still = (html: string) => html.replace(/<(a|button|input|select|summary|textarea)(?=[\s>])/g, '<$1 tabindex="-1"');
@@ -49,14 +51,14 @@ export function recordedRunHtml(input: {
     }),
   }));
   const data = JSON.stringify({ styles: run.styles, steps }).replace(/</g, '\\u003c');
-  const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
   return `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="${policy}">
+    <meta http-equiv="Content-Security-Policy" content="${recordedPolicy()}">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#f5ba4d">
     <link rel="icon" href="data:,">
     <title>Recorded run · ${escape(PRODUCT_NAME)}</title>
     <style>${styles}</style>
