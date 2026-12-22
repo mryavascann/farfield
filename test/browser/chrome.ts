@@ -121,7 +121,7 @@ export class Page {
   front(): Promise<unknown> { return this.send('Page.bringToFront'); }
 
   /** Scroll to the first enabled match (a selector, or the exact text of a button, link or label) and click it. */
-  async click(match: { selector: string } | { text: string }, timeout?: number): Promise<void> {
+  async click(match: { selector: string } | { text: string }, timeout?: number, times = 1): Promise<void> {
     const find = () => this.run((m) => {
       const found = 'selector' in m ? [...document.querySelectorAll<HTMLElement>(m.selector)]
         : [...document.querySelectorAll<HTMLElement>('button, a, label, summary')].filter((e) => e.innerText.trim() === m.text);
@@ -140,10 +140,22 @@ export class Page {
       last = await find();
       return before && last && before.x === last.x && before.y === last.y ? last : undefined;
     }, `something to click: ${JSON.stringify(match)}`, timeout);
-    for (const type of ['mousePressed', 'mouseReleased']) {
-      await this.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    for (let clickCount = 1; clickCount <= times; clickCount++) {
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await this.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
+      }
     }
     this.clicks++;
+  }
+
+  /** Two presses on the same spot, whatever the first one moved there. */
+  doubleClick(match: { selector: string } | { text: string }): Promise<void> { return this.click(match, undefined, 2); }
+
+  /** Enter pressed once and held down long enough to repeat. */
+  async holdEnter(repeats: number): Promise<void> {
+    const enter = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
+    for (let i = 0; i <= repeats; i++) await this.send('Input.dispatchKeyEvent', { type: 'keyDown', ...enter, autoRepeat: i > 0 });
+    await this.send('Input.dispatchKeyEvent', { type: 'keyUp', ...enter, text: undefined });
   }
 
   /** Replace what the focused field holds, through the browser's own text input. */

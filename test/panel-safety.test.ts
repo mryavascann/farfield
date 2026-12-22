@@ -87,7 +87,7 @@ async function org(paid = false) {
   return register(state, key, paid, id);
 }
 const bound = { recipient: who, tranchesPaid: 1, bound: true, totalPaid: 1n };
-async function boot(initial: OrgState | string | null, unavailable = false) {
+async function boot(initial: OrgState | string | null, unavailable = false, served: 'hosted' | 'kiosk' = 'hosted') {
   vi.resetModules();
   const data = new Map<string, string>();
   if (initial !== null) data.set(STORAGE_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial));
@@ -96,7 +96,7 @@ async function boot(initial: OrgState | string | null, unavailable = false) {
     setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k),
   };
   const root = new ElementStub();
-  const config = { textContent: JSON.stringify(testnetPanelConfig('hosted', 'a'.repeat(64))) };
+  const config = { textContent: JSON.stringify(testnetPanelConfig(served, 'a'.repeat(64))) };
   const field = (name: string) => root.all().find((e) => e.id === name);
   const doc = Object.assign(new EventTarget(), {
     hidden: false, createElement: () => new ElementStub(),
@@ -149,6 +149,37 @@ it('clears the previous claim preview and warns at the programme number until co
   expect(p.field('ref-' + who + '-error')?.textContent || '').toBe('');
   p.h.attest(who);
   expect(p.saved().registrations[0]?.status).toBe('attested');
+});
+
+async function waiting(...keys: Keypair[]): Promise<OrgState> {
+  let state: OrgState = { ...await org(), registrations: [] };
+  for (const k of keys) state = addRegistration(state, await token(k, 200), 'paste', now, check).state;
+  return state;
+}
+
+it('signs the number written on the card, also after another card was typed in', async () => {
+  const [a, b] = [Keypair.random(), Keypair.random()];
+  const p = await boot(await waiting(a, b));
+  p.h.showView('officer');
+  const shown = (k: Keypair) => p.field(`ref-${k.publicKey()}`)!.value;
+  expect([shown(a), shown(b)]).toEqual(['HH-0001', 'HH-0002']);
+  p.h.refDraft(a.publicKey(), 'HH-0042'); // frees HH-0001; the other card still shows HH-0002
+  const read = shown(b);
+  p.h.attest(b.publicKey());
+  expect(p.saved().registrations[1]).toMatchObject({ status: 'attested', ref: read });
+});
+
+it('leaves the programme number to the officer on the field panel', async () => {
+  const p = await boot(await waiting(key), false, 'kiosk');
+  p.h.showView('officer');
+  expect(p.field('ref-' + who)?.value).toBe('');
+  expect(p.field('ref-' + who + '-error')?.textContent).toBe('');
+  p.h.attest(who);
+  expect(p.saved().registrations[0]?.status).toBe('received');
+  expect(p.field('ref-' + who + '-error')?.textContent).toMatch(/programme number/i);
+  p.h.refDraft(who, 'KZ-7781');
+  p.h.attest(who);
+  expect(p.saved().registrations[0]).toMatchObject({ status: 'attested', ref: 'KZ-7781' });
 });
 
 it('reports a failed claim derivation at the field on preview and attestation', async () => {

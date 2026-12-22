@@ -366,8 +366,11 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   // ---------------------------------------------------------------- officer
 
+  const programmeNumber = (org: OrgState, recipient: string) =>
+    programmeNumbers(org, ui.refDrafts, config.served === 'hosted')[recipient] ?? '';
+
   function checkedClaim(org: OrgState, recipient: string) {
-    const raw = programmeNumbers(org, ui.refDrafts)[recipient] ?? '';
+    const raw = programmeNumber(org, recipient);
     const problem = checkRef(org, raw, recipient);
     if (problem) return { error: {
       empty: copy.refEmpty, 'too-long': copy.refTooLong, 'in-use': copy.refInUse, control: copy.refControl,
@@ -381,7 +384,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   function updateHash(recipient: string): void {
-    const result = state && ui.refDrafts[recipient] !== '' ? checkedClaim(state, recipient) : undefined;
+    const result = state && programmeNumber(state, recipient) !== '' ? checkedClaim(state, recipient) : undefined;
     showClaimHash(recipient, result?.claim ?? null, ui.refErrors[recipient] ?? result?.error);
   }
 
@@ -389,6 +392,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
     if (!state || !storage.current()) return;
     const reg = findRegistration(state, recipient);
     if (!reg || reg.status !== 'received') return;
+    // Sign what the card says. The next unused example may have changed since the card was drawn.
+    const field = document.getElementById(`ref-${recipient}`) as HTMLInputElement | null;
+    if (field) ui.refDrafts[recipient] ??= field.value;
     const result = checkedClaim(state, recipient);
     if (result.error !== undefined) {
       ui.refErrors[recipient] = result.error;

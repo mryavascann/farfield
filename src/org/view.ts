@@ -558,7 +558,7 @@ function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
   section.append(el('h3', `${copy.newTitle} (${received.length})`));
   if (!received.length) section.append(para(copy.noNew, undefined, 'empty'));
   const list = el('ul', undefined, 'cards');
-  const numbers = programmeNumbers(s, ui.refDrafts);
+  const numbers = programmeNumbers(s, ui.refDrafts, vm.config.served === 'hosted');
   for (const r of received) list.append(drawReceived(r, numbers[r.recipient]!, vm, h));
   if (received.length) section.append(list);
 
@@ -606,7 +606,7 @@ function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handler
   const form = el('form', undefined, 'attest');
   const id = idFor('ref', r.recipient);
   const input = textInput(number, (v) => h.refDraft(r.recipient, v), { invalid: !!ui.refErrors[r.recipient] });
-  const f = field(id, copy.refLabel, input, copy.refHint);
+  const f = field(id, copy.refLabel, input, vm.config.served === 'hosted' ? copy.refHint : copy.refHintField);
   const err = para(ui.refErrors[r.recipient] ?? '', undefined, 'field-error');
   err.id = `${id}-error`;
   err.hidden = !err.textContent;
@@ -621,6 +621,9 @@ function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handler
   submit.className = 'primary';
   submit.id = idFor('attest', r.recipient);
   form.append(f, hashLine, submit);
+  // One decision per press: after the first, the next person's button may sit under the same pointer or key.
+  submit.addEventListener('click', (e) => { if (e.detail > 1) e.preventDefault(); });
+  form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     h.attest(r.recipient);

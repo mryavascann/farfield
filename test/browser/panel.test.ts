@@ -10,6 +10,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { Keypair } from '@stellar/stellar-sdk/base';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { buildSite } from '../../scripts/build-site';
+import { keypairFromMnemonic } from '../../src/core/mnemonic';
 import { TESTNET, USDC } from '../../src/core/network';
 import { SETUP_STEPS } from '../../src/core/org-setup';
 import { encodeRegistrationToken } from '../../src/core/token';
@@ -115,6 +116,29 @@ it('draws an error box only when there is an error to read', async () => {
   expect(browser.refused).toEqual([]);
 });
 
+it('attests one person per decision, not per double click or held key', async () => {
+  let state = organisation();
+  const people: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const next = await withRegistration(state);
+    ({ state } = next);
+    people.push(next.recipient);
+  }
+  await openPanel(state);
+  const attested = () => panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).registrations.filter((r) => r.status === 'attested').length, STORAGE_KEY);
+  // Enter held on the guide's button moves the focus to the first card, and no further.
+  await panel.run((id) => document.getElementById(id)!.focus(), 'guide-go');
+  await panel.holdEnter(5);
+  expect(await panel.run(() => document.activeElement!.id)).toBe(`ref-${people[0]}`);
+  expect(await attested()).toBe(0);
+
+  await panel.click({ selector: `#attest-${people[0]}` });
+  expect(await attested()).toBe(1);
+  // With the notice on screen the next card's button lands where this one was.
+  await panel.doubleClick({ selector: `#attest-${people[1]}` });
+  expect(await attested()).toBe(2);
+});
+
 /** Where an element is in the window, and which element has the focus. */
 const place = (page: Page, id: string) => page.run((name) => {
   const box = document.getElementById(name)?.getBoundingClientRect();
@@ -187,4 +211,19 @@ it('leads one person with two tabs from the guide to the comparison, and the mon
   await recipient.waitText(words.secondPerson);
   expect(await saved('farfield/v1')).toBe(first);
   expect([...panel.errors, ...recipient.errors, ...browser.refused]).toEqual([]);
+});
+
+it('never writes over a key that another tab saved in the meantime', async () => {
+  const tab = browser.pages[0]!;
+  await tab.goto(`${origin}/blank`);
+  await tab.run(() => { localStorage.clear(); localStorage.setItem('farfield/lang', 'en'); });
+  await tab.goto(`${origin}/recipient.html?stale`);
+  await tab.waitText(words.onlineWelcome);
+  const words12 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+  const record = JSON.stringify({ mnemonic: words12, recipient: keypairFromMnemonic(words12).publicKey(), backedUp: true });
+  // What a second tab does after this page was drawn.
+  await tab.run((value) => localStorage.setItem('farfield/v1', value), record);
+  await tab.click({ text: words.createKey });
+  await tab.waitText(words.accountTitle);
+  expect(await tab.run(() => (JSON.parse(localStorage.getItem('farfield/v1')!) as { mnemonic: string }).mnemonic)).toBe(words12);
 });

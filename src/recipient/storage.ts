@@ -32,10 +32,13 @@ export function createRecipientStorage(
   let status: StorageStatus = 'unavailable';
   let record: RecipientRecord | null = null;
   let corrupt: string | undefined;
+  let raw: string | null = null;
+  let replaced = false;
   try {
     const candidate = getStorage();
     const json = candidate.getItem(key);
     storage = candidate;
+    raw = json;
     if (json === null) status = 'missing';
     else {
       try {
@@ -49,16 +52,30 @@ export function createRecipientStorage(
     }
   } catch { /* Use memory when storage cannot be read. */ }
 
+  /** Another tab saved something else since this page last read or wrote. A cleared slot is not a conflict. */
+  function savedElsewhere(): boolean {
+    try {
+      const now = storage?.getItem(key) ?? null;
+      return now !== null && now !== raw;
+    } catch { return false; }
+  }
+
   return {
+    /** The last save was refused because another tab holds a different record: read the page again. */
+    get replaced() { return replaced; },
     get persistent() { return status === 'valid' || status === 'missing'; },
     get status() { return status; },
     load: () => record,
     save(next: RecipientRecord | null, confirmedRecovery = false): boolean {
+      replaced = savedElsewhere();
+      if (replaced) return false;
       if (status === 'corrupt' && (!confirmedRecovery || !next)) return false;
       try {
         if (corrupt !== undefined) storage?.setItem(corruptKey, corrupt);
-        if (next) storage?.setItem(key, JSON.stringify(next));
+        const json = next && JSON.stringify(next);
+        if (json) storage?.setItem(key, json);
         else storage?.removeItem(key);
+        raw = json;
         status = storage ? (next ? 'valid' : 'missing') : 'unavailable';
         corrupt = undefined;
       } catch {

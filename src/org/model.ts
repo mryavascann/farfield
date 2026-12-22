@@ -311,6 +311,8 @@ export function addRegistration(state: OrgState, text: string, source: Registrat
     }
     const replaced: Registration = { recipient: existing.recipient, addressCode: existing.addressCode,
       token, validUntilLedger: decoded.validUntilLedger, receivedAt: now, source, status: 'received', payments: [] };
+    // The same person renews: the officer finds the number again, and still has to attest it.
+    if (existing.ref !== undefined) replaced.ref = existing.ref;
     const next = withRegistration(state, replaced);
     next.retiredTokens = [...(state.retiredTokens ?? []), tokenId(existing.token)];
     return { state: next, registration: replaced, changed: true };
@@ -352,8 +354,11 @@ export function checkRef(state: OrgState, ref: string, recipient: string): RefPr
   return holder ? 'in-use' : null;
 }
 
-/** The number in each new registration's field: what the officer typed, or the next unused example. */
-export function programmeNumbers(state: OrgState, typed: Readonly<Record<string, string>>): Record<string, string> {
+/**
+ * The number in each new registration's field: what the officer typed, the person's own number after a
+ * renewal, or the next unused example where the people are examples too.
+ */
+export function programmeNumbers(state: OrgState, typed: Readonly<Record<string, string>>, examples: boolean): Record<string, string> {
   const received = byStatus(state, 'received');
   const used = new Set([...state.registrations.map((r) => r.ref), ...received.map((r) => normalizeRef(typed[r.recipient] ?? ''))]);
   let last = 0;
@@ -362,7 +367,7 @@ export function programmeNumbers(state: OrgState, typed: Readonly<Record<string,
     do ref = `HH-${String(++last).padStart(4, '0')}`; while (used.has(ref));
     return ref;
   };
-  return Object.fromEntries(received.map((r) => [r.recipient, typed[r.recipient] ?? example()]));
+  return Object.fromEntries(received.map((r) => [r.recipient, typed[r.recipient] ?? r.ref ?? (examples ? example() : '')]));
 }
 
 /** Unpaid, and nothing seen so far rules out a first payment that fails and a second that opens the account. */

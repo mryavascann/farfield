@@ -415,12 +415,12 @@ async function presignedClassic(ctx: Ctx): Promise<FlowResult> {
 
     // Two ledgers later neither refused hash exists, and the second address was not opened.
     const refusedAt = await latestLedger();
-    await waitFor(latestLedger, (ledger) => ledger >= refusedAt + 2);
+    const checkedAt = await waitFor(latestLedger, (ledger) => ledger >= refusedAt + 2);
     const found = await Promise.all([changed, stale].map(({ hash }) => rpcServer.getTransaction(hash)));
     f.check(
-      found.every(({ status }) => status === 'NOT_FOUND') && !(await accountExists(second.recipient)),
+      checkedAt >= refusedAt + 2 && found.every(({ status }) => status === 'NOT_FOUND') && !(await accountExists(second.recipient)),
       'two ledgers later the network has no record of either refused transaction, and the second address is still not an account',
-      `refused transactions: ${found.map(({ status }) => status).join(', ')}`,
+      `refused transactions ${checkedAt - refusedAt} ledgers later: ${found.map(({ status }) => status).join(', ')}`,
     );
     f.details.refusals = { changedAmount: changed.refused, usedSequence: stale.refused };
   } catch (e) {

@@ -233,7 +233,10 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
   }
 
   function save(next: RecipientRecord, confirmedRecovery = false): boolean {
-    if (!people.storage.save(next, confirmedRecovery)) return false;
+    if (!people.storage.save(next, confirmedRecovery)) {
+      if (people.storage.replaced) window.location.reload();
+      return false;
+    }
     if (record?.recipient !== next.recipient) forgetAccount();
     record = next;
     code = addressCode(next.recipient);

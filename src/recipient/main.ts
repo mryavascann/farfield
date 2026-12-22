@@ -100,6 +100,7 @@ function start(root: HTMLElement, config: RecipientConfig, preference: LanguageP
     const next = transition(state, action);
     if (next === state) return;
     if (next.record !== state.record && !storage.save(next.record)) {
+      if (storage.replaced) return window.location.reload();
       error = 'resetStorageError';
       render();
       return;

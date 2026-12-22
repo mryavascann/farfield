@@ -14,7 +14,7 @@ The [README](../README.md#try-it-yourself) has the two shortest routes: two tabs
 1. **Phone.** Open the [recipient page](https://www.farfield.cash/recipient.html) while online and wait for **Ready offline on this phone**. The first visit needs internet. Turn on airplane mode, switch off Wi-Fi if it stays on, then close the tab and reopen the same address. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**.
 2. **Laptop.** With the phone still in airplane mode, leave the registration QR on screen. In the [HTTPS organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation** and wait for **Organisation ready.** Use **Scan QR** in **Field officer** to scan the registration QR with the laptop camera. Keep the backup card private.
 
-Follow [steps 6–7 of the field walkthrough](#field-setup-no-internet-at-all) to attest and pay. Once the phone is online with the recipient page open, the balance appears within seconds. **Refresh** reads it at once.
+Follow [steps 6–7 of the field walkthrough](#field-setup-no-internet-at-all) to attest and pay. Once the phone is online with the recipient page open, the balance appears by itself, usually within half a minute. **Refresh** reads it at once.
 
 If the page says **This browser could not save the page for offline use**, try it in Chrome or Safari itself rather than inside another app.
 
@@ -41,7 +41,7 @@ For local runs, use Node.js 22.12 or newer and run `npm install` once from the r
    ![Field officer view with an incoming registration and the signature inspector](img/officer-inbox.png)
 
    *The officer's inbox: the same code, the address and what the recipient signed.*
-6. Keep the example **Programme number** or enter an unused one such as `HH-0042`, then choose **Attest**. The phone can now be switched off.
+6. Enter a **Programme number** such as `HH-0042`, then choose **Attest**. The hosted panel fills in an example. The phone can now be switched off.
 7. With the laptop online, choose **Go to the comparison** in the guide. **Send a plain USDC payment** fails on the ledger, and **Open and pay in one transaction** opens the same address and pays it. To pay directly instead, see [Paying without the comparison](#paying-without-the-comparison).
 8. Under **Paid**, enter a second amount and choose **Pay next tranche**. The payment count increases without another scan.
 
@@ -65,7 +65,7 @@ The comparison needs a registration that has not been paid, so run it before **S
 
 ## A second person in the same browser
 
-On the hosted site, once the panel has the first registration, the recipient page offers **Register another person (demo)** while the panel is open in another tab. The first person's key stays where it is: **Back to the first person** returns to it, and both people are still there after the tab is closed and opened again. The button never appears on a phone or on the kiosk page.
+On the hosted site, once the panel has the first registration, the recipient page offers **Register another person (demo)** while the panel is open in another tab. The first person's key stays where it is: **Back to the first person** returns to it, and both people are still there after the tab is closed and opened again. It is offered only where a panel in the same browser has answered, and never on the kiosk page.
 
 ## Six phone checks for the field demo
 

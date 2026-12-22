@@ -118,6 +118,7 @@ export const strings = {
     rawToken: 'Raw token',
     refLabel: 'Programme number',
     refHint: 'An example is filled in. Replace it with your own, such as HH-0042.',
+    refHintField: 'Enter the number from your programme list, such as HH-0042.',
     claimHash: 'Claim hash {hash}',
     hashNote: 'Only this hash goes on chain.',
     refEmpty: 'Enter the programme number.',

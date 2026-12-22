@@ -340,6 +340,25 @@ describe('saved recipient integrity', () => {
     expect(values.get(`${STORAGE_KEY}/corrupt`)).toBe('{broken');
   });
 
+  it('refuses to write over a key another tab saved, and keeps writing when the record is its own or gone', () => {
+    const { adapter, values } = storageFixture();
+    const [stale, other] = [createRecipientStorage(() => adapter), createRecipientStorage(() => adapter)];
+    const [mine, theirs] = [{ ...createAidKey(), backedUp: false }, { ...createAidKey(), backedUp: true }];
+    expect(other.save(theirs)).toBe(true);
+    for (const next of [mine, null]) {
+      expect(stale.save(next)).toBe(false);
+      expect(stale.replaced).toBe(true);
+      expect(JSON.parse(values.get(STORAGE_KEY)!)).toEqual(theirs);
+    }
+    expect(stale.load()).toBeNull();
+    expect(other.save({ ...theirs, registeredAt: 'later' })).toBe(true);
+    expect(other.replaced).toBe(false);
+    // A browser that cleared the page's data must not cost the key still on screen.
+    values.delete(STORAGE_KEY);
+    expect(other.save(theirs)).toBe(true);
+    expect(JSON.parse(values.get(STORAGE_KEY)!)).toEqual(theirs);
+  });
+
   it('rejects valid words for a different address and a token signed by another recipient', async () => {
     const { adapter, values } = storageFixture();
     const key = createAidKey();

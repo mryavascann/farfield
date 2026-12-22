@@ -40,7 +40,7 @@ If any item fails, the whole transaction rolls back. For a later payment the man
 
 ### 1. Two tabs, no phone
 
-Two to three minutes on the hosted site. Keep both tabs in the same browser.
+About two minutes on the hosted site. Keep both tabs in the same browser.
 
 1. In the [organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation**.
 2. While it runs, choose **Open the recipient page in a new tab** in the guide, or open the [recipient page](https://www.farfield.cash/recipient.html) yourself. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**. Then choose **Send to the organisation panel in this browser**.
@@ -121,7 +121,7 @@ Separately, the contract transfers 1.6 XLM to each new account. The account and 
 ## After the first payment
 
 Open the online recipient page over HTTPS or on [localhost](http://localhost:8080/). On a different device or site, choose **I already have a backup card**.
-Select the card image, scan its private QR or enter the 12 words. Check the full address and four-digit code before choosing **Confirm and restore aid key**, then **Open my account**. If a different key is already saved, review the replacement and keep its backup before you confirm.
+Select the card image, scan its private QR or enter the 12 words. Check the full address and four-digit code before choosing **Confirm and restore key**, then **Open my account**. If a different key is already saved, review the replacement and keep its backup before you confirm.
 
 <img src="docs/img/recipient-account.png" alt="Online recipient page with the USDC balance, Move and Cash out, and two received payments" width="300">
 

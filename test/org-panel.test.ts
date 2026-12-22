@@ -142,14 +142,31 @@ describe('example programme numbers', () => {
     const [a, b, c] = [await token(), await token(), await token()];
     let s = org();
     for (const t of [a, b, c]) s = addRegistration(s, t.text, 'paste', NOW, CHECK).state;
-    expect(programmeNumbers(s, {})).toEqual({ [a.recipient]: 'HH-0001', [b.recipient]: 'HH-0002', [c.recipient]: 'HH-0003' });
-    expect(programmeNumbers(s, { [a.recipient]: ' HH-0002 ', [b.recipient]: '' })).toEqual({
+    expect(programmeNumbers(s, {}, true)).toEqual({ [a.recipient]: 'HH-0001', [b.recipient]: 'HH-0002', [c.recipient]: 'HH-0003' });
+    expect(programmeNumbers(s, { [a.recipient]: ' HH-0002 ', [b.recipient]: '' }, true)).toEqual({
       [a.recipient]: ' HH-0002 ', [b.recipient]: '', [c.recipient]: 'HH-0001',
     });
     s = attestRegistration(s, a.recipient, { ref: 'HH-0001', ...attestation });
-    expect(programmeNumbers(s, {})).toEqual({ [b.recipient]: 'HH-0002', [c.recipient]: 'HH-0003' });
+    expect(programmeNumbers(s, {}, true)).toEqual({ [b.recipient]: 'HH-0002', [c.recipient]: 'HH-0003' });
     s = recordUnbind(recordPayment(s, a.recipient, { kind: 'opening', hash: 'c'.repeat(64), amount: '1', tranche: 1, at: NOW }), a.recipient);
-    expect(programmeNumbers(s, {})[b.recipient]).toBe('HH-0002');
+    expect(programmeNumbers(s, {}, true)[b.recipient]).toBe('HH-0002');
+  });
+
+  it('keeps the number of a person who renews the registration, with or without examples', async () => {
+    const person = Keypair.random();
+    let s = addRegistration(org(), (await token(person)).text, 'paste', NOW, CHECK).state;
+    s = attestRegistration(s, person.publicKey(), { ref: 'KZ-7781', ...attestation });
+    s = addRegistration(s, (await token(person, 1_900_000)).text, 'paste', NOW, CHECK).state;
+    expect(s.registrations[0]).toMatchObject({ status: 'received', ref: 'KZ-7781' });
+    expect(s.registrations[0]).not.toHaveProperty('attestation');
+    for (const examples of [true, false]) expect(programmeNumbers(s, {}, examples)).toEqual({ [person.publicKey()]: 'KZ-7781' });
+    expect(parseOrgState(JSON.stringify(s))).toEqual(s);
+  });
+
+  it('offers no example where real people register', async () => {
+    const t = await token();
+    const s = addRegistration(org(), t.text, 'paste', NOW, CHECK).state;
+    expect(programmeNumbers(s, {}, false)).toEqual({ [t.recipient]: '' });
   });
 });
 
