@@ -88,6 +88,9 @@ class Connection {
   close(): void { this.socket.close(); }
 }
 
+/** A selector, or the exact text of a button, link or label; `frame` selects the frame it is in. */
+export type Match = ({ selector: string } | { text: string }) & { frame?: string };
+
 export class Page {
   /** Uncaught exceptions on the page. */
   readonly errors: string[] = [];
@@ -120,18 +123,25 @@ export class Page {
 
   front(): Promise<unknown> { return this.send('Page.bringToFront'); }
 
-  /** Scroll to the first enabled match (a selector, or the exact text of a button, link or label) and click it. */
-  async click(match: { selector: string } | { text: string }, timeout?: number, times = 1): Promise<void> {
+  /** Scroll to the first enabled match and click it. */
+  async click(match: Match, timeout?: number, times = 1): Promise<void> {
     const find = () => this.run((m) => {
-      const found = 'selector' in m ? [...document.querySelectorAll<HTMLElement>(m.selector)]
-        : [...document.querySelectorAll<HTMLElement>('button, a, label, summary')].filter((e) => e.innerText.trim() === m.text);
+      const frame = m.frame ? document.querySelector<HTMLIFrameElement>(m.frame) : null;
+      const page = m.frame ? frame?.contentDocument : document;
+      if (!page) return null;
+      const found = 'selector' in m ? [...page.querySelectorAll<HTMLElement>(m.selector)]
+        : [...page.querySelectorAll<HTMLElement>('button, a, label, summary')].filter((e) => e.innerText.trim() === m.text);
       const node = found.find((e) => e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled);
       if (!node) return null;
       node.scrollIntoView({ block: 'center', behavior: 'instant' });
       const box = node.getBoundingClientRect();
       const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-      const hit = document.elementFromPoint(point.x, point.y);
-      return hit && (node.contains(hit) || hit.contains(node)) ? point : null;
+      const hit = page.elementFromPoint(point.x, point.y);
+      if (!hit || !(node.contains(hit) || hit.contains(node))) return null;
+      if (!frame) return point;
+      const around = frame.getBoundingClientRect();
+      const seen = { x: around.left + frame.clientLeft + point.x, y: around.top + frame.clientTop + point.y };
+      return document.elementFromPoint(seen.x, seen.y) === frame ? seen : null;
     }, match);
     let last: { x: number; y: number } | null = null;
     // Like a person, wait until the target stops moving before pressing it.
@@ -149,7 +159,7 @@ export class Page {
   }
 
   /** Two presses on the same spot, whatever the first one moved there. */
-  doubleClick(match: { selector: string } | { text: string }): Promise<void> { return this.click(match, undefined, 2); }
+  doubleClick(match: Match): Promise<void> { return this.click(match, undefined, 2); }
 
   /** Enter pressed once and held down long enough to repeat. */
   async holdEnter(repeats: number): Promise<void> {

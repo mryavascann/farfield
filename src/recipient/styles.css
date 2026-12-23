@@ -582,6 +582,41 @@ footer .row { margin-top: 18px; color: var(--c2); }
   white-space: nowrap;
 }
 
+/* The pointer brings its own English words; other languages get the ring alone. */
+.press-pointer b:empty { display: none; }
+
+/* ---------------------------------------------------------------- the practice phone beside the panel */
+
+/* While the panel's own pointer shows what to press, this one waits. */
+.hushed .press-pointer { display: none; }
+/* Nothing is saved to a phone here, and every screen shows its action without scrolling. */
+.practice main { padding-top: 6px; }
+/* Like a phone, it scrolls without a bar. */
+.practice { scrollbar-width: none; }
+.practice::-webkit-scrollbar { display: none; }
+.practice footer, .practice .warning + p { display: none; }
+.practice .primary { min-height: 96px; max-height: 150px; padding-top: 18px; padding-bottom: 20px; }
+.practice .backup-card { align-self: center; margin-top: 12px; border-width: 2px; }
+.practice .backup-card > img { width: calc(var(--column) * 0.3); }
+.practice .warning { margin-top: 10px; padding-top: 9px; padding-bottom: 9px; font-size: 1.0625rem; }
+.practice .confirm-check { min-height: 56px; margin-top: 12px; }
+.practice .address-code strong { font-size: calc(var(--column) * 0.4); }
+.practice .registration-qr { width: 46%; margin: 0 auto; }
+/* The panel is right beside it: no second way to hand the code over, and its answer comes first. */
+.practice .registration-qr + h2, .practice .registration-qr + h2 + p { display: none; }
+.practice .top, .practice .progress { order: -4; }
+.practice section > h1 { order: -3; }
+.practice .address-code, .practice .registration-qr { order: -2; }
+.practice .delivery-sent { order: -1; }
+
+/* The panel stands in a low window. */
+@media (max-height: 33rem) {
+  .practice h1 { font-size: 1.75rem; }
+  .practice .primary { min-height: 72px; padding-top: 12px; padding-bottom: 14px; font-size: 1.75rem; }
+  .practice .backup-card > img { width: calc(var(--column) * 0.2); }
+  .practice .registration-qr { width: 34%; }
+}
+
 /* A screen wider than a phone keeps the column and its proportions. The page counts 18 px to a rem, a media query 16. */
 @media (min-width: 33.75rem) { :root { --column: calc(30rem - 2 * var(--side)); } }
 

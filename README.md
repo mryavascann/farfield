@@ -11,7 +11,7 @@ When the organisation is back online, it sets the amount and sends **one transac
 ![A recipient's phone shows a registration QR and the code 7607; the programme manager's screen shows one transaction for the same code: account created, USDC trustline created, USDC credited](docs/img/cover.png)
 
 **Try it** on Stellar testnet
-- **2 minutes, one browser, nothing to install:** open [farfield.cash](https://www.farfield.cash) and follow the [two-tab walkthrough](#1-two-tabs-no-phone)
+- **2 minutes, one browser tab, nothing to install:** open [the app](https://www.farfield.cash/org.html), press **Start** and follow the pointer ([the steps](#1-one-tab-no-phone))
 - **4 minutes, one command:** `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
 - [With your phone in airplane mode, or a local field setup](docs/TRYING.md)
 
@@ -30,22 +30,24 @@ A trustline is the account owner's permission to hold a particular asset. A clai
 | Who signs | Device in the field demo | Internet | Decision |
 |---|---|---|---|
 | Recipient | Their own phone | Offline | Signs only `USDC_SAC.trust(recipient)` to accept USDC |
-| Field officer | The field laptop, in the officer panel | Offline | Confirms the link between the programme claim and the recipient's address |
-| Programme manager | The same laptop in this demo, in the manager panel | Online | Approves the amount and initiates the payment with **Send selected** |
+| Field officer | The field laptop, at the **Approve** step | Offline | Confirms the link between the programme claim and the recipient's address |
+| Programme manager | The same laptop in this demo, at the **Pay** step | Online | Sets the amount and initiates the payment with **Pay** |
 
 The demo uses a separate sender account to sign the transaction envelope and pay the network fee. In one transaction, `open_and_pay` funds the account with XLM, creates the USDC trustline and credits the aid.
 If any item fails, the whole transaction rolls back. For a later payment the manager calls `pay_tranche` with the next number. The recipient can stay offline.
 
 ## Try it yourself
 
-### 1. Two tabs, no phone
+### 1. One tab, no phone
 
-About two minutes on the hosted site. Keep both tabs in the same browser.
+About two minutes on the hosted site. The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows where to press. With a phone at hand, scan the QR code on the **Register** step instead of using the practice phone; it opens the [recipient page](https://www.farfield.cash/recipient.html).
 
-1. In the [organisation panel](https://www.farfield.cash/org.html), choose **Start a demo organisation**.
-2. While it runs, choose **Open the recipient page in a new tab** in the guide, or open the [recipient page](https://www.farfield.cash/recipient.html) yourself. It opens in your browser's language; choose English in the list at the top of the page to match these names. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**. Then choose **Send to the organisation panel in this browser**.
-3. Back in the panel, choose **Go to field officer**. Match the four digits and choose **Attest**. An example programme number is filled in.
-4. Choose **Go to the comparison**. **Send a plain USDC payment** fails on the ledger. **Open and pay in one transaction** then opens the same address and pays it. The balance appears in the recipient tab by itself.
+1. Open [the app](https://www.farfield.cash/org.html) and choose **Start**. It prepares a test organisation while you go on.
+2. Choose **No phone? Use a practice phone.** The recipient page opens next to it. It uses your browser's language; choose English in the list at the top of the phone to match these names. Choose **Create my key**, tick **I saved my backup**, then choose **Continue** and **Send to the organisation panel in this browser**.
+3. The app goes on by itself. Match the four digits and choose **Approve**. An example programme number is filled in.
+4. Choose **Pay 37.42 USDC**. The balance appears on the practice phone by itself. **Pay again** sends the next payment.
+
+Before you pay, **See why a plain payment fails** shows the difference on the ledger: **Send a plain USDC payment** is refused, and **Open and pay in one transaction** then opens the same address and pays it.
 
 ### 2. One command: `npm run demo`
 
@@ -59,7 +61,7 @@ The failed transactions in flow 6 are expected. If the anchor is unreachable, th
 
 *The demo checks the offline signature locally and verifies payments and rejections on the ledger.*
 
-[More ways to try it](docs/TRYING.md): your own phone in airplane mode, the field setup with no internet (`npm run kiosk`), a local two-tab run and paying without the comparison.
+[More ways to try it](docs/TRYING.md): your own phone in airplane mode, the field setup with no internet (`npm run kiosk`), two tabs instead of the practice phone, and two tabs on your own computer.
 
 ## Evidence
 
@@ -92,7 +94,7 @@ The comparison uses the [SMS invitation route][sdp] for a new wallet. The platfo
 | Receive the next payment | No further registration | No further registration |
 | Use the balance | Connect through the wallet | Connect to the online recipient page |
 
-To repeat the ledger comparison, pick an **unpaid** attested registration under **Compare with today’s path** before sending it.
+To repeat the ledger comparison, approve someone and choose **See why a plain payment fails** before you pay them.
 Choose **Send a plain USDC payment**. The [classic payment][tx-todayFailed] failed with `op_no_destination` because the account did not exist.
 Choose **Open and pay in one transaction**. For that same address, Horizon recorded `account_created`, `trustline_created` and `account_credited` [together][tx-todayOpened].
 
@@ -197,7 +199,7 @@ The officer can scan or paste it into the panel. The wallet needs the network pa
 | [contracts/disburser](contracts/disburser) | Rust contract, tests and compiled Wasm |
 | [src/core](src/core) | Signing, token codec, transaction construction and anchor client |
 | [src/recipient](src/recipient) | Registration, backup, recovery and payments |
-| [src/org](src/org) | Field officer and programme manager views |
+| [src/org](src/org) | The app: register, approve, pay |
 | [server](server) | Local page server and registration inbox |
 | [scripts](scripts) | Setup, demo, measurements and page builds |
 | [test](test) | TypeScript tests and key derivation fixtures |
@@ -212,7 +214,7 @@ Property tests cover the token format, amounts, claim IDs, batches and, with ran
 | Working directory | Command | Coverage |
 |---|---|---|
 | Repository root after `npm ci` | `npm test -- --pool=threads` | TypeScript tests |
-| Repository root | `npm run test:browser` | The two-tab walkthrough up to registration, in installed Chrome or Edge with the network limited to this computer |
+| Repository root | `npm run test:browser` | The app from **Start** to a paid person against a canned ledger, in installed Chrome or Edge with the network limited to this computer |
 | Repository root | `npm run evidence:verify` | Ledger records of the published evidence, without a network |
 | [contracts/disburser](contracts/disburser) | `cargo test` | Rust contract tests |
 
@@ -229,7 +231,7 @@ Run the networked demo locally with `npm run demo`. The demo checks the bundled 
 | Asset | Circle's TEST USDC from the testnet exchange. [Issuer and asset contract](src/core/network.ts). |
 | Cash out | SDF's `testanchor.stellar.org`. No MoneyGram connection, bank transfer or cash delivery. |
 | Interactive form | The browser opens the test form. The headless demo submits invented identity and bank details through the reference service. |
-| Hosted two-tab demo | The two tabs pass the registration locally within one browser. Use the [hosted phone walkthrough](docs/TRYING.md#with-your-phone-and-the-hosted-site) to reopen the recipient page in airplane mode, or the [field kiosk](docs/TRYING.md#field-setup-no-internet-at-all) to keep the phone offline throughout registration. |
+| Practice phone, and two tabs | The practice phone is the real recipient page in a frame. It passes the registration to the app within one browser, as a second tab does. Use the [hosted phone walkthrough](docs/TRYING.md#with-your-phone-and-the-hosted-site) to reopen the recipient page in airplane mode, or the [field kiosk](docs/TRYING.md#field-setup-no-internet-at-all) to keep the phone offline throughout registration. |
 | Offline signing | The headless script blocks network calls during signing. The phone uses the officer's local Wi-Fi. |
 | Organisation keys | The panel stores demo keys in the browser. The command-line demo keeps its own keys in local state excluded from Git. |
 | People and setting | Names, programme numbers and the field scenario are fictional. This demo runs outside any live aid programme. No aid organisation operates it. Any field scene in a demo video is a re-enactment. |

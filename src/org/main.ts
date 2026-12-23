@@ -11,6 +11,7 @@ import { transactionOutcome, TxFailedError, TxUnknownError } from '../core/submi
 import { accountExists, rpcServer } from '../core/testnet';
 import { PRODUCT_NAME } from '../core/brand';
 import { readQrFrame } from '../recipient/qr-scan';
+import { pointAt, stopPointing } from '../shared/pointer';
 import {
   claimIdHex,
   freshKeys,
@@ -59,11 +60,11 @@ import {
   type TokenProblem,
 } from './model';
 import { batchTitle, copy, fill } from './strings';
+import { practicePhone } from './practice';
 import { PanelStorage } from './storage';
-import { drawPanel, initialUi, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock } from './view';
+import { drawPanel, initialUi, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type View } from './view';
 
 const POLL_MS = 3_000;
-const GUIDE_STORAGE_KEY = 'farfield-org/guide-hidden';
 const errorLine = (x: { name: string; text: string }) => fill(copy.errorLine, { name: x.name, text: x.text });
 
 function openingEffects(check: PayoutCheck, amount: bigint): OpeningEffects {
@@ -74,12 +75,16 @@ function openingEffects(check: PayoutCheck, amount: bigint): OpeningEffects {
 function start(root: HTMLElement, config: PanelConfig): void {
   const storage = new PanelStorage();
   let state: OrgState | null = storage.result.status === 'ready' ? storage.result.state : null;
-  let ui = initialUi();
-  try {
-    ui.guideHidden = window.localStorage.getItem(GUIDE_STORAGE_KEY) === 'true';
-  } catch {
-    // The guide is visible by default if storage is blocked.
-  }
+  let ui = initialUi(state);
+  const panel = document.createElement('div');
+  panel.className = 'panel';
+  root.className = 'app';
+  root.replaceChildren(panel);
+  const practice = practicePhone(root, config, () => {
+    practice.hide();
+    render();
+  });
+  if (!state) practice.hide();
   let pollTimer: number | undefined;
   let cameraStop: (() => void) | undefined;
   let polling = false;
@@ -97,25 +102,86 @@ function start(root: HTMLElement, config: PanelConfig): void {
     return x;
   }
 
+  const sameOrganisation = (org: OrgState) =>
+    state?.programSalt === org.programSalt && state.keys.sender === org.keys.sender && storage.current();
+
   function current(org: OrgState): boolean {
-    return state?.programSalt === org.programSalt && state.setup.contractId === org.setup.contractId &&
-      state.keys.sender === org.keys.sender && storage.current();
+    return sameOrganisation(org) && state?.setup.contractId === org.setup.contractId;
   }
 
+  /** A button is drawn anew with the page, and a press ends on the button it began on: the page waits for the finger. */
+  let held = false;
+  let late = false;
+  panel.addEventListener('pointerdown', (e) => { held = e.button === 0; });
+  // What the press itself changes is drawn at once.
+  window.addEventListener('click', () => { held = false; }, true);
+  const lifted = () => setTimeout(() => {
+    held = false;
+    if (late) render();
+  });
+  for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, lifted);
+  // The button can also be let go where the page does not hear of it.
+  window.addEventListener('pointermove', (e) => { if (held && !e.buttons) lifted(); });
+
+  /** What there is to press on the page as it stands. */
+  let main: HTMLElement | null = null;
+
   function render(): void {
+    late = held;
+    if (held) return;
     const storageOk = storage.current();
     const result = storage.result;
     const storageError = result.status === 'corrupt' ? (result.backupKey
       ? fill(copy.storageDamaged, { key: result.backupKey }) : copy.backupFailed)
       : result.status === 'changed' ? copy.stalePanel : copy.storageError;
-    if (storageOk && ui.view === 'manager') checkComparisonAccount();
-    // A paid row leaves the list above the comparison: the two results stay where the person is watching.
-    const comparisonTop = () => document.getElementById('compare')?.getBoundingClientRect().top;
-    const before = ui.compareBusy ? comparisonTop() : undefined;
-    drawPanel(root, { config, state, ui, storageOk, storageError }, handlers);
-    const after = before === undefined ? undefined : comparisonTop();
-    if (before !== undefined && after !== undefined) window.scrollBy(0, after - before);
+    if (storageOk && ui.view === 'compare') checkComparisonAccount();
+    main = drawPanel(panel, { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: practicePerson()?.addressCode } }, handlers);
     if (state) for (const r of byStatus(state, 'received')) updateHash(r.recipient);
+    practice.leads(ui.view === 'register');
+    showNext();
+  }
+
+  function showNext(): void {
+    if (!main) return stopPointing();
+    const recipient = main.id.startsWith('attest-') ? main.id.slice('attest-'.length) : undefined;
+    // Without a programme number the button only complains.
+    const next = recipient && state && !programmeNumber(state, recipient).trim() ? document.getElementById(`ref-${recipient}`) ?? main : main;
+    pointAt(next, { step: `${state ? ui.view : 'start'}/${next.id}` });
+  }
+
+  /** The person in the practice phone, once the panel has their registration. */
+  function practicePerson(): Registration | undefined {
+    const recipient = state && practice.open ? practice.recipient() : undefined;
+    return recipient && state ? findRegistration(state, recipient) : undefined;
+  }
+
+  function closeMenu(): void {
+    const menu = document.getElementById('menu') as HTMLDetailsElement | null;
+    if (menu) menu.open = false;
+  }
+
+  function goTo(view: View): void {
+    closeMenu();
+    if (view !== ui.view) {
+      stopCamera();
+      ui.notice = undefined;
+    }
+    if (view === 'compare') {
+      const comparable = (r?: Registration) => !!r && canCompare(r, ui.accountStatus[r.recipient]);
+      if (!comparable(compareRegistration())) ui.compareTarget = state?.registrations.find(comparable)?.recipient ?? ui.compareTarget;
+    }
+    ui.view = view;
+    history.replaceState(null, '', `#${view}`);
+    render();
+    window.scrollTo(0, 0);
+    document.getElementById(`${view}-title`)?.focus({ preventScroll: true });
+  }
+
+  /** Someone registered while the panel was waiting for exactly that: show their code. */
+  function meet(recipient?: string): void {
+    if (ui.view !== 'register' || ui.pasteDraft) return render();
+    ui.front = recipient;
+    goTo('approve');
   }
 
   const now = () => new Date().toISOString();
@@ -163,13 +229,17 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   async function startSetup(): Promise<void> {
     if (writeBusy(ui, state) || !storage.current() || setupComplete(state)) return;
+    const first = !state;
     if (!state && !set(newOrgState(freshKeys(), randomSalt(), now()))) return render();
     ui.setupRunning = true;
     if (!set({ ...state!, setup: { ...state!.setup, error: undefined } })) {
       ui.setupRunning = false;
       return render();
     }
-    render();
+    // Nobody waits for the setup: the first person can register while it runs.
+    if (first) goTo('register');
+    else render();
+    readInbox();
     for (;;) {
       const step = nextSetupStep(state!.setup.done);
       if (!step) break;
@@ -196,18 +266,21 @@ function start(root: HTMLElement, config: PanelConfig): void {
     if (setupComplete(state)) organisationReady();
   }
 
-  function organisationReady(): void {
-    void refresh();
-    if (config.served === 'kiosk' && pollTimer === undefined) {
-      void poll();
-      pollTimer = window.setInterval(() => void poll(), POLL_MS);
-    }
+  const organisationReady = () => void refresh();
+
+  /** The kiosk keeps what phones on its network sent, also while the setup runs. */
+  function readInbox(): void {
+    if (config.served !== 'kiosk' || pollTimer !== undefined) return;
+    void poll();
+    pollTimer = window.setInterval(() => void poll(), POLL_MS);
   }
 
   function requestReset(): void {
     if (writeBusy(ui, state) || !storage.current()) return;
     ui.resetPending = true;
+    closeMenu();
     render();
+    document.getElementById('reset-cancel')?.focus();
   }
 
   function confirmReset(): void {
@@ -217,15 +290,18 @@ function start(root: HTMLElement, config: PanelConfig): void {
     window.clearInterval(pollTimer);
     pollTimer = undefined;
     refreshing = null;
-    const { view, guideHidden } = ui;
-    ui = { ...initialUi(), view, guideHidden };
+    practice.hide();
+    practice.restart();
+    ui = { ...initialUi(null), view: 'register' };
+    history.replaceState(null, '', location.pathname);
     render();
   }
 
   // ---------------------------------------------------------------- intake
 
-  function intake(text: string, source: RegistrationSource): { ok: boolean; message: string; code?: string } {
-    if (!state) return { ok: false, message: copy.setupTitle };
+  /** `recipient`: someone to approve now, just added or already waiting. */
+  function intake(text: string, source: RegistrationSource): { ok: boolean; message: string; code?: string; recipient?: string } {
+    if (!state) return { ok: false, message: copy.noOrganisation };
     if (!storage.current()) return { ok: false, message: copy.stalePanel };
     const res = addRegistration(state, text, source, now(), tokenCheck());
     if (res.changed) {
@@ -234,19 +310,24 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (!set(res.state)) return { ok: false, message: copy.storageError };
       clearSelection(res.registration!.recipient);
     }
-    if (res.problem) return { ok: false, message: problemText(res.problem), code: res.problem.kind === 'duplicate' ? res.problem.registration.addressCode : undefined };
-    const code = res.registration!.addressCode;
-    return { ok: true, message: fill(source === 'tab' ? copy.addedFromTab : copy.added, { code }), code };
+    if (res.problem) {
+      const known = res.problem.kind === 'duplicate' ? res.problem.registration : undefined;
+      return { ok: false, message: problemText(res.problem), code: known?.addressCode, recipient: known?.status === 'received' ? known.recipient : undefined };
+    }
+    const { addressCode: code, recipient } = res.registration!;
+    return { ok: true, message: fill(source === 'tab' ? copy.addedFromTab : copy.added, { code }), code, recipient };
+  }
+
+  function tell(r: ReturnType<typeof intake>): void {
+    ui.notice = { text: r.message, kind: r.ok ? 'status' : 'alert' };
+    if (r.recipient) meet(r.recipient);
+    else render();
   }
 
   function paste(text: string): void {
     const r = intake(text, 'paste');
-    ui.officerNotice = { text: r.message, kind: r.ok ? 'status' : 'alert' };
-    render();
-    if (r.ok) {
-      const area = document.getElementById('paste-token') as HTMLTextAreaElement | null;
-      if (area) area.value = '';
-    }
+    if (r.ok) ui.pasteDraft = undefined;
+    tell(r);
   }
 
   /** Open from the first moment: a recipient may register while the setup is still running. */
@@ -258,29 +339,32 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const r = intake(m.token, 'tab');
     if (r.code) handoff.post({ type: 'received', id: m.id, addressCode: r.code });
     else handoff.post({ type: 'rejected', id: m.id, reason: r.message });
-    ui.officerNotice = { text: r.message, kind: r.ok ? 'status' : 'alert' };
-    render();
+    tell(r);
   });
 
   async function poll(): Promise<void> {
-    if (polling || !state || !setupComplete(state) || writeBusy(ui, state) || !storage.current()) return;
+    // No payment can be in flight during the setup.
+    const busy = () => !ui.setupRunning && writeBusy(ui, state);
+    if (polling || !state || busy() || !storage.current()) return;
     const org = state;
     polling = true;
     try {
       const res = await fetch('/api/registrations', { cache: 'no-store', headers: { accept: 'application/json' } });
       if (!res.ok) throw new Error(String(res.status));
       const records = (await res.json()) as Array<{ token: string }>;
-      if (!current(org) || writeBusy(ui, state)) return;
+      if (!sameOrganisation(org) || busy()) return;
       if (!Array.isArray(records)) throw new Error('bad inbox');
       const merged = mergeInbox(state, records, now(), tokenCheck());
       const hadError = ui.inboxError;
       ui.inboxError = false;
       if (merged.added > 0 && set(merged.state)) {
-        for (const r of byStatus(merged.state, 'received')) clearSelection(r.recipient);
+        const received = byStatus(merged.state, 'received');
+        for (const r of received) clearSelection(r.recipient);
+        if (received.length) return meet();
       }
       if (merged.added > 0 || hadError) render();
     } catch {
-      if (current(org) && !ui.inboxError) {
+      if (sameOrganisation(org) && !ui.inboxError) {
         ui.inboxError = true;
         render();
       }
@@ -344,9 +428,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
             const text = readQrFrame(ctx.getImageData(0, 0, canvas.width, canvas.height));
             if (text !== null) {
               stopCamera();
-              const r = intake(text, 'scan');
-              ui.officerNotice = { text: r.message, kind: r.ok ? 'status' : 'alert' };
-              render();
+              tell(intake(text, 'scan'));
               return;
             }
           }
@@ -399,7 +481,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   function attest(recipient: string): void {
     if (!state || !storage.current()) return;
     const reg = findRegistration(state, recipient);
-    if (!reg || reg.status !== 'received') return;
+    if (!reg || reg.status !== 'received' || !state.setup.contractId) return;
     // Sign what the card says. The next unused example may have changed since the card was drawn.
     const field = document.getElementById(`ref-${recipient}`) as HTMLInputElement | null;
     if (field) ui.refDrafts[recipient] ??= field.value;
@@ -420,10 +502,13 @@ function start(root: HTMLElement, config: PanelConfig): void {
     if (!set(attestRegistration(state, recipient, { ref: n, claimId: claim, attestation, now: now() }))) return render();
     delete ui.refErrors[recipient];
     delete ui.refDrafts[recipient];
-    ui.officerNotice = { text: fill(copy.attestedLine, { code: reg.addressCode, ref: n }), kind: 'status' };
+    ui.front = undefined;
+    ui.selected.add(recipient);
+    // The next person who waits comes forward; when nobody does, it is time to pay.
+    if (!byStatus(state, 'received').length) return goTo('pay');
+    ui.notice = { text: fill(copy.approvedNotice, { code: reg.addressCode, ref: n }), kind: 'status' };
     render();
-    // Nobody left to attest: the guide's button is what comes next.
-    if (!ui.guideHidden && !byStatus(state, 'received').length) document.getElementById('guide-go')?.focus();
+    document.getElementById('approve-title')?.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- manager
@@ -580,9 +665,10 @@ function start(root: HTMLElement, config: PanelConfig): void {
   function displayedAmount(recipient: string, kind: 'amt' | 'tranche'): string {
     const input = document.getElementById(`${kind}-${recipient}`) as HTMLInputElement | null;
     const drafts = kind === 'amt' ? ui.amountDrafts : ui.trancheDrafts;
+    const expected = drafts[recipient] ?? sharedAmount(ui, state!);
     // Freeze the exact input across the redraw and any wait for another write.
-    const amount = input?.value ?? '';
-    if (amount !== (drafts[recipient] ?? state!.defaultAmount)) drafts[recipient] = amount;
+    const amount = input?.value ?? expected;
+    if (amount !== expected) drafts[recipient] = amount;
     return amount;
   }
 
@@ -596,7 +682,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   async function sendSelected(): Promise<void> {
-    if (ui.sending || ui.compareBusy || !state || unresolved() || !storage.current()) return;
+    if (ui.sending || ui.compareBusy || !state || !setupComplete(state) || unresolved() || !storage.current()) return;
     const chosen = byStatus(state, 'attested').filter((r) => ui.selected.has(r.recipient));
     const items = chosen.map((r) => ({ recipient: r.recipient, amount: displayedAmount(r.recipient, 'amt') }));
     ui.sending = true; // set before any await: a second click finds the panel busy
@@ -640,6 +726,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
         block.hash = hash;
         block.checking = true;
         render();
+        // "Paid" takes the place of the amount; in a small window its button stood further down.
+        if (ui.view === 'pay' && !byStatus(state!, 'attested').length) window.scrollTo(0, 0);
         checks.push(checkEffects(block, hash, batch));
       } catch (e) {
         const x = explain(e);
@@ -716,7 +804,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const target = { recipient, claimId: reg.claimId, tranche: reg.payments.at(-1)!.tranche };
       const hash = await write({ kind: 'unbind', target });
       ui.unbindPending.delete(recipient);
-      ui.officerNotice = { text: copy.unbound, kind: 'status' };
+      ui.notice = { text: copy.unbound, kind: 'status' };
       ui.rowMessages[recipient] = { text: copy.unbound, kind: 'status', hash };
     } catch (e) {
       const x = explain(e);
@@ -747,14 +835,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (!current(org) || !state || findRegistration(state, recipient) !== reg) return;
       ui.accountStatus[recipient] = status;
       render();
-      // The two cards appear only now; someone the guide just brought here should see them whole.
-      if (document.activeElement?.id === 'compare-title') reveal('compare', 'compare-title');
     });
   }
 
   async function compareToday(): Promise<void> {
     const reg = compareRegistration();
-    if (!state || !reg || reg.status !== 'attested' || reg.comparison || ui.compareBusy || ui.sending ||
+    if (!state || !setupComplete(state) || !reg || reg.status !== 'attested' || reg.comparison || ui.compareBusy || ui.sending ||
         unresolved() || ui.accountStatus[reg.recipient] !== 'missing') return;
     const org = state;
     ui.compareTarget = reg.recipient;
@@ -817,10 +903,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   // ---------------------------------------------------------------- handlers
 
-  /** Bring one card to the top of the window and put the focus on the control to use there. */
-  function reveal(card: string, control: string): void {
-    document.getElementById(card)?.scrollIntoView();
-    document.getElementById(control)?.focus({ preventScroll: true });
+  function nextPerson(): void {
+    if (practicePerson()) practice.restart();
+    goTo('register');
   }
 
   const handlers: Handlers = {
@@ -831,33 +916,25 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     },
     confirmReset,
-    toggleGuide() {
-      ui.guideHidden = !ui.guideHidden;
-      try {
-        window.localStorage.setItem(GUIDE_STORAGE_KEY, String(ui.guideHidden));
-      } catch {
-        // Keep the choice for this page when storage is blocked.
-      }
+    showView: goTo,
+    openPractice() {
+      practice.show();
+      // Their last person is through already: hand the phone to the next one.
+      if (practicePerson()) practice.restart();
+      stopCamera();
       render();
+      document.getElementById('register-title')?.focus({ preventScroll: true });
     },
-    showView(view) {
-      if (view !== ui.view) stopCamera();
-      ui.view = view;
-      history.replaceState(null, '', `#${view}`);
+    newPractice: nextPerson,
+    nextPerson,
+    bringForward(recipient) {
+      ui.front = recipient;
+      ui.notice = undefined;
       render();
-      document.getElementById(`${view}-title`)?.focus();
+      document.getElementById('approve-title')?.focus({ preventScroll: true });
     },
-    guide(target) {
-      if (!state) return;
-      const next = byStatus(state, target === 'attest' ? 'received' : 'attested')[0]?.recipient;
-      if (target === 'compare') {
-        const comparable = (r?: Registration) => !!r && canCompare(r, ui.accountStatus[r.recipient]);
-        if (!comparable(compareRegistration())) ui.compareTarget = state.registrations.find(comparable)?.recipient;
-      }
-      handlers.showView(target === 'attest' ? 'officer' : 'manager');
-      if (target === 'attest') reveal(`card-${next}`, `ref-${next}`);
-      else if (target === 'compare') reveal('compare', 'compare-title');
-      else reveal('ready', `sel-${next}`);
+    pasteDraft(text) {
+      ui.pasteDraft = text;
     },
     paste,
     startCamera: () => void startCamera(),
@@ -868,6 +945,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         delete ui.refErrors[recipient];
       }
       updateHash(recipient);
+      showNext();
     },
     attest,
     remove(recipient) {
@@ -875,7 +953,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const next = removeApproval(state, recipient);
       if (next !== state && set(next)) {
         clearSelection(recipient);
-        ui.officerNotice = undefined;
+        ui.notice = undefined;
       }
       render();
     },
@@ -883,23 +961,21 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.accountStatus = {};
       void refresh();
     },
-    defaultAmount(value) {
-      ui.defaultDraft = value;
-    },
-    applyDefault() {
-      if (!state || writeBusy(ui, state)) return;
-      const value = (ui.defaultDraft ?? state.defaultAmount).trim();
-      const parsed = parseAmount(value);
-      ui.defaultError = parsed.ok ? undefined : amountText(parsed.problem);
-      if (parsed.ok && set({ ...state, defaultAmount: value })) {
-        ui.defaultDraft = undefined;
-        ui.amountErrors = {};
-        ui.selectionError = undefined;
-      }
-      render();
+    sharedAmount(value) {
+      if (!state) return;
+      const text = value.trim();
+      // Half an amount is nobody's: it stays in the field and stops the payment until it is complete.
+      const kept = parseAmount(text).ok && !(writeBusy(ui, state) && !ui.setupRunning) && set({ ...state, defaultAmount: text });
+      ui.amountDraft = kept ? undefined : value;
+      const corrected = !!ui.selectionError || Object.keys(ui.amountErrors).length > 0;
+      ui.selectionError = undefined;
+      ui.amountErrors = {};
+      if (corrected) render();
+      else showAmounts(ui, state);
     },
     amountDraft(recipient, value) {
       ui.amountDrafts[recipient] = value;
+      if (state) showAmounts(ui, state);
     },
     toggle(recipient, on) {
       if (on) ui.selected.add(recipient);
@@ -948,7 +1024,19 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     }
   });
+  // The menu closes like any other: a press beside it, or Escape.
+  document.addEventListener('click', ({ target }) => {
+    const menu = document.getElementById('menu') as HTMLDetailsElement | null;
+    if (menu?.open && !menu.contains(target as Node)) menu.open = false;
+  });
+  document.addEventListener('keydown', ({ key }) => {
+    const menu = document.getElementById('menu') as HTMLDetailsElement | null;
+    if (key !== 'Escape' || !menu?.open) return;
+    menu.open = false;
+    menu.querySelector('summary')?.focus();
+  });
   render();
+  if (state) readInbox();
   if (setupComplete(state)) organisationReady();
   else if (state && !state.setup.error) {
     // The page was closed in the middle of the setup: show where it stopped.

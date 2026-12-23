@@ -6,7 +6,7 @@ import { Keypair, TransactionBuilder } from '@stellar/stellar-sdk/base';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addressCode } from '../src/core/address-code';
 import { validUntilLedger } from '../src/core/expiry';
-import { openHandoff } from '../src/core/handoff';
+import { openHandoff, type HandoffMessage } from '../src/core/handoff';
 import { keypairFromMnemonic } from '../src/core/mnemonic';
 import { TESTNET, USDC } from '../src/core/network';
 import { qrToRgba } from '../scripts/insecure-context/checks';
@@ -221,8 +221,26 @@ describe('Move', () => {
   });
 });
 
+/** What the pointer is at, by its words. The pointer itself has tests of its own. */
+const pointing = vi.hoisted(() => ({ at: undefined as string | undefined, step: undefined as string | undefined, label: undefined as string | undefined }));
+vi.mock('../src/shared/pointer', () => ({
+  pointAt(target: unknown, options: { step?: string; label?: string } = {}) {
+    Object.assign(pointing, { at: (target as TestElement).text, step: options.step, label: options.label });
+  },
+  stopPointing() { Object.assign(pointing, { at: undefined, step: undefined, label: undefined }); },
+}));
+
 class TestElement extends EventTarget {
   src = '';
+  className = '';
+  /** The two selectors of `showWhereToPress`. */
+  querySelector(selector: string): TestElement | null {
+    const inside = (name: string) => (node: TestElement) => node.className.split(' ').includes(name);
+    if (selector === '.primary:not(:disabled)') return this.find((node) => inside('primary')(node) && !node.disabled) ?? null;
+    if (selector === '.confirm-check input:not(:checked)') return this.find(inside('confirm-check'))?.find((node) => node.tag === 'input' && !node.checked) ?? null;
+    throw new Error(`unexpected selector ${selector}`);
+  }
+  closest(tag: string): TestElement | null { return this.tag === tag ? this : this.parent?.closest(tag) ?? null; }
   open = false;
   querySelectorAll(tag: string) { return this.elements().filter((node) => node.tag === tag); }
   dir = '';
@@ -719,12 +737,14 @@ describe('recipient startup and recovery', () => {
 
   async function page(saved: string | null, referenceLedger = 1_000_000, secure = true, languages: string[] = [], serviceWorker?: object,
     memory = new Map<string, string>(), connection: 'online' | 'offline' | 'stalled' | 'failed' | 'history-error' = 'online',
-    served: 'hosted' | 'kiosk' = 'hosted') {
+    served: 'hosted' | 'kiosk' = 'hosted', search = '') {
     const root = new TestElement('main');
     const body = new TestElement('body');
     body.append(root);
     if (saved !== null) memory.set('farfield/v1', saved);
-    const html = { lang: '', dir: '' };
+    const classes = new Set<string>();
+    // Hidden from comparisons: only the practice phone puts a class on the page.
+    const html = Object.defineProperty({ lang: '', dir: '' }, 'classList', { value: classes }) as { lang: string; dir: string; classList: Set<string> };
     vi.stubGlobal('navigator', { languages, onLine: connection !== 'offline', ...(serviceWorker && { serviceWorker }) });
     const doc = Object.assign(new EventTarget(), {
       createElement: (tag: string) => new TestElement(tag), getElementById: () => null,
@@ -734,7 +754,7 @@ describe('recipient startup and recovery', () => {
     vi.stubGlobal('document', doc);
     const open = new Set<string>();
     vi.stubGlobal('window', {
-      isSecureContext: secure, addEventListener() {}, ...pageTimers,
+      isSecureContext: secure, addEventListener() {}, ...pageTimers, location: { search },
       localStorage: {
         getItem: (key: string) => memory.get(key) ?? null,
         setItem: (key: string, value: string) => memory.set(key, value),
@@ -1252,6 +1272,79 @@ describe('recipient startup and recovery', () => {
       p.click(copy.replaceConfirm);
       expect(JSON.parse(p.memory.get(second)!).mnemonic).toMatch(/^legal winner/);
       expect(p.memory.get(first)).toBe(saved);
+    });
+  });
+
+  describe('the pointer', () => {
+    const tick = (p: { root: TestElement }) => {
+      const box = p.root.find((node) => node.type === 'checkbox')!;
+      box.checked = true;
+      box.dispatchEvent(new Event('change'));
+    };
+
+    it.each([true, false])('leads to a saved key, one press after the other, and lets the code speak for itself (secure: %s)', async (secure) => {
+      const p = await page(null, undefined, secure);
+      expect(pointing).toMatchObject({ at: copy.createKey, label: undefined });
+      p.click(copy.createKey);
+      expect(pointing.at).toBe(copy.backupSaved);
+      tick(p);
+      expect(pointing.at).toBe(copy.continue);
+      p.click(copy.continue);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      expect(pointing.at).toBeUndefined();
+    });
+
+    it('says its words in English only', async () => {
+      const p = await page(null);
+      selectLanguage(p.root, 'uk');
+      expect(pointing).toMatchObject({ at: strings.uk.createKey, label: '' });
+    });
+  });
+
+  describe('the practice phone', () => {
+    const slot = 'farfield/v1/practice';
+    const open = (memory = new Map<string, string>(), container: object = worker()) =>
+      page(null, undefined, true, [], container, memory, 'online', 'hosted', '?practice');
+
+    it('keeps its one person apart from the people of this browser', async () => {
+      const memory = new Map([['farfield/v1', backedUp]]);
+      const p = await open(memory);
+      expect(p.html.classList.has('practice')).toBe(true);
+      expect(p.root.text).toContain(copy.onlineWelcome);
+      expect(p.root.text, 'no key from elsewhere belongs in it').not.toContain(copy.restore);
+      p.click(copy.createKey);
+      const { recipient } = JSON.parse(memory.get(slot)!) as { recipient: string };
+      expect(recipient).not.toBe(source);
+      expect(memory.get('farfield/v1')).toBe(backedUp);
+      expect(p.root.text).not.toContain(copy.secondPerson);
+    });
+
+    it('hands its registration to the panel with the one main button, and then rests', async () => {
+      const received: HandoffMessage[] = [];
+      const panel = openHandoff((m) => {
+        received.push(m);
+        if (m.type === 'registration') panel.post({ type: 'received', id: m.id, addressCode: addressCode(source) });
+      });
+      const p = await open(new Map([[slot, backedUp]]));
+      await vi.waitFor(() => expect(pointing.at).toBe(copy.sendToPanel));
+      const scrollTo = window.scrollTo = vi.fn();
+      p.click(copy.sendToPanel);
+      await vi.waitFor(() => expect(p.root.text).toContain(copy.panelReceived.split('{code}')[0]!));
+      expect(p.root.text).not.toContain(copy.sendToPanel);
+      // The officer asks for the code now, and it stands at the top of the screen.
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
+      expect(received.some((m) => m.type === 'registration')).toBe(true);
+      expect(pointing.at).toBeUndefined();
+      expect(p.root.querySelector('.primary:not(:disabled)'), 'nothing left to press').toBeNull();
+      expect(p.root.text, 'one phone, one person').not.toContain(copy.registerAnother);
+      panel.close();
+    });
+
+    it('does not install itself for offline use', async () => {
+      const container = worker();
+      await open(undefined, container);
+      await Promise.resolve();
+      expect(container.register).not.toHaveBeenCalled();
     });
   });
 

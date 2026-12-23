@@ -64,10 +64,11 @@ const show = (screen: string, language: Language = 'en') => page.run(async (name
   await document.fonts.ready;
 }, screen, language);
 
-const check = async (list: readonly string[], target: number, label: string, language?: Language) => {
+const check = async (list: readonly string[], target: number, label: string, language?: Language, opened = false) => {
   const found: Record<string, string[]> = {};
   for (const screen of list) {
     await show(screen, language);
+    if (opened) await page.run(() => { for (const box of document.querySelectorAll('details')) box.open = true; });
     const problems = await page.run(audit, target);
     if (problems.length) found[`${screen}, ${label}`] = problems;
   }
@@ -83,6 +84,11 @@ describe('every screen', () => {
     expect(await check(await screens(), target, `${width} px`)).toEqual({});
     expect(page.errors).toEqual([]);
     expect(await page.run(() => window.blocked)).toEqual([]);
+  });
+
+  it.each([390, 1280, 1440])('of org.html is as sound with all its details open, %i px wide', async (width) => {
+    await open('org', width);
+    expect(await check(await screens(), 44, `${width} px, opened`, undefined, true)).toEqual({});
   });
 
   it('of the recipient page fits a phone in all 18 languages', async () => {
@@ -109,11 +115,13 @@ describe('the keyboard', () => {
     await open(name, width);
     for (const screen of await screens()) {
       await show(screen);
+      await until(() => page.run(() => [...document.querySelectorAll('iframe')].every((frame) => !!frame.contentDocument?.querySelector('.language-selector'))), 'the practice phone');
       const controls = await page.run(() => {
         (document.activeElement as HTMLElement | null)?.blur();
         scrollTo(0, 0);
-        return [...document.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled, select:enabled, textarea:enabled, summary')]
-          .filter((e) => e.getClientRects().length > 0 && (e.tagName === 'SUMMARY' || !e.closest('details:not([open])'))).length;
+        const pages = [document, ...[...document.querySelectorAll('iframe')].map((frame) => frame.contentDocument!)];
+        return pages.flatMap((page) => [...page.querySelectorAll<HTMLElement>('a[href], button:enabled, input:enabled, select:enabled, textarea:enabled, summary')])
+          .filter((e) => e.getClientRects().length > 0 && e.checkVisibility()).length;
       });
       // Start from the top of the page, not from where the last screen was left.
       await page.run(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex'); });
@@ -278,16 +286,93 @@ describe('the recipient page', () => {
 });
 
 describe('the organisation panel', () => {
+  // What a first-time visitor needs on each step, and the one thing to press there.
+  const STEPS: Record<string, { button: string | null; also: string[] }> = {
+    start: { button: '#setup-start', also: ['#start-title'] },
+    register: { button: '#scan-start', also: ['.phone-qr', '#register-title', '.phone-pictures', '#practice-open'] },
+    'register-setup': { button: '#scan-start', also: ['.phone-qr', '#register-title', '.setup-progress', '#practice-open'] },
+    // Phones on the kiosk's network register by themselves: there is nothing to press.
+    'register-kiosk': { button: null, also: ['.phone-qr', '#register-title', '.arrives', '#scan-start', '#practice-open'] },
+    practice: { button: null, also: ['#register-title', '.practice-phone iframe'] },
+    'approve-one': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.signed-short'] },
+    'approve-practice': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.practice-phone iframe'] },
+    'approve-none': { button: '#go-pay', also: ['#approve-title'] },
+    'pay-none': { button: '#go-register', also: ['#pay-title'] },
+    'pay-one': { button: '#send-selected', also: ['[id^="sel-"]', '#default-amount', '#see-compare'] },
+    'pay-practice': { button: '#send-selected', also: ['[id^="sel-"]', '#default-amount', '.practice-phone iframe'] },
+    paid: { button: '#next-person', also: ['#pay-title', '.paid-sum', '.paid-on-phone', '[id^="pay-G"]'] },
+    'compare-ready': { button: '#compare-today', also: ['#compare-title', '#compare-farfield'] },
+    'compare-refused': { button: '#compare-farfield', also: ['#compare-title', '.verdict'] },
+    'compare-paid': { button: '#compare-back', also: ['.compare-farfield .verdict'] },
+  };
+
+  it.each([[1280, 720], [1366, 650], [1440, 810], [1536, 730], [1920, 950]])('shows every step whole in a window of %i×%i, with one thing to press and one pointer at it', async (width, height) => {
+    await open('org', width, height);
+    for (const [screen, { button, also }] of Object.entries(STEPS)) {
+      await show(screen);
+      const seen = await page.run((list) => ({
+        outside: list.filter((selector) => {
+          const box = document.querySelector(selector)?.getBoundingClientRect();
+          return !box || box.width === 0 || box.top < 0 || box.left < 0 || box.bottom > innerHeight || box.right > innerWidth;
+        }),
+        buttons: [...document.querySelectorAll('.primary:not(:disabled)')].map((e) => e.id),
+        yellow: [...document.querySelectorAll('button')].filter((e) => getComputedStyle(e).backgroundColor === 'rgb(245, 186, 77)').map((e) => e.id),
+      }), [...also, ...(button ? [button] : [])]);
+      expect(seen.outside, `${screen}: not in the window`).toEqual([]);
+      expect(seen.buttons, screen).toHaveLength(button ? 1 : 0);
+      expect(seen.yellow, screen).toEqual(seen.buttons);
+
+      const pointer = () => page.run((selector) => {
+        const seen = document.querySelectorAll('.press-pointer.seen');
+        const target = selector ? document.querySelector(selector)!.getBoundingClientRect() : undefined;
+        const tip = seen[0]?.querySelector('i')?.getBoundingClientRect();
+        const [x, y] = tip ? [tip.left + tip.width / 2, tip.top + tip.height / 2] : [0, 0];
+        return { count: seen.length, at: !!target && x >= target.left - 1 && x <= target.right + 1 && y >= target.top - 1 && y <= target.bottom + 1 };
+      }, button);
+      if (button) await until(async () => (await pointer()).at, `${screen}: the pointer at the button`);
+      expect(await pointer(), screen).toEqual({ count: button ? 1 : 0, at: !!button });
+    }
+  });
+
+  it('points at nothing while a question about deleting is open', async () => {
+    await open('org', 1440, 810);
+    await show('register-reset');
+    expect(await page.run(() => [document.querySelectorAll('.primary').length, document.querySelectorAll('.press-pointer.seen').length])).toEqual([0, 0]);
+  });
+
+  it('puts the first action in the first window of a phone', async () => {
+    await open('org', 390, 844);
+    for (const screen of ['start', 'register', 'register-setup', 'approve-one', 'pay-one', 'paid', 'compare-ready']) {
+      await show(screen);
+      expect(await page.run(() => document.querySelector('.primary:not(:disabled)')!.getBoundingClientRect().bottom), screen).toBeLessThanOrEqual(844);
+    }
+  });
+
+  it('keeps the practice phone beside the work, and under it where the window is narrow', async () => {
+    const boxes = () => page.run(() => {
+      const [phone, sheet] = ['.practice-phone', '.panel-sheet'].map((selector) => document.querySelector(selector)!.getBoundingClientRect());
+      return { beside: phone!.left >= sheet!.right, under: phone!.top >= sheet!.bottom, wide: phone!.width };
+    });
+    for (const width of [1100, 1440, 1920]) {
+      await open('org', width, 810);
+      await show('approve-practice');
+      expect(await boxes(), String(width)).toMatchObject({ beside: true, under: false, wide: 412 });
+    }
+    await open('org', 390, 844);
+    await show('practice');
+    expect(await boxes()).toMatchObject({ beside: false, under: true, wide: 390 });
+  });
+
   it('shows one registration whole on a laptop: the code, what was signed and the button', async () => {
     await open('org', 1440, 900);
-    await show('officer-one');
+    await show('approve-one');
     const seen = await page.run(() => {
       const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-      return { code: box('.ask-code .code').height, signed: box('.inspector').left - box('.ask-code').right, end: box('[id^="attest-"]').bottom };
+      return { code: box('.ask-code .code').height, apart: box('.attest').left - box('.ask-code').right, signed: box('.signed-short').bottom, end: box('[id^="attest-"]').bottom };
     });
     expect(seen.code).toBeGreaterThan(150);
-    expect(seen.signed).toBeGreaterThan(0);
-    expect(seen.end).toBeLessThanOrEqual(900);
+    expect(seen.apart).toBeGreaterThan(0);
+    expect(Math.max(seen.signed, seen.end)).toBeLessThanOrEqual(900);
   });
 
   it('names the two outcomes of the comparison only when each is known', async () => {
@@ -305,12 +390,15 @@ describe('the organisation panel', () => {
 });
 
 it.each<[Name, string, readonly string[]]>([
-  ['org', 'setup', ['#setup-start', '.demo-guide', '.guide-current', '#guide-go']],
-  ['org', 'officer-one', ['#tab-manager', '#tab-officer', '.officer', '.phone-registration', '.ask-code .code', '[id^="attest-G"]', '[id^="card-G"]', '[id^="ref-G"]', '#guide-go']],
-  ['org', 'officer-kiosk', ['.phone-registration figcaption']],
-  ['org', 'officer-attested', ['.officer > ul.plain li']],
-  ['org', 'manager-one', ['#default-amount', '#apply-default', '[id^="sel-G"]', '#send-selected', '#compare', '#compare-today', '#compare-farfield', '.compare-cards > :last-child', '.paid']],
-  ['org', 'compare-paid', ['.outcome', '[id^="pay-G"]']],
+  ['org', 'start', ['#setup-start']],
+  ['org', 'register', ['#step-register', '#step-approve', '#step-pay', '.phone-address', '#scan-start', '#practice-open', '#paste-token', '#open-recipient']],
+  ['org', 'approve-one', ['.ask-code .code', '[id^="attest-G"]', '[id^="card-G"]', '[id^="ref-G"]', '.claim-hash', '#raw-token']],
+  ['org', 'register-kiosk', ['.phone-address figcaption']],
+  ['org', 'approve-none', ['#approved li']],
+  ['org', 'pay-one', ['#default-amount', '[id^="sel-G"]', '[id^="amt-G"]', '#send-selected', '#see-compare', '#open-compare']],
+  ['org', 'compare-ready', ['#compare', '#compare-today', '#compare-farfield', '.compare-cards > :last-child']],
+  ['org', 'compare-paid', ['.outcome', '.effects']],
+  ['org', 'paid', ['.paid', '[id^="pay-G"]', '[id^="tranche-G"]']],
   ['recipient', 'backup', ['.backup-card > img', '.confirm-check']],
   ['recipient', 'registration', ['.address-code strong']],
   ['recipient', 'account', ['.account-balance']],
@@ -349,7 +437,7 @@ describe('a recording of these screens', () => {
     };
     await keep('recipient', 'welcome');
     await keep('recipient', 'registration');
-    await keep('panel', 'officer-one');
+    await keep('panel', 'approve-one');
     await keep('panel', 'compare-refused', [{ hash: plain!, label: 'Plain payment' }]);
     await keep('panel', 'compare-paid', [{ hash: paid!, label: 'Opening and first payment' }]);
     await keep('recipient', 'account');

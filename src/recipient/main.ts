@@ -10,6 +10,8 @@ import { createAidKey, createRegistration, readConfig, type RecipientConfig } fr
 import { initialState, transition, type RecipientAction, type RecipientRecord } from './state';
 import { createRecipientStorage } from './storage';
 import { strings, type CopyKey } from './strings';
+import { isPractice } from '../shared/practice';
+import { showWhereToPress } from './where-to-press';
 import { drawPage, element, languageSelector, redrawLanguage, type Delivery, type RegistrationView } from './view';
 
 function drawError(root: HTMLElement, key: CopyKey, preference: LanguagePreference): void {
@@ -94,6 +96,7 @@ function start(root: HTMLElement, config: RecipientConfig, preference: LanguageP
         if (registration) void send(registration);
       },
     }, focusHeading));
+    showWhereToPress(root, !state.resetPending && (state.step === 'welcome' || state.step === 'backup') ? state.step : undefined, preference.language);
   }
 
   function dispatch(action: RecipientAction): void {
@@ -108,7 +111,7 @@ function start(root: HTMLElement, config: RecipientConfig, preference: LanguageP
 
     const focusHeading = state.step !== next.step || state.resetPending !== next.resetPending;
     state = next;
-    if (action.type === 'acknowledge') return;
+    if (action.type === 'acknowledge') return showWhereToPress(root, 'backup', preference.language);
     if (action.type === 'confirm-reset') {
       sendController?.abort();
       sendController = undefined;
@@ -214,8 +217,11 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
     if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded), preference);
     else {
       const online = readOnlineConfig(JSON.parse(embedded));
-      const page = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference);
-      if (online.served === 'hosted') void saveForOffline(page);
+      const practice = isPractice(window.location.search);
+      if (practice) document.documentElement.classList.add('practice');
+      const page = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference, practice);
+      // The practice phone lives as long as the panel beside it; nothing of it is kept for later.
+      if (online.served === 'hosted' && !practice) void saveForOffline(page);
     }
   } catch (error) {
     drawError(root, error instanceof RecipientNetworkError ? 'testnetOnly' : 'configError', preference);

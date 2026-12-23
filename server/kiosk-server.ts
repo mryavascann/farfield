@@ -20,6 +20,13 @@ export function contentSecurityPolicy(loopback: boolean, sources: readonly strin
   return CSP.replace("connect-src 'self'", `connect-src 'self' ${sources.join(' ')}`);
 }
 
+/**
+ * The practice phone in the panel is this machine's own recipient page. The panel may hold a page of its
+ * own origin and that page may be held by one; everything else stays out of any frame.
+ */
+const holdingPhone = (policy: string) => policy.replace("base-uri 'none'", "frame-src 'self'; base-uri 'none'");
+const heldAsPhone = (policy: string) => policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+
 const BODY_LIMIT = 2048;
 const RATE_WINDOW_MS = 60_000;
 const INBOX_CAPACITY = 2000;
@@ -208,6 +215,7 @@ export function createKioskServer(options: KioskOptions) {
   const capacity = options.inboxCapacity ?? INBOX_CAPACITY;
   const maxAge = options.maxRegistrationAgeMs ?? MAX_REGISTRATION_AGE_MS;
   const limit = options.registrationsPerMinute ?? REGISTRATIONS_PER_MINUTE;
+  const policyFor = (req: IncomingMessage) => contentSecurityPolicy(isLoopback(remoteAddress(req)), options.connectSources);
   const rates = new Map<string, { until: number; count: number }>();
   let nextRateCleanup = 0;
   let lastReceipt = 0;
@@ -270,6 +278,7 @@ export function createKioskServer(options: KioskOptions) {
         const recipientUrls = config?.served === 'kiosk' && port !== undefined
           ? kioskRecipientUrls(port, options.getNetworkInterfaces?.()) : [];
         const html = embedConfig(options.orgHtml, config ? { ...config, recipientUrls } : null);
+        res.setHeader('Content-Security-Policy', holdingPhone(policyFor(req)));
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
         res.end(html);
         return;
@@ -282,6 +291,10 @@ export function createKioskServer(options: KioskOptions) {
     }
     if (req.method === 'GET' && path === '/') {
       const { html } = await startup;
+      if (isLoopback(remote)) {
+        res.setHeader('Content-Security-Policy', heldAsPhone(policyFor(req)));
+        res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+      }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(html);
       return;
@@ -331,7 +344,7 @@ export function createKioskServer(options: KioskOptions) {
   }
 
   const server = createServer((req, res) => {
-    res.setHeader('Content-Security-Policy', contentSecurityPolicy(isLoopback(remoteAddress(req)), options.connectSources));
+    res.setHeader('Content-Security-Policy', policyFor(req));
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');

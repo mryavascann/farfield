@@ -15,20 +15,29 @@ const FONTS = readdirSync(resolve(ROOT, 'src/fonts'));
 describe('content security policy', () => {
   const services = testnetConnectSources();
   const testnet = `'self' ${services.join(' ')}`;
-  it.each<[string, string, string | undefined]>([
+  it.each<[string, string, string | undefined, string?]>([
     ['the landing page', siteIndexCsp(), undefined],
     ['the recorded run', recordedPolicy(), undefined],
-    ['the hosted panel', siteCsp(), testnet],
-    ['the hosted recipient page', siteCsp(true), testnet],
+    ['the hosted panel', siteCsp({ frames: true }), testnet, "'self'"],
+    ['the hosted recipient page', siteCsp({ installable: true }), testnet],
     ['the laptop’s pages on the local network', contentSecurityPolicy(false, services), "'self'"],
     ['the laptop’s pages on itself', contentSecurityPolicy(true, services), testnet],
-  ])('gives %s its embedded fonts and nothing else', (_page, policy, connect) => {
+  ])('gives %s its embedded fonts and nothing else', (_page, policy, connect, frames) => {
     const directives = Object.fromEntries(policy.split('; ').map((directive) => {
       const [name, ...sources] = directive.split(' ');
       return [name!, sources.join(' ')];
     }));
     expect(directives).toMatchObject({ 'default-src': "'none'", 'script-src': "'unsafe-inline'", 'style-src': "'unsafe-inline'", 'font-src': 'data:' });
     expect(directives['connect-src']).toBe(connect);
+    expect(directives['frame-src']).toBe(frames);
+  });
+
+  it('lets only the site itself hold the hosted recipient page', () => {
+    const { headers } = JSON.parse(read('vercel.json')) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
+    const framing = headers.filter((rule) => rule.headers.some(({ key }) => /frame|security-policy/i.test(key)));
+    expect(framing).toEqual([{ source: '/recipient.html', headers: [
+      { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" }, { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+    ] }]);
   });
 });
 

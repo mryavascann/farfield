@@ -20,6 +20,7 @@ import type { RecipientRecord } from './state';
 import { createPeople, type Person } from './people';
 import type { CopyKey } from './strings';
 import { keepFocus, redrawLanguage } from './view';
+import { showWhereToPress } from './where-to-press';
 
 const moveErrors: Record<MoveError, CopyKey> = {
   address: 'moveBadAddress', self: 'moveOwnAddress', missing: 'moveTargetMissing',
@@ -43,9 +44,10 @@ const messageId = () => `${Date.now().toString(36)}-${Math.random().toString(36)
 type PaymentDraft = Parameters<typeof buildMovePayment>[0];
 type PaymentSigner = ReturnType<typeof keypairFromMnemonic>;
 
-export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort, preference = browserLanguage()) {
+/** `practice`: the page is the practice phone beside the panel, with one person who stays in this browser. */
+export function startOnline(root: HTMLElement, config: OnlineConfig, port?: CashOutPort, preference = browserLanguage(), practice = false) {
   const hosted = config.served === 'hosted';
-  const people = createPeople(() => window.localStorage, config, hosted);
+  const people = createPeople(() => window.localStorage, config, hosted && !practice, practice);
   const usdc = config.usdcIssuer ? { code: config.usdcAssetCode, issuer: config.usdcIssuer } : undefined;
   const horizon = usdc && config.horizonUrl ? createHorizon(config.horizonUrl, usdc) : undefined;
   const cashEnabled = Boolean(port && horizon && config.anchorHomeDomain);
@@ -84,7 +86,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
 
   function render(focus = false): void {
     updateScan = drawOnline(root, {
-      screen, account, record, code, config, cashEnabled, persistent: people.storage.persistent, registration, draft,
+      screen, account, record, code, config, cashEnabled, practice, persistent: people.storage.persistent, registration, draft,
       readyOffline: workerReady && ledger.readyOffline, offlineFailed, person: personAction(),
       needsReference: workerReady && !ledger.signingReference && !record?.token && !knownOpen,
       language: {
@@ -95,6 +97,13 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
         },
       },
     }, dispatch, focus);
+    showNext();
+  }
+
+  function showNext(): void {
+    const handOver = practice && screen.step === 'account' && !screen.secret && registration?.step === 'ready'
+      && registration.handoff !== 'received' && registration.handoff !== 'sending';
+    showWhereToPress(root, screen.step === 'welcome' || screen.step === 'backup' ? screen.step : handOver ? 'hand-over' : undefined, preference.language);
   }
 
   function showSaved(current: RecipientRecord): boolean {
@@ -152,6 +161,8 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       if (m.type === 'received') panelOpen = true;
       registration = m.type === 'received' ? { ...registration, handoff: 'received', panelCode: m.addressCode } : { ...registration, handoff: 'rejected' };
       renderAccount();
+      // The panel asks for the code now; on the practice phone it stands at the top of the screen.
+      if (practice && m.type === 'received') window.scrollTo?.(0, 0);
     });
   }
 
@@ -166,7 +177,7 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
    * registration already with a panel, and nobody added yet. A phone has no panel to answer.
    */
   function canAddPerson(): boolean {
-    return hosted && people.shown === 'first' && !people.hasSecond && screen.step === 'account' && !screen.secret
+    return hosted && !practice && people.shown === 'first' && !people.hasSecond && screen.step === 'account' && !screen.secret
       && (knownOpen || (registration?.step === 'ready' && registration.handoff === 'received'));
   }
 
