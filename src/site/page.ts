@@ -89,19 +89,19 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
     <section class="use" id="use" aria-labelledby="use-title">
       <div class="use-head">
         <h2 class="display" id="use-title">Now use it.</h2>
-        <p class="real">The demo ends here. This is the real app, on the Stellar test network.</p>
+        <p class="real">The demo ends here. Below is the working app, on the Stellar test network.</p>
       </div>
       <div class="doors">
         <a class="door door-team" href="${APP_PAGE}">
           <img src="img/team-table.webp" width="1760" height="1181" loading="lazy" alt="A wooden table on a shaded veranda with a stack of blank forms, a pen, a small white Wi-Fi router and a closed laptop.">
           <span class="name">I run a programme</span>
-          <span class="does">Register, approve and pay.</span>
+          <span class="does">Register people, approve and pay.</span>
           <span class="button">Open the app</span>
         </a>
         <a class="door door-phone" href="recipient.html">
           <img src="img/hold.webp" width="1160" height="1440" loading="lazy" alt="Two hands hold a smartphone. Behind, banana leaves and a tin roof are blurred in the evening light.">
-          <span class="name">I am registering</span>
-          <span class="does">Create your key on your phone.</span>
+          <span class="name">I am signing up</span>
+          <span class="does">Sign up on your own phone.</span>
           <span class="button">Open the page</span>
           <span class="qr-card"><svg viewBox="0 0 100 100" role="img" aria-label="QR code that opens ${escape(phonePage.replace('https://', ''))}"><use href="#phone-qr"/></svg><span>Scan with your phone</span></span>
         </a>

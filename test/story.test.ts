@@ -17,7 +17,7 @@ describe('the facts of the story', () => {
   const story = facts();
 
   it('are those of the recorded run', () => {
-    expect(story).toMatchObject({ label: 'Real testnet run, recorded 22 Dec 2026. Not live.', code: '1755', programme: 'HH-0001', amount: '37.42' });
+    expect(story).toMatchObject({ label: 'Replay of a real test network run, 22 Dec 2026.', code: '1755', programme: 'HH-0001', amount: '37.42' });
     expect(story.received).toBe('12/22/2026, 2:52:02 PM');
     expect(story.effects).toEqual(['Account created', 'USDC trustline created', '37.42 USDC credited']);
     const recorded = JSON.stringify(run);

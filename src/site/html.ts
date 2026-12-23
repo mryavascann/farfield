@@ -56,4 +56,4 @@ export const topBar = (here: 'story' | 'details') => `<header class="bar" id="ba
       <nav aria-label="Site">${here === 'story' ? `<a class="how" href="${DETAILS_PAGE}">How it works</a>` : `<a class="how" href="${RECORDED_PAGE}">Recorded run</a>`}<a class="button" href="${APP_PAGE}">Open the app${here === 'story' ? '<small> Skip the demo</small>' : ''}</a></nav>
     </header>`;
 
-export const foot = `<footer class="end"><p class="wordmark">${escape(PRODUCT_NAME)}</p><p>On the Stellar test network, with fictional names. Photographs are AI-generated illustrations. The phone and laptop screens are shortened and redrawn from the working demo, with values from the recorded run.</p></footer>`;
+export const foot = `<footer class="end"><p class="wordmark">${escape(PRODUCT_NAME)}</p><p>On the Stellar test network, with fictional names. Photographs are AI-generated illustrations. The phone and laptop screens are shortened and redrawn from the working app, with values from the recorded run.</p></footer>`;

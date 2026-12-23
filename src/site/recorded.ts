@@ -28,7 +28,7 @@ const day = (recordedAt: string) => new Date(recordedAt).toLocaleDateString('en-
 /** Above the screens of the run as they were. */
 export const recordedLabel = (recordedAt: string) => `Recorded run, ${day(recordedAt)}, with an earlier version of the screens. Real testnet transactions, not live.`;
 /** Next to screens that are drawn again with the values of the run. */
-export const valuesLabel = (recordedAt: string) => `Real testnet run, recorded ${day(recordedAt)}. Not live.`;
+export const valuesLabel = (recordedAt: string) => `Replay of a real test network run, ${day(recordedAt)}.`;
 
 /** How far the clock on the screens is from UTC, read from a payment that a screen shows: its time as written and as data. */
 function clockNote(steps: RecordedStep[]): string {

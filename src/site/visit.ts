@@ -23,7 +23,7 @@ export const NEED = copy.welcome.split('. ').at(-1)!;
 
 /** One step: its place in the address, the heading in two sizes and the sentence under it. A narrow window breaks the heading at the bars. */
 export const STEPS = [
-  { id: 'evening', small: 'Cash support sign-up |that works with', big: 'no signal', line: 'People sign up on their phone. The first payment opens their account.' },
+  { id: 'evening', small: 'Cash support sign-up |that works with', big: 'no signal', line: 'People sign up on their own phone. Your team approves and pays.' },
   { id: 'night', small: 'No internet.', big: 'it still |works', line: 'Her phone makes her account key by itself.' },
   { id: 'code', small: 'She shows', big: 'a code', line: 'Her private key stays on her phone.' },
   { id: 'table', small: 'Both screens show the', big: 'same four |digits', line: 'The officer checks them and approves.' },

@@ -97,7 +97,7 @@ describe('the site', () => {
   it('says on the first screen what it is for, and asks nobody for airplane mode', () => {
     const [evening, night] = STEPS;
     expect(`${evening.small} ${evening.big}`.replaceAll('|', '')).toBe('Cash support sign-up that works with no signal');
-    expect(evening.line).toMatch(/sign up on their phone[\s\S]*first payment opens their account/);
+    expect(evening.line).toMatch(/sign up on their own phone[\s\S]*Your team approves and pays/);
     // The next heading says something new.
     expect(night.big.replace('|', '')).not.toBe(evening.big.replace('|', ''));
     for (const { small, big, line } of STEPS) expect(`${small} ${big} ${line}`).not.toMatch(/airplane/i);
@@ -133,9 +133,9 @@ describe('the site', () => {
     const use = end.split('<section class="use" id="use"')[1]!.split('</section>')[0]!;
     expect(use).toContain('Now use it.');
     // The demo and the app are two things, and this is where the one ends and the other begins.
-    expect(words(use)).toContain('The demo ends here. This is the real app, on the Stellar test network.');
+    expect(words(use)).toContain('The demo ends here. Below is the working app, on the Stellar test network.');
     expect([...use.matchAll(/<a class="door[^"]*" href="([^"]+)">[\s\S]*?<span class="name">([^<]+)</g)].map(([, href, name]) => [href, name]))
-      .toEqual([['org.html', 'I run a programme'], ['recipient.html', 'I am registering']]);
+      .toEqual([['org.html', 'I run a programme'], ['recipient.html', 'I am signing up']]);
     expect(use).toContain('QR code that opens www.farfield.cash/recipient.html');
     expect(use).toMatch(/href="recorded\.html">Watch the recorded run<[\s\S]*href="details\.html">How it works</);
     // One way into the app is always in sight.
@@ -247,14 +247,14 @@ describe('the site', () => {
     for (const [name, build] of PAGES) {
       expect(build(), name).toContain('On the Stellar test network, with fictional names.');
       expect(build(), name).not.toContain('Testnet demo with');
-      expect(build(), name).toContain('The phone and laptop screens are shortened and redrawn from the working demo, with values from the recorded run.');
+      expect(build(), name).toContain('The phone and laptop screens are shortened and redrawn from the working app, with values from the recorded run.');
     }
   });
 
   it('says in every scene, in one line, that the run is recorded and the picture is made', () => {
     const html = page();
     for (const { id, body } of scenes(html)) expect(words(body), id).toContain(`${story.label} Illustration, AI-generated.`);
-    expect(story.label).toBe('Real testnet run, recorded 22 Dec 2026. Not live.');
+    expect(story.label).toBe('Replay of a real test network run, 22 Dec 2026.');
     const text = words(html);
     for (const value of [story.code, story.programme, story.received, `${story.amount} USDC`]) expect(text, value).toContain(value);
     // What the drawn screens leave out is told on the details page.
