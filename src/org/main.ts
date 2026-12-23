@@ -716,6 +716,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
         block.hash = hash;
         block.checking = true;
         render();
+        // "Paid" takes the place of the amount; in a small window its button stood further down.
+        if (ui.view === 'pay' && !byStatus(state!, 'attested').length) window.scrollTo(0, 0);
         checks.push(checkEffects(block, hash, batch));
       } catch (e) {
         const x = explain(e);

@@ -617,12 +617,15 @@ details.paid { padding-top: 0; border-top: 0; }
   .register-side { display: contents; }
   .register-side > *, .phone-pictures { order: 3; }
   .register-side > h2 { order: 0; }
-  .phone-address { order: 1; margin-top: 18px; }
+  /* The pointer's words stand between the address and the button. */
+  .phone-address { order: 1; margin: 18px 0 38px; }
+  .phone-qr { display: block; width: 80%; margin: 0 auto; }
   .register-side > .camera, .register-side > .arrives, #practice-open { order: 2; }
   .at-the-phone { display: block; }
   .phone-pictures li { flex: 1 1 0; margin-right: 10px; }
   .primary { width: 100%; min-height: 96px; padding: 14px 20px 8px; font-size: 2.75rem; text-align: left; }
-  .attest, .pay-form .primary, #next-person { margin-top: 24px; }
+  .attest { margin-top: 24px; }
+  .pay-form .primary, #next-person { margin-top: 44px; }
   #practice-open { width: 100%; }
   .paid-sum, .with-phone .paid-sum { font-size: 21vw; }
   .paid-people > li { display: block; }

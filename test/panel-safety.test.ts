@@ -377,6 +377,24 @@ it.each(['op_no_destination', 'op_no_trust', 'missing XDR'])('gates the second s
   expect(fake.submit).toHaveBeenCalledTimes(verified ? 1 : 0);
 });
 
+it('shows Paid from its top, and stays put while someone is still to be paid', async () => {
+  const other = Keypair.random();
+  const p = await boot(await register(await org(), other, false, 'e'.repeat(64)));
+  p.h.showView('pay');
+  p.h.toggleAll(false);
+  p.h.toggle(who, true);
+  fake.scrollTo.mockClear();
+  p.h.sendSelected();
+  await tick();
+  expect(p.saved().registrations.map((r) => r.status).sort()).toEqual(['attested', 'paid']);
+  expect(fake.scrollTo).not.toHaveBeenCalled();
+  p.h.toggleAll(true);
+  p.h.sendSelected();
+  await tick();
+  expect(p.saved().registrations.map((r) => r.status)).toEqual(['paid', 'paid']);
+  expect(fake.scrollTo).toHaveBeenCalledWith(0, 0);
+});
+
 it('stays at the comparison, with the same person, when that person has been paid', async () => {
   const other = Keypair.random();
   const p = await boot(await register(await org(), other, false, 'e'.repeat(64)));
