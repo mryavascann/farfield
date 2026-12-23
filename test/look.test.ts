@@ -57,7 +57,7 @@ describe.each(['org', 'recipient'] as const)('the %s page', (name) => {
 
 describe('the styles of the site’s own pages', () => {
   it('carry their fonts and pictures and say where the fonts come from', async () => {
-    const styles = (await Promise.all(['base', 'styles', 'recorded'].map((name) => inlineStyles(resolve(ROOT, `src/site/${name}.css`))))).join('\n');
+    const styles = (await Promise.all(['base', 'common', 'styles', 'details', 'recorded'].map((name) => inlineStyles(resolve(ROOT, `src/site/${name}.css`))))).join('\n');
     const urls = [...styles.matchAll(/url\(["']?([^"')]+)/g)].map((match) => match[1]!);
     expect(urls.filter((url) => url.startsWith('data:font/woff2;base64,d09GMg'))).toHaveLength(4);
     // The two outlines of the mountains; a WebP file starts with "RIFF".
@@ -68,11 +68,15 @@ describe('the styles of the site’s own pages', () => {
   });
 
   it('style nothing that the page does not have', async () => {
-    const page = `${read('src/site/page.ts')}${read('src/site/visit.ts')}${read('src/site/html.ts')}${read('src/site/main.js')}`;
-    const recorded = `${read('src/site/recorded.ts')}${read('src/site/recorded-page.js')}`;
+    const source = (...names: string[]) => names.map((name) => read(`src/site/${name}`)).join('');
+    const page = source('page.ts', 'visit.ts', 'html.ts', 'main.ts', 'page-script.ts');
+    const details = source('details.ts', 'html.ts', 'details-page.ts', 'page-script.ts');
+    const recorded = source('recorded.ts', 'recorded-page.js');
     const named = (file: string) => [...new Set(rules(read(file)).flatMap(({ selector }) => [...selector.matchAll(/[.#]([a-z][\w-]*)/gi)].map(([, name]) => name!)))];
-    for (const [file, source] of [['src/site/styles.css', page], ['src/site/recorded.css', recorded], ['src/site/base.css', page]] as const) {
-      expect(named(file).filter((name) => !new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(source)), file).toEqual([]);
+    for (const [file, holds] of [
+      ['src/site/styles.css', page], ['src/site/details.css', details], ['src/site/recorded.css', recorded], ['src/site/base.css', page], ['src/site/common.css', page + details],
+    ] as const) {
+      expect(named(file).filter((name) => !new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(holds)), file).toEqual([]);
     }
   });
 });
@@ -131,7 +135,7 @@ function rules(css: string): { around: string[]; selector: string; body: string 
   return found;
 }
 
-describe.each(['src/org/styles.css', 'src/recipient/styles.css', 'src/site/base.css', 'src/site/styles.css', 'src/site/recorded.css'])('%s on an older browser', (file) => {
+describe.each(['src/org/styles.css', 'src/recipient/styles.css', 'src/site/base.css', 'src/site/common.css', 'src/site/styles.css', 'src/site/details.css', 'src/site/recorded.css'])('%s on an older browser', (file) => {
   const all = rules(read(file));
   const asked = ({ around }: { around: string[] }) => around.some((rule) => rule.startsWith('@supports'));
   const NEW = /\d(?:svh|dvh|lvh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b|color-mix\(|atan2\(/;

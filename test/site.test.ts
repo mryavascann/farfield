@@ -6,31 +6,43 @@ import { SITE_URL } from '../src/core/brand';
 import { copy as panelCopy, fill } from '../src/org/strings';
 import { pageMode } from '../src/recipient/config';
 import { copy as phoneCopy } from '../src/recipient/strings';
-import { EVIDENCE_TXS, LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
+import { EVIDENCE_TXS, siteDetailsHtml } from '../src/site/details';
+import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import type { RecordedRun } from '../src/site/recorded';
 import { storyFacts } from '../src/site/story';
+import { APPROVE, STEPS } from '../src/site/visit';
 
 const root = resolve(import.meta.dirname, '..');
 const read = (name: string) => readFileSync(resolve(root, 'src/site', name), 'utf8');
-const styles = `${read('base.css')}\n${read('styles.css')}`;
+const styles = (name: string) => ['base.css', 'common.css', name].map(read).join('\n');
 const story = storyFacts(JSON.parse(read('recorded-run.json')) as RecordedRun, (hash) => checkFrozen(hash, readFrozen(hash)));
-const page = (repoUrl = '') => siteIndexHtml({ styles, script: read('main.js'), repoUrl, story });
+const page = (repoUrl = '') => siteIndexHtml({ styles: styles('styles.css'), script: '', repoUrl, story });
+const details = (repoUrl = '') => siteDetailsHtml({ styles: styles('details.css'), script: '', repoUrl, story });
+const PAGES = [['the story', page], ['the details', details]] as const;
 /** What the page says, without markup and the pages of code in its head. */
-const words = (html: string) => html.split('</noscript>').at(-1)!.split('<script>')[0]!.replace(/<symbol[\s\S]*?<\/symbol>/g, '')
+const words = (html: string) => html.split('<body>').at(-1)!.split('<script>')[0]!.replace(/<symbol[\s\S]*?<\/symbol>/g, '')
   .replace(/<br[^>]*>/g, '').replace(/<\/?(?:b|span|bdi|code|strong|i)\b[^>]*>/g, '').replace(/<[^>]+>/g, '\n').replace(/[ \t]+/g, ' ');
 const scenes = (html: string) => [...html.matchAll(/<article class="scene[^"]*" id="([^"]+)">([\s\S]*?)<\/article>/g)].map(([, id, body]) => ({ id: id!, body: body! }));
 
-describe('landing page', () => {
-  it('loads nothing from outside the site', () => {
-    const html = page();
+describe('the site', () => {
+  it.each(PAGES)('loads nothing from outside the site: %s', (_name, build) => {
+    const html = build();
     expect(html).not.toMatch(/<script[^>]+src=/i);
     expect(html).not.toMatch(/<link[^>]+rel="stylesheet"/i);
     expect(html).not.toMatch(/@import|url\(\s*['"]?https?:/i);
-    const sources = [...html.matchAll(/\s(?:src|srcset|imagesrcset)="([^"]+)"/g)].flatMap((m) => m[1]!.split(',').map((part) => part.trim().split(/\s+/)[0]!));
-    for (const [, href] of html.matchAll(/<link rel="preload"[^>]* href="([^"]+)"/g)) sources.push(href!);
-    expect([...new Set(sources)].sort()).toEqual(SITE_IMAGES.map((name) => `img/${name}`).sort());
     expect(html).toContain(`content="${siteIndexCsp()}"`);
     expect(siteIndexCsp()).toContain("img-src 'self' data:");
+  });
+
+  it('shows every image it ships, and stores for offline use only what a phone shows', () => {
+    const shown = (html: string) => {
+      const sources = [...html.matchAll(/\s(?:src|srcset|imagesrcset)="([^"]+)"/g)].flatMap((m) => m[1]!.split(',').map((part) => part.trim().split(/\s+/)[0]!));
+      for (const [, href] of html.matchAll(/<link rel="preload"[^>]* href="([^"]+)"/g)) sources.push(href!);
+      return [...new Set(sources)].map((source) => source.replace(/^img\//, '')).sort();
+    };
+    expect(shown(page())).toEqual([...PHONE_IMAGES, ...LARGE_IMAGES].sort());
+    expect(shown(details())).toEqual(['hold-front.webp', 'hold.webp', 'team-table.webp']);
+    expect(DETAILS_IMAGES).toEqual(['hold-front.webp']);
   });
 
   it('ships every listed image and no other, small enough for the web', () => {
@@ -57,25 +69,74 @@ describe('landing page', () => {
     expect(bytes[0]! + bytes[1]!).toBeLessThan(250_000);
   });
 
-  it('puts the two-tab route first, then the phone, and links the two demo pages', () => {
-    const trySection = page().split('<section id="try"')[1]!.split('</section>')[0]!;
-    expect(trySection).toMatch(/href="org\.html"[^>]*>\s*<span[^>]*>Organisation panel/);
-    expect(trySection).toMatch(/href="recipient\.html"[^>]*>\s*<span[^>]*>Recipient page/);
-    expect([...trySection.matchAll(/<h3>([^<]+)<\/h3>/g)].map(([, title]) => title)).toEqual([
-      'No phone? Two tabs', 'With your phone and this site', 'Field setup, no internet at all',
+  it('tells the story in seven steps: one heading, one short sentence and one place to press', () => {
+    const all = scenes(page());
+    expect(all.map(({ id }) => id)).toEqual(STEPS.map(({ id }) => id));
+    expect(all).toHaveLength(7);
+    for (const [index, { id, body }] of all.entries()) {
+      expect(body.match(/<h[12]\b/g), id).toHaveLength(1);
+      expect(body.match(/<p class="line">/g), id).toHaveLength(1);
+      const { line } = STEPS[index]!;
+      expect(line.split(' ').length, line).toBeLessThanOrEqual(12);
+      expect(words(body).replace(/\n+/g, '\n'), id).toContain(line);
+    }
+    // Nothing else is there to read but the screens, the ledger's answers and the line that says what is recorded.
+    const said = all.map(({ body }) => words(body.replace(/<div class="phone"[\s\S]*?<img|<div class="panel"[\s\S]*?<\/button>/g, '<')).split('\n').map((line) => line.trim()).filter(Boolean));
+    for (const [index, lines] of said.entries()) expect(lines.join(' ').split(/\s+/).length, `${STEPS[index]!.id}: ${lines.join(' | ')}`).toBeLessThan(40);
+  });
+
+  it('has a place to press in every scene, and names each part of the way', () => {
+    const html = page();
+    const where: Record<string, RegExp> = {
+      evening: /role="switch"/, night: /class="create"/, code: /<button class="button"[^>]*data-to="table">Show the officer</, table: /<button class="approve"[^>]*data-to="refused"/,
+      refused: /<button class="button"[^>]*data-to="paid">Pay with Farfield</, paid: /role="switch"/, morning: /<a class="button" href="org\.html">Open the app</,
+    };
+    for (const { id, body } of scenes(html)) expect(body, id).toMatch(where[id]!);
+    const parts = html.split('<nav class="parts"')[1]!.split('</nav>')[0]!;
+    expect([...parts.matchAll(/href="#([^"]+)" aria-label="([^"]+)"/g)].map(([, id, label]) => [id, label])).toEqual(
+      STEPS.map(({ id, small, big }, index) => [id, `Step ${index + 1} of 7: ${small} ${big.replace('|', '')}`]));
+  });
+
+  it('ends in two doors, and leaves everything else to the details page', () => {
+    const html = page();
+    const end = html.split('</article>').at(-1)!;
+    expect(end.match(/<section/g)).toHaveLength(1);
+    const use = end.split('<section class="use" id="use"')[1]!.split('</section>')[0]!;
+    expect(use).toContain('Now use it.');
+    expect([...use.matchAll(/<a class="door[^"]*" href="([^"]+)">[\s\S]*?<span class="name">([^<]+)</g)].map(([, href, name]) => [href, name]))
+      .toEqual([['org.html', 'I run a programme'], ['recipient.html', 'I am registering']]);
+    expect(use).toContain('QR code that opens www.farfield.cash/recipient.html');
+    expect(use).toMatch(/href="recorded\.html">Watch the recorded run<[\s\S]*href="details\.html">How it works</);
+    // One way into the app is always in sight.
+    for (const [name, build] of PAGES) expect(build().split('<header')[1]!.split('</header>')[0], name).toMatch(/<a class="button" href="org\.html">Open the app</);
+    expect(words(html)).not.toMatch(/trustline|claim hash|tranche|op_no_destination|Press the switch|Attest/i);
+  });
+
+  it('keeps the old addresses of the sections, on the page that has them now', () => {
+    const script = read('main.ts');
+    for (const id of ['signal', 'account', 'programmes', 'ledger', 'try', 'wallets']) {
+      expect(details(), id).toMatch(new RegExp(`id="${id}"`));
+      expect(page(), id).not.toMatch(new RegExp(`id="${id}"`));
+      expect(/location\.replace/.test(script) && new RegExp(`[(|]${id}[|)]`).test(script), id).toBe(true);
+    }
+  });
+
+  it('tells three ways to try it on the details page: one computer, the hosted page, the field', () => {
+    const trySection = details().split('id="try"')[1]!.split('</section>')[0]!;
+    expect([...trySection.matchAll(/<summary>([^<]+)<\/summary>/g)].map(([, title]) => title)).toEqual([
+      'No phone? One computer', 'With your phone and this site', 'Field setup, no internet at all',
     ]);
-    const tabs = trySection.split('No phone? Two tabs')[1]!.split('</ol>')[0]!;
-    expect(tabs.match(/<li>/g)!.length).toBeLessThanOrEqual(4);
-    expect(tabs).toMatch(/Start a demo organisation[\s\S]*recipient\.html[\s\S]*Attest[\s\S]*fails? on the ledger/);
+    const one = trySection.split('No phone? One computer')[1]!.split('</ol>')[0]!;
+    expect(one.match(/<li>/g)!.length).toBeLessThanOrEqual(4);
+    expect(one).toMatch(/href="org\.html"[\s\S]*Start[\s\S]*Register[\s\S]*recipient\.html[\s\S]*Approve[\s\S]*Pay[\s\S]*fails? on the ledger/);
     const hosted = trySection.split('With your phone and this site')[1]!.split('</ol>')[0]!;
     expect(hosted.match(/<li>/g)).toHaveLength(4);
     expect(hosted).toMatch(/online[\s\S]*Ready offline on this phone[\s\S]*airplane mode[\s\S]*close the tab and reopen/i);
     const guide = readFileSync(resolve(root, 'docs/TRYING.md'), 'utf8');
     const phone = guide.split('## With your phone and the hosted site')[1]!.split('Follow [steps')[0]!;
-    for (const steps of [hosted, phone]) {
-      expect(steps).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*HTTPS[\s\S]*Scan QR/i);
-      expect(steps).not.toMatch(/reconnect|try again/i);
-    }
+    expect(phone).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*HTTPS[\s\S]*Scan QR/i);
+    expect(hosted).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*scan it[\s\S]*HTTPS/i);
+    for (const steps of [hosted, phone]) expect(steps).not.toMatch(/reconnect|try again/i);
     const field = trySection.split('Field setup, no internet at all')[1]!.split('</ol>')[0]!;
     expect(field.match(/<li>/g)).toHaveLength(3);
     expect(field).toMatch(/npm run kiosk[\s\S]*local Wi-Fi/);
@@ -110,24 +171,21 @@ describe('landing page', () => {
   });
 
   it('hides the README and evidence links while REPO_URL is empty', () => {
-    const html = page();
-    expect(html).not.toContain('Instructions in the README');
-    expect(html).not.toContain('#try-it-yourself');
-    expect(html).not.toContain('EVIDENCE.md');
-    const withRepo = page('https://example.org/farfield/');
-    expect(withRepo).toContain('href="https://example.org/farfield#try-it-yourself"');
-    expect(withRepo).toContain('href="https://example.org/farfield/blob/main/docs/EVIDENCE.md"');
+    for (const [name, build] of PAGES) {
+      expect(build(), name).not.toMatch(/README|#try-it-yourself|EVIDENCE\.md/);
+      expect(build('https://example.org/farfield/'), name).toContain('href="https://example.org/farfield#try-it-yourself"');
+    }
+    expect(details('https://example.org/farfield/')).toContain('href="https://example.org/farfield/blob/main/docs/EVIDENCE.md"');
   });
 
   it('labels every generated illustration and describes every photograph once', () => {
-    const html = page();
     const label = 'Illustration, AI-generated';
-    for (const { id, body } of scenes(html)) expect(body.split(label), id).toHaveLength(2);
-    const sections = html.split('</article>').at(-1)!.split('<section').slice(1).filter((section) => section.includes('<img'));
+    for (const { id, body } of scenes(page())) expect(body.split(label), id).toHaveLength(2);
+    const sections = [...page().split('</article>').at(-1)!.split('<section').slice(1), ...details().split('<section').slice(1)].filter((section) => section.includes('<img'));
     expect(sections).toHaveLength(3);
     for (const section of sections) expect(section.split(label)).toHaveLength(2);
     const described = new Set<string>();
-    for (const [img] of html.matchAll(/<img\b[^>]*>/g)) {
+    for (const [img] of (page() + details()).matchAll(/<img\b[^>]*>/g)) {
       const [, name = ''] = /src="img\/([a-z-]+?)(?:-1440)?\.webp"/.exec(img)!;
       const [, alt] = /alt="([^"]*)"/.exec(img)!;
       if (alt) {
@@ -137,19 +195,24 @@ describe('landing page', () => {
     }
     // The hand and its front are parts of a picture whose content is told in words.
     expect([...described].sort()).toEqual(['hold', 'table', 'team-table', 'valley-evening', 'valley-morning', 'valley-night']);
-    expect(html).toContain('Testnet demo with fictional names.');
-    expect(html).toContain('The phone and laptop screens are redrawn from the working demo, with values from the recorded run.');
+    for (const [name, build] of PAGES) {
+      expect(build(), name).toContain('Testnet demo with fictional names.');
+      expect(build(), name).toContain('The phone and laptop screens are shortened and redrawn from the working demo, with values from the recorded run.');
+    }
   });
 
-  it('says in every scene of the visit that the run is recorded, with the values of the record', () => {
+  it('says in every scene, in one line, that the run is recorded and the picture is made', () => {
     const html = page();
-    expect(scenes(html).map(({ id }) => id)).toEqual(['evening', 'night', 'table', 'ledger-moment', 'morning']);
-    for (const { id, body } of scenes(html)) expect(words(body), id).toContain(story.label);
+    for (const { id, body } of scenes(html)) expect(words(body), id).toContain(`${story.label} Illustration, AI-generated.`);
+    expect(story.label).toBe('Real testnet run, recorded 22 Dec 2026. Not live.');
     const text = words(html);
-    for (const value of [story.code, story.programme, story.claimHash, story.received, `${story.amount} USDC`, story.refused.result, ...story.effects]) expect(text, value).toContain(value);
-    for (const { hash } of [story.refused, story.paid]) expect(html).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
+    for (const value of [story.code, story.programme, story.received, `${story.amount} USDC`]) expect(text, value).toContain(value);
+    // What the drawn screens leave out is told on the details page.
+    const more = words(details());
+    for (const value of [story.claimHash, story.refused.result, story.allowance, ...story.effects]) expect(more, value).toContain(value);
+    for (const { hash } of [story.refused, story.paid]) for (const [name, build] of PAGES) expect(build(), name).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
     // Taken from the record, not typed.
-    const source = read('visit.ts') + read('page.ts');
+    const source = ['visit.ts', 'page.ts', 'details.ts'].map(read).join('');
     for (const value of [story.code, story.amount, story.programme, story.received, story.claimHash, story.refused.hash.slice(0, 8), story.paid.hash.slice(0, 8), '22 Dec 2026']) {
       expect(source, value).not.toContain(value);
     }
@@ -157,13 +220,9 @@ describe('landing page', () => {
 
   it('shows the screens of the story in the words of the product', () => {
     const text = words(scenes(page()).map(({ body }) => body).join('\n'));
-    const values = { code: story.code, hash: story.claimHash, value: story.amount, asset: 'USDC' };
+    const values = { code: story.code, value: story.amount, asset: 'USDC' };
     for (const line of [
-      phoneCopy.onlineWelcome, phoneCopy.readyOffline, phoneCopy.restore, phoneCopy.createKey, phoneCopy.accountTitle, phoneCopy.registrationOnlineTitle,
-      phoneCopy.registrationOnlineIntro, fill(phoneCopy.spendableXlm, { value: story.allowance }), phoneCopy.move, phoneCopy.cashOut, phoneCopy.payments,
-      phoneCopy.refresh, fill(phoneCopy.paymentReceived, values), phoneCopy.transactionLink,
-      panelCopy.heading, panelCopy.testnet, panelCopy.keysNote, panelCopy.inspectorTitle, panelCopy.signedTrust, panelCopy.signedAmount, panelCopy.signedSender,
-      panelCopy.signedOrg, panelCopy.refLabel, fill(panelCopy.claimHash, values), panelCopy.hashNote, panelCopy.attest,
+      phoneCopy.readyOffline, phoneCopy.createKey, phoneCopy.accountTitle, fill(phoneCopy.paymentReceived, values), panelCopy.testnet, panelCopy.refLabel, APPROVE,
     ]) expect(text, line).toContain(line);
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain(fill(phoneCopy.showCode, values));
@@ -173,8 +232,8 @@ describe('landing page', () => {
   it('says where the page comes from and where the balance can be seen', () => {
     // A page from the officer's laptop stays offline (`pageMode`), so only the online page finds the balance by itself.
     expect(pageMode(false, { backedUp: true })).toBe('offline');
-    const text = words(page()).replace(/\s+/g, ' ');
-    expect(text).toContain('In the field, the page can also come from the officer’s laptop over local Wi-Fi.');
+    const text = words(details()).replace(/\s+/g, ' ');
+    expect(text).toContain('in the field it comes from the officer’s laptop over local Wi-Fi.');
     expect(text).toContain('Once online, a recipient page opened from this site shows the payment by itself.');
     expect(text).toContain(`After the field setup, open it here and choose ${phoneCopy.restore}.`);
     expect(text).not.toContain('the open recipient page shows');
@@ -188,37 +247,37 @@ describe('landing page', () => {
   it('works without the script: nothing to press that would do nothing', () => {
     const html = page();
     const without = /<noscript><style>([\s\S]*?)<\/style><\/noscript>/.exec(html)![1]!;
-    for (const hidden of ['.switch', '.cue', 'button.button', 'button.attest']) expect(without).toContain(hidden);
+    for (const hidden of ['.switch', '.scrim', 'button.button', 'button.create', 'button.approve']) expect(without).toContain(hidden);
     expect(html.split('</noscript>')[1]).not.toMatch(/<h[12][^>]*hidden/);
   });
 
-  it('shows the hosted route, costs and scope in the right sections', () => {
-    const html = page();
+  it('shows the hosted route, costs and scope in the right places', () => {
     const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
     const intro = readme.split('\n').slice(0, 25).join('\n');
-    const hero = html.split('<header')[1]!.split('</article>')[0]!;
+    const hero = page().split('<header')[1]!.split('</article>')[0]!;
     expect(hero).toContain('Testnet demo');
     expect(intro).toContain('on Stellar testnet');
     for (const text of [intro, hero]) {
       expect(text).not.toMatch(/no mainnet|no real funds|to be added|MoneyGram/i);
     }
     expect(SITE_URL).toBe('https://www.farfield.cash');
-    expect(html).toContain(SITE_URL);
+    expect(details()).toContain(SITE_URL);
     expect(intro).toContain(SITE_URL);
     for (const path of ['/org.html', '/recipient.html']) expect(readme).toContain(SITE_URL + path);
-    for (const text of [readme, html]) {
+    for (const text of [readme, details()]) {
       expect(text).toContain('Roadmap');
+      expect(text).toContain('Mocked');
       expect(text).toContain('≈0.17 XLM');
       expect(text).toMatch(/≈0\.00\d XLM/);
       expect(text).not.toMatch(/each checked on Horizon|were checked on Horizon|Create my aid key|beneficiary number|orbit/i);
     }
     expect(readme.split('## Mocked')[1]).toContain('MoneyGram');
-    expect(html).toContain('For wallets');
-    expect(page('https://example.org/repo')).toContain('docs/TOKEN-FORMAT.md');
+    expect(details()).toContain('For wallets');
+    expect(details('https://example.org/repo')).toContain('docs/TOKEN-FORMAT.md');
   });
 
   it('uses respectful words', () => {
-    const text = page().toLowerCase();
+    const text = (page() + details()).toLowerCase();
     for (const word of ['needy', 'poor', 'victim', 'helpless', 'beneficiar', 'handout', 'charity case', 'vulnerable', 'orbit']) {
       expect(text.replace(/https?:\/\/[^"\s]+/g, ''), word).not.toContain(word);
     }
@@ -232,11 +291,11 @@ describe('landing page', () => {
   it('renders current transaction links and fees from the published run', () => {
     const { transactions } = JSON.parse(readFileSync(resolve(root, 'docs/evidence.json'), 'utf8'));
     const batch = JSON.parse(readFileSync(resolve(root, 'docs/measurements/batch.json'), 'utf8'));
-    const html = page();
+    const html = details();
     const hashes = [...new Set([...html.matchAll(/\b[a-f0-9]{64}\b/g)].map(([hash]) => hash))];
     const keys = ['opening', 'nextTranche', 'todayFailed', 'todayOpened', 'rejection.a'];
     expect(hashes.sort()).toEqual([...keys.map((key) => transactions[key].hash), batch.real.hash, story.refused.hash, story.paid.hash].sort());
     expect(html).toContain(transactions.opening.feeStroops.toLocaleString('en-US'));
-    for (const name of ['page.ts', 'visit.ts', 'story.ts']) expect(read(name)).not.toMatch(/[a-f0-9]{64}/);
+    for (const name of ['page.ts', 'details.ts', 'visit.ts', 'story.ts']) expect(read(name)).not.toMatch(/[a-f0-9]{64}/);
   });
 });

@@ -1,6 +1,6 @@
 /**
- * Static demo site in site/: index.html (landing page), org.html (organisation panel),
- * recipient.html, disburser.wasm, the landing page's images, and the offline app files.
+ * Static demo site in site/: index.html (the story), details.html (everything behind it), org.html
+ * (organisation panel), recipient.html, disburser.wasm, the pages' images, and the offline app files.
  * Relative links only. Pages carry a CSP meta tag that allows the test-network services they call.
  */
 import { createHash } from 'node:crypto';
@@ -14,7 +14,9 @@ import { PRODUCT_NAME, RECORDED_PAGE, REPO_URL } from '../src/core/brand';
 import { TEST_ANCHOR, TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { wasmSha256Hex } from '../src/core/org-setup';
 import { testnetPanelConfig } from '../src/org/config';
-import { LARGE_IMAGES, PHONE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
+import { siteDetailsHtml } from '../src/site/details';
+import { DETAILS_PAGE } from '../src/site/html';
+import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES, siteIndexCsp, siteIndexHtml, type SiteInput } from '../src/site/page';
 import { recordedRunHtml, type RecordedRun } from '../src/site/recorded';
 import { storyFacts } from '../src/site/story';
 import { checkFrozen, readFrozen } from './lib/frozen';
@@ -73,9 +75,21 @@ const source = (name: string) => readFile(resolve(SITE_SRC, name), 'utf8');
 const styleSheets = async (...names: string[]) => (await Promise.all(names.map((name) => inlineStyles(resolve(SITE_SRC, name))))).join('\n');
 const recordedRun = async () => JSON.parse(await source('recorded-run.json')) as RecordedRun;
 
+/** A page's own script with the modules it uses, for its inline script element. */
+async function bundledScript(name: string): Promise<string> {
+  const result = await build({
+    entryPoints: [resolve(SITE_SRC, name)], bundle: true, write: false, platform: 'browser', format: 'iife',
+    target: ['es2020'], minify: true, legalComments: 'none',
+  });
+  return result.outputFiles[0]!.text.replace(/<\/(script)/gi, '<\\/$1');
+}
+
+async function storyPage(html: (input: SiteInput) => string, style: string, entry: string): Promise<string> {
+  const [styles, script, run] = await Promise.all([styleSheets('base.css', 'common.css', style), bundledScript(entry), recordedRun()]);
+  return html({ styles, script, repoUrl: REPO_URL, story: storyFacts(run, outcome) });
+}
 async function indexHtml(): Promise<string> {
-  const [styles, script, run] = await Promise.all([styleSheets('base.css', 'styles.css'), source('main.js'), recordedRun()]);
-  const html = siteIndexHtml({ styles, script: script.replace(/<\/(script)/gi, '<\\/$1'), repoUrl: REPO_URL, story: storyFacts(run, outcome) });
+  const html = await storyPage(siteIndexHtml, 'styles.css', 'main.ts');
   const policy = siteIndexCsp();
   return withManifest(html.replace(`content="${policy}"`, `content="${policy}; manifest-src 'self'"`));
 }
@@ -181,7 +195,9 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
   files.set('sw.js', await serviceWorker(files));
   // After the service worker, so a phone does not store them for offline use.
   files.set(RECORDED_PAGE, await recordedHtml());
+  files.set(DETAILS_PAGE, await storyPage(siteDetailsHtml, 'details.css', 'details-page.ts'));
   await addImages(LARGE_IMAGES);
+  await addImages(DETAILS_IMAGES);
   await mkdir(resolve(output, 'img'), { recursive: true });
   for (const [name, body] of files) {
     await writeFile(resolve(output, name), body);

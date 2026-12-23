@@ -1,5 +1,11 @@
-/** Small pieces of HTML that the landing page's parts share. */
+/** Small pieces of HTML that the landing page and its details page share. */
 import qrcode from 'qrcode-generator';
+import { PRODUCT_NAME, RECORDED_PAGE } from '../core/brand';
+
+/** Everything behind the story: sources, figures, transactions, the ways to try it and the technical part. */
+export const DETAILS_PAGE = 'details.html';
+/** The tool a programme works with. */
+export const APP_PAGE = 'org.html';
 
 export const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export const ext = (href: string, text: string) => `<a href="${escape(href)}" rel="noopener noreferrer">${text}</a>`;
@@ -42,3 +48,12 @@ export function sky(name: SkyName, alt: string, attributes = 'loading="lazy"'): 
 export const skySizes = (name: SkyName) => `img/${name}-1440.webp 1440w, img/${name}.webp 2200w`;
 /** The photograph covers the window, so on a tall one it is wider than the window. */
 export const SKY_WIDTH = 'max(100vw, 144vh)';
+
+/** The same bar on both pages: where one is, how it works, and the way into the app. */
+export const topBar = (here: 'story' | 'details') => `<header class="bar" id="bar">
+      <a class="wordmark" href="${here === 'story' ? '#top' : 'index.html'}">${escape(PRODUCT_NAME)}</a>
+      <p class="badge">Testnet demo</p>
+      <nav aria-label="Site">${here === 'story' ? `<a class="how" href="${DETAILS_PAGE}">How it works</a>` : `<a class="how" href="${RECORDED_PAGE}">Recorded run</a>`}<a class="button" href="${APP_PAGE}">Open the app</a></nav>
+    </header>`;
+
+export const foot = `<footer class="end"><p class="wordmark">${escape(PRODUCT_NAME)}</p><p>Testnet demo with fictional names. Photographs are AI-generated illustrations. The phone and laptop screens are shortened and redrawn from the working demo, with values from the recorded run.</p></footer>`;

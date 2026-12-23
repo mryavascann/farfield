@@ -24,14 +24,11 @@ export interface RecordedRun {
 /** What the kept ledger record of a transaction says, after it was checked. */
 export interface RecordedOutcome { ledger: number; closedAt: string; successful: boolean }
 
-const label = (what: string, recordedAt: string) => {
-  const day = new Date(recordedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  return `${what}, ${day}. Real testnet transactions, not live.`;
-};
+const day = (recordedAt: string) => new Date(recordedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 /** Above the screens of the run as they were. */
-export const recordedLabel = (recordedAt: string) => label('Recorded run', recordedAt);
+export const recordedLabel = (recordedAt: string) => `Recorded run, ${day(recordedAt)}. Real testnet transactions, not live.`;
 /** Next to screens that are drawn again with the values of the run. */
-export const valuesLabel = (recordedAt: string) => label('Values from the recorded run', recordedAt);
+export const valuesLabel = (recordedAt: string) => `Real testnet run, recorded ${day(recordedAt)}. Not live.`;
 
 /** How far the clock on the screens is from UTC, read from a payment that a screen shows: its time as written and as data. */
 function clockNote(steps: RecordedStep[]): string {
@@ -81,7 +78,7 @@ export function recordedRunHtml(input: {
     <p class="recorded-label" id="recorded-label">${escape(recordedLabel(run.recordedAt))}</p>
     <header class="recorded-top">
       <a class="wordmark" href="index.html">${escape(PRODUCT_NAME)}</a>
-      <a href="org.html">Try it live</a>
+      <a href="org.html">Open the app</a>
     </header>
     <main>
       <section class="recorded-text" aria-labelledby="step-title">
