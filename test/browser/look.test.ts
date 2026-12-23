@@ -297,11 +297,13 @@ describe('the organisation panel', () => {
     // Phones on the kiosk's network register by themselves: there is nothing to press.
     'register-kiosk': { button: null, also: ['.phone-qr', '#register-title', '.arrives', '#scan-start', '#practice-open'] },
     practice: { button: null, also: ['#register-title', '.practice-phone iframe'] },
+    'practice-owed': { button: '#go-pay', also: ['#register-title', '.practice-phone iframe'] },
     'approve-one': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.signed-short'] },
     'approve-practice': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.practice-phone iframe'] },
     'approve-none': { button: '#go-pay', also: ['#approve-title'] },
     'pay-none': { button: '#go-register', also: ['#pay-title'] },
     'pay-one': { button: '#send-selected', also: ['[id^="sel-"]', '#default-amount', '#see-compare'] },
+    'pay-own': { button: '#send-selected', also: ['.own-amount:not([hidden])', '#default-amount'] },
     'pay-practice': { button: '#send-selected', also: ['[id^="sel-"]', '#default-amount', '.practice-phone iframe'] },
     paid: { button: '#next-person', also: ['#pay-title', '.paid-sum', '.paid-on-phone', '[id^="pay-G"]'] },
     'compare-ready': { button: '#compare-today', also: ['#compare-title', '#compare-farfield'] },

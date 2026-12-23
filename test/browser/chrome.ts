@@ -131,7 +131,7 @@ export class Page {
       if (!page) return null;
       const found = 'selector' in m ? [...page.querySelectorAll<HTMLElement>(m.selector)]
         : [...page.querySelectorAll<HTMLElement>('button, a, label, summary')].filter((e) => e.innerText.trim() === m.text);
-      const node = found.find((e) => e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled);
+      const node = found.find((e) => e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled && getComputedStyle(e).pointerEvents !== 'none');
       if (!node) return null;
       node.scrollIntoView({ block: 'center', behavior: 'instant' });
       const box = node.getBoundingClientRect();

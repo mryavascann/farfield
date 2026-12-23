@@ -148,6 +148,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'practice-setup': () => panel(early([]), { view: 'register', ...running }, { practice: { open: true } }),
     'practice-stopped': () => panel(stuck(), { view: 'register', stepStatus: { deploy: 'failed' } }, { practice: { open: true } }),
     'practice-registered': () => panel(organisation([paid]), { view: 'register' }, { practice: { open: true, registered: a!.code } }),
+    'practice-owed': () => panel(organisation([row(a!, 'attested')]), { view: 'register' }, { practice: { open: true, registered: a!.code, owed: 'pay' } }),
     'approve-one': () => panel(organisation([waiting])),
     'approve-practice': () => panel(organisation([waiting]), {}, { practice: { open: true, registered: a!.code } }),
     'approve-setup': () => panel(early([waiting]), running),
@@ -161,6 +162,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'pay-one': () => panel(organisation([row(a!, 'attested')]), pay),
     'pay-practice': () => panel(organisation([row(a!, 'attested')]), pay, { practice: { open: true, registered: a!.code } }),
     'pay-three': () => panel(organisation(approved), { ...pay, selected: new Set(approved.map((r) => r.recipient)) }),
+    'pay-own': () => panel(organisation(approved), { ...pay, selected: new Set(approved.map((r) => r.recipient)), amountDrafts: { [b!.recipient]: '200' } }),
     'pay-many': () => panel(organisation(approved), {
       ...pay, selected: new Set([a!.recipient, b!.recipient]), amountDrafts: { [b!.recipient]: '4000' },
       amountErrors: { [a!.recipient]: panelCopy.amountFormat, [b!.recipient]: fill(panelCopy.amountCap, { cap: '250' }) }, amountDraft: '1,5',

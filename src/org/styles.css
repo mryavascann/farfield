@@ -66,6 +66,8 @@
 *, *::before, *::after { box-sizing: border-box; }
 /* A class that sets `display` must not bring back what the page hides. */
 [hidden] { display: none !important; }
+/* A screen that has just come is not pressed by the tap that was meant for the last one. */
+.settling .panel-sheet { pointer-events: none; }
 body { margin: 0; }
 h1, h2, h3, h4, p, ul, ol, dl, dd, figure { margin: 0; padding: 0; }
 ul, ol { list-style: none; }
@@ -427,6 +429,7 @@ video { display: block; width: 100%; max-width: 640px; max-height: 46vh; backgro
 .people { display: flex; flex-wrap: wrap; align-items: center; margin-top: clamp(12px, 1.2vw, 26px); }
 .people .check { margin-right: 22px; }
 .person-chip { margin: 5px 12px 5px 0 !important; padding: 5px 18px 5px 14px; border: 2px solid var(--c2); border-radius: var(--radius); }
+.own-amount { margin-left: 0.7em; padding-left: 0.7em; border-left: 2px solid var(--c2); }
 .person-chip .code { margin: 0.12em 0.4em 0 0; font-size: 1.9em; line-height: 1; }
 /* An amount such as 118.75 is 2.4 em wide and is never cut; a long total on the button takes a second line instead. */
 .pay-form { --amount: var(--giant); display: grid; grid-template-columns: minmax(calc(var(--amount) * 2.4), 1fr) auto; grid-column-gap: clamp(28px, 3.2vw, 64px); align-items: end; margin-top: clamp(18px, 2.2vw, 44px); }

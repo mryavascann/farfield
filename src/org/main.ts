@@ -62,9 +62,11 @@ import {
 import { batchTitle, copy, fill } from './strings';
 import { practicePhone } from './practice';
 import { PanelStorage } from './storage';
-import { drawPanel, initialUi, phonesTurn, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type View } from './view';
+import { drawPanel, initialUi, onlyOne, phonesTurn, screenOf, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type View } from './view';
 
 const POLL_MS = 3_000;
+/** The second tap of a double tap comes within half a second. */
+const SETTLE_MS = 700;
 const errorLine = (x: { name: string; text: string }) => fill(copy.errorLine, { name: x.name, text: x.text });
 
 function openingEffects(check: PayoutCheck, amount: bigint): OpeningEffects {
@@ -88,6 +90,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   let pollTimer: number | undefined;
   let cameraStop: (() => void) | undefined;
   let polling = false;
+  let firstLook = true;
 
   function set(next: OrgState): boolean {
     if (!storage.save(next)) return false;
@@ -123,6 +126,30 @@ function start(root: HTMLElement, config: PanelConfig): void {
   // The button can also be let go where the page does not hear of it.
   window.addEventListener('pointermove', (e) => { if (held && !e.buttons) lifted(); });
 
+  /**
+   * Another screen puts other buttons where the last ones were, and some of them pay. A press that was meant
+   * for the screen before, by finger, mouse or key, does nothing on this one.
+   */
+  let screen: string | undefined;
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  function settled(): void {
+    clearTimeout(settling);
+    settling = undefined;
+    panel.classList.remove('settling');
+  }
+  function settle(): void {
+    clearTimeout(settling);
+    settling = setTimeout(settled, SETTLE_MS);
+    panel.classList.add('settling');
+  }
+  for (const press of ['click', 'submit']) {
+    panel.addEventListener(press, (e) => {
+      if (settling === undefined || !(e.target as Element).closest('.panel-sheet')) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  }
+
   /** What there is to press on the page as it stands. */
   let main: HTMLElement | null = null;
 
@@ -135,8 +162,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ? fill(copy.storageDamaged, { key: result.backupKey }) : copy.backupFailed)
       : result.status === 'changed' ? copy.stalePanel : copy.storageError;
     if (storageOk && ui.view === 'compare') checkComparisonAccount();
-    const vm = { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: practicePerson()?.addressCode } };
+    const person = practicePerson();
+    const vm = { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: person?.addressCode, owed: owed(person) } };
     main = drawPanel(panel, vm, handlers);
+    const before = screen;
+    screen = screenOf(vm);
+    if (before !== undefined && before !== screen) settle();
     if (state) for (const r of byStatus(state, 'received')) updateHash(r.recipient);
     practice.leads(phonesTurn(vm));
     showNext();
@@ -154,6 +185,15 @@ function start(root: HTMLElement, config: PanelConfig): void {
   function practicePerson(): Registration | undefined {
     const recipient = state && practice.open ? practice.recipient() : undefined;
     return recipient && state ? findRegistration(state, recipient) : undefined;
+  }
+
+  /** What is left to do until this person has money. Until then their key is kept. */
+  const owed = (person?: Registration): 'approve' | 'pay' | undefined => (person?.status === 'received' ? 'approve' : person?.status === 'attested' ? 'pay' : undefined);
+
+  /** The next person takes the practice phone once the one in it is paid. */
+  function handOver(): void {
+    const person = practicePerson();
+    if (person && !owed(person)) practice.restart();
   }
 
   function closeMenu(): void {
@@ -272,6 +312,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   /** The kiosk keeps what phones on its network sent, also while the setup runs. */
   function readInbox(): void {
     if (config.served !== 'kiosk' || pollTimer !== undefined) return;
+    firstLook = true;
     void poll();
     pollTimer = window.setInterval(() => void poll(), POLL_MS);
   }
@@ -355,13 +396,17 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const records = (await res.json()) as Array<{ token: string }>;
       if (!sameOrganisation(org) || busy()) return;
       if (!Array.isArray(records)) throw new Error('bad inbox');
+      const known = new Set(state.registrations.map((r) => r.recipient));
       const merged = mergeInbox(state, records, now(), tokenCheck());
+      // Whoever registered before the panel looked is counted at the step; only somebody new turns the page.
+      const earlier = firstLook;
+      firstLook = false;
       const hadError = ui.inboxError;
       ui.inboxError = false;
       if (merged.added > 0 && set(merged.state)) {
         const received = byStatus(merged.state, 'received');
         for (const r of received) clearSelection(r.recipient);
-        if (received.length) return meet();
+        if (received.length && !earlier) return meet(received.find((r) => !known.has(r.recipient))?.recipient);
       }
       if (merged.added > 0 || hadError) render();
     } catch {
@@ -905,7 +950,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   // ---------------------------------------------------------------- handlers
 
   function nextPerson(): void {
-    if (practicePerson()) practice.restart();
+    handOver();
     goTo('register');
   }
 
@@ -918,10 +963,13 @@ function start(root: HTMLElement, config: PanelConfig): void {
     },
     confirmReset,
     showView: goTo,
+    openStep(view) {
+      goTo(view);
+      settled();
+    },
     openPractice() {
       practice.show();
-      // Their last person is through already: hand the phone to the next one.
-      if (practicePerson()) practice.restart();
+      handOver();
       stopCamera();
       render();
       document.getElementById('register-title')?.focus({ preventScroll: true });
@@ -955,6 +1003,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (next !== state && set(next)) {
         clearSelection(recipient);
         ui.notice = undefined;
+        // What this phone signed is not accepted again, so it starts with a new person.
+        if (practice.recipient() === recipient) practice.restart();
       }
       render();
     },
@@ -964,6 +1014,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
     },
     sharedAmount(value) {
       if (!state) return;
+      const one = onlyOne(state);
+      if (one) delete ui.amountDrafts[one.recipient];
       const text = value.trim();
       // Half an amount is nobody's: it stays in the field and stops the payment until it is complete.
       const kept = parseAmount(text).ok && !(writeBusy(ui, state) && !ui.setupRunning) && set({ ...state, defaultAmount: text });
@@ -975,6 +1027,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
       else showAmounts(ui, state);
     },
     amountDraft(recipient, value) {
+      // With one person to pay there is one amount, in both of its fields.
+      if (state && onlyOne(state)?.recipient === recipient) return handlers.sharedAmount(value);
       ui.amountDrafts[recipient] = value;
       if (state) showAmounts(ui, state);
     },

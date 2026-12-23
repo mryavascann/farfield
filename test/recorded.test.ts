@@ -6,6 +6,7 @@ import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
 import { TxFailedError, TxUnknownError } from '../src/core/submit';
 import { NetworkTooExpensive } from '../src/core/rent';
 import { explainError, isNetworkTrouble } from '../src/org/errors';
+import { copy } from '../src/org/strings';
 import { recordedLabel, recordedRunHtml, type RecordedRun } from '../src/site/recorded';
 
 const source = (name: string) => readFileSync(resolve(import.meta.dirname, '../src/site', name), 'utf8');
@@ -21,6 +22,12 @@ describe('recorded run', () => {
     expect(recordedLabel(run.recordedAt)).toBe('Recorded run, 22 Dec 2026. Real testnet transactions, not live.');
     expect(html()).toContain(`id="recorded-label">${recordedLabel(run.recordedAt)}</p>`);
     expect(source('recorded.css')).toMatch(/\.recorded-label \{\s*position: sticky; top: 0;/);
+  });
+
+  it('is offered in the panel as what it is: made with these screens or with earlier ones', () => {
+    const current = run.steps.some((step) => step.html.includes(copy.approveTitle));
+    expect(copy.recordedRun.includes('recorded with an earlier version of these screens')).toBe(!current);
+    expect(copy.recordedRun.includes('same steps')).toBe(current);
   });
 
   it('says which clock the screens and the ledger show', () => {

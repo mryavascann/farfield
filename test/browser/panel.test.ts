@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
 import { Keypair } from '@stellar/stellar-sdk/base';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildSite } from '../../scripts/build-site';
 import { keypairFromMnemonic } from '../../src/core/mnemonic';
 import { TESTNET, USDC } from '../../src/core/network';
@@ -174,10 +174,129 @@ it('approves one person per decision, not per double click or held key', async (
   expect(await approved()).toBe(2);
   expect(await inFront()).toBe(`card-${people[2]}`);
   await panel.run((id) => document.getElementById(id)!.focus(), `ref-${people[2]}`);
+  await panel.holdEnter(1);
+  expect(await approved(), 'a key is held back like a finger').toBe(2);
+  await settled();
   await panel.holdEnter(5);
   expect(await approved()).toBe(3);
   expect(await inFront()).toBe(`card-${people[3]}`);
   expect(await panel.run(() => document.activeElement!.id)).toBe('approve-title');
+});
+
+const people = () => panel.run((key) => {
+  const org = JSON.parse(localStorage.getItem(key)!) as OrgState;
+  return { status: org.registrations.map((r) => r.status), payments: org.registrations.reduce((sum, r) => sum + r.payments.length, 0), pending: !!org.pending };
+}, STORAGE_KEY);
+/** A screen that has just come takes no press at first. */
+const settled = () => until(() => panel.run(() => !document.querySelector('.settling')), 'the screen to take a press');
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('the second tap of a double tap', () => {
+  const middle = (selector: string) => panel.run((s) => {
+    const node = document.querySelector(s)!;
+    // Where somebody finds it: the page is only scrolled when the button is not in the window.
+    node.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    const box = node.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }, selector);
+  const tap = async (at: { x: number; y: number }) => {
+    await panel.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await panel.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  /** Two real taps on one spot. Slower than a double click, which the browser itself counts as one. */
+  const tapTwice = async (selector: string) => {
+    const at = await middle(selector);
+    await tap(at);
+    await pause(400);
+    await tap(at);
+  };
+  /** The same press again 400 ms after `next` came, whatever lies where; a key on a button makes such a click as well. */
+  const pressAgainOn = (next: string) => panel.run((selector) => {
+    const watch = window as unknown as { pressed: number };
+    watch.pressed = 0;
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector(selector)) return;
+      seen.disconnect();
+      setTimeout(() => {
+        document.querySelector<HTMLElement>(selector)!.click();
+        watch.pressed++;
+      }, 400);
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  }, next);
+  const pressed = () => until(() => panel.run(() => (window as unknown as { pressed: number }).pressed === 1), 'the second press', 20_000);
+
+  beforeEach(async () => {
+    await openPanel(null);
+    await panel.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  });
+  afterEach(async () => {
+    await panel.send('Emulation.clearDeviceMetricsOverride');
+    await panel.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  });
+  const size = (width: number, height: number) => panel.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+
+  it.each([[390, 844], [768, 1024], [1440, 810]])('approves one person and pays nobody (%i×%i)', async (width, height) => {
+    await size(width, height);
+    const { state, recipient } = await withRegistration(organisation());
+    await openPanel(state);
+    await until(() => panel.run((id) => document.getElementById(id)?.getClientRects().length, `attest-${recipient}`), 'Approve');
+    await tapTwice(`#attest-${recipient}`);
+    expect(await title()).toBe(copy.payTitle.one);
+    await pause(1_000);
+    expect(await people()).toEqual({ status: ['attested'], payments: 0, pending: false });
+    // The next press counts again.
+    await tap(await middle('#send-selected'));
+    await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+    expect((await people()).payments).toBe(1);
+  });
+
+  it('does not approve the next person unseen', async () => {
+    await size(390, 844);
+    const one = await withRegistration(organisation());
+    const two = await withRegistration(one.state);
+    await openPanel(two.state);
+    await until(() => panel.run((id) => document.getElementById(id)?.getClientRects().length, `attest-${one.recipient}`), 'Approve');
+    await tapTwice(`#attest-${one.recipient}`);
+    await pause(1_000);
+    expect((await people()).status).toEqual(['attested', 'received']);
+    expect(await panel.run(() => document.querySelector('.person')!.id)).toBe(`card-${two.recipient}`);
+  });
+
+  it.each([[copy.nextTranche, '[id^="pay-G"]'], [copy.nextPerson, '#next-person']])('does not press “%s” as “Paid” comes', async (_name, next) => {
+    await openPanel((await withRegistration(organisation())).state);
+    await panel.click({ text: copy.attest });
+    await pressAgainOn(next);
+    await panel.click({ selector: '#send-selected' });
+    await pressed();
+    await pause(300);
+    expect(await title()).toBe(copy.paidTitle);
+    expect(await people()).toEqual({ status: ['paid'], payments: 1, pending: false });
+  });
+
+  it('approves nobody as a registration comes in', async () => {
+    await openPanel(organisation());
+    const { token } = (await withRegistration(organisation())).state.registrations[0]!;
+    await pressAgainOn('[id^="attest-"]');
+    await panel.click({ selector: '#register-details > summary' });
+    await panel.type('#paste-token', token);
+    await panel.click({ text: copy.pasteAdd });
+    await pressed();
+    expect(await title()).toBe(copy.approveTitle);
+    expect((await people()).status).toEqual(['received']);
+  });
+
+  it('lets somebody who came by the steps at the top press at once', async () => {
+    const { state } = await withRegistration(organisation());
+    await openPanel(state);
+    await panel.click({ text: copy.attest });
+    await panel.click({ selector: '#step-approve' });
+    await panel.run(() => {
+      document.getElementById('step-pay')!.click();
+      document.getElementById('send-selected')!.click();
+    });
+    await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+  });
 });
 
 it('leads one person with two tabs from the registration to the comparison, and the money appears by itself', async () => {
@@ -387,6 +506,7 @@ it('keeps a press that the page is redrawn under while the setup goes on', async
   }, 'practice-open');
   const mouse = (type: string) => panel.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
   const line = () => panel.run(() => document.querySelector<HTMLElement>('#setup .loading')?.innerText);
+  await settled();
   const before = await line();
   await mouse('mousePressed');
   closing = true;
