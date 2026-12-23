@@ -289,8 +289,11 @@ describe('the organisation panel', () => {
   // What a first-time visitor needs on each step, and the one thing to press there.
   const STEPS: Record<string, { button: string | null; also: string[] }> = {
     start: { button: '#setup-start', also: ['#start-title'] },
-    register: { button: '#scan-start', also: ['.phone-qr', '#register-title', '.phone-pictures', '#practice-open'] },
-    'register-setup': { button: '#scan-start', also: ['.phone-qr', '#register-title', '.setup-progress', '#practice-open'] },
+    // Nobody has registered yet: whoever tries it needs no second phone. Then the camera comes first.
+    register: { button: '#practice-open', also: ['.phone-qr', '#register-title', '.phone-pictures', '#scan-start'] },
+    'register-setup': { button: '#practice-open', also: ['.phone-qr', '#register-title', '.setup-progress', '#scan-start'] },
+    'register-camera-refused': { button: '#practice-open', also: ['.phone-qr', '#register-title', '#scan-start'] },
+    'register-again': { button: '#scan-start', also: ['.phone-qr', '#register-title', '.phone-pictures', '#practice-open'] },
     // Phones on the kiosk's network register by themselves: there is nothing to press.
     'register-kiosk': { button: null, also: ['.phone-qr', '#register-title', '.arrives', '#scan-start', '#practice-open'] },
     practice: { button: null, also: ['#register-title', '.practice-phone iframe'] },
@@ -342,7 +345,7 @@ describe('the organisation panel', () => {
 
   it('puts the first action in the first window of a phone', async () => {
     await open('org', 390, 844);
-    for (const screen of ['start', 'register', 'register-setup', 'approve-one', 'pay-one', 'paid', 'compare-ready']) {
+    for (const screen of ['start', 'register', 'register-setup', 'register-again', 'approve-one', 'pay-one', 'paid', 'compare-ready']) {
       await show(screen);
       expect(await page.run(() => document.querySelector('.primary:not(:disabled)')!.getBoundingClientRect().bottom), screen).toBeLessThanOrEqual(844);
     }

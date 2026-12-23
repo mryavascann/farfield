@@ -578,14 +578,17 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   if (config.served === 'kiosk') side.append(para(copy.inboxKiosk, undefined, 'arrives'));
   if (ui.inboxError) side.append(para(copy.inboxKioskError, 'status', 'notice'));
   const cam = el('div', undefined, ui.camera.state === 'off' ? 'camera' : 'camera camera-open');
-  // Phones on the kiosk's own network hand their code over by themselves; elsewhere the camera reads it.
-  if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start', primary: config.served === 'hosted' && !stopped(vm) }));
+  // Phones on the kiosk's own network hand their code over by themselves. Elsewhere the camera reads it, but
+  // until somebody has registered, whoever tries the page may have no second phone to hold in front of it.
+  const main = config.served === 'kiosk' || ui.camera.state !== 'off' ? null : vm.state?.registrations.length ? 'scan' : 'practice';
+  if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start', primary: main === 'scan' && !stopped(vm) }));
   else {
     if (ui.camera.video) cam.append(ui.camera.video);
     cam.append(para(ui.camera.state === 'starting' ? copy.scanStarting : copy.scanHint, 'status', ui.camera.state === 'starting' ? 'loading' : 'hint'), btn(copy.scanStop, h.stopCamera, { id: 'scan-stop' }));
   }
   if (ui.camera.error) cam.append(para(ui.camera.error, 'alert', 'notice error'));
-  side.append(cam, btn(copy.practiceOpen, h.openPractice, { id: 'practice-open' }));
+  const open = btn(copy.practiceOpen, h.openPractice, { id: 'practice-open', primary: main === 'practice' && !stopped(vm) });
+  side.append(...(main === 'practice' ? [open, cam] : [cam, open]));
 
   const form = el('form', undefined, 'paste');
   const area = el('textarea');
@@ -599,9 +602,9 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   submit.type = 'submit';
   form.append(field('paste-token', copy.pasteLabel, area), submit);
   submitOnce(form, () => h.paste(area.value));
-  const open = link(copy.openRecipient, recipientPage);
-  open.id = 'open-recipient';
-  side.append(disclosure('register-details', copy.details, [form, open,
+  const tab = link(copy.openRecipient, recipientPage);
+  tab.id = 'open-recipient';
+  side.append(disclosure('register-details', copy.details, [form, tab,
     para(config.served === 'kiosk' ? copy.phoneWifi : copy.inboxHosted, undefined, 'hint'),
     other.length ? disclosure('phone-other-addresses', copy.phoneOther, other.map(phoneQr)) : null]));
   section.append(side);

@@ -8,6 +8,7 @@ import { signTrustAuthorization } from '../src/core/trust-auth';
 import { testnetPanelConfig } from '../src/org/config';
 import { addRegistration, attestRegistration, checkRef, mergeInbox, newOrgState, recordPayment, STORAGE_KEY, type OrgState } from '../src/org/model';
 import type { Handlers, ViewModel } from '../src/org/view';
+import { copy } from '../src/org/strings';
 
 const fake = vi.hoisted(() => ({
   claim: vi.fn(), prepare: vi.fn(), submit: vi.fn(), lookup: vi.fn(), classic: vi.fn(), exists: vi.fn(),
@@ -598,13 +599,19 @@ it('registers the first person while the setup runs, and approves them as soon a
   expect(p.saved().setup.done).toEqual([]);
   expect(p.text()).toContain('Let them scan this with their phone.');
   expect(p.text()).toMatch(/Setting up… about \d+ s left/);
-  expect(p.main()).toBe('scan-start');
+  // Whoever tries it has no second phone at hand; the camera comes first once somebody has registered.
+  expect(p.main()).toBe('practice-open');
+  expect(p.field('practice-open')?.textContent).toBe(copy.practiceOpen);
 
   fake.receive(registration);
   const code = p.saved().registrations[0]!.addressCode;
   expect(fake.post).toHaveBeenLastCalledWith({ type: 'received', id: 'early', addressCode: code });
   expect(p.saved().registrations).toMatchObject([{ recipient: who, status: 'received', source: 'tab' }]);
   expect(p.vm().ui.view).toBe('approve');
+  p.h.showView('register');
+  expect(p.main()).toBe('scan-start');
+  expect(p.field('practice-open')?.textContent, 'one name for one button').toBe(copy.practiceOpen);
+  p.h.showView('approve');
   expect(p.field(`card-${who}`)).toBeDefined();
   expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
   // The approval names the contract, so it waits for it; pressing earlier does nothing.

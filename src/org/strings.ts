@@ -91,7 +91,7 @@ export const strings = {
     inboxHosted: 'A recipient tab open in this browser can send its registration here too.',
 
     // practice phone
-    practiceOpen: 'No phone? Use a practice phone.',
+    practiceOpen: 'Use a practice phone',
     practiceName: 'Practice phone',
     practiceTitle: 'Now you hold the phone.',
     practiceText: 'Press what it shows you. This page goes on by itself.',

@@ -377,6 +377,9 @@ figcaption { margin-top: 10px; font-weight: 800; text-align: center; overflow-wr
 .camera > * + * { margin-top: 12px; }
 video { display: block; width: 100%; max-width: 640px; max-height: 46vh; background: var(--c2); }
 #practice-open { margin-top: 14px; }
+/* Until somebody has registered it comes before the camera. */
+.phone-pictures + #practice-open { margin-top: clamp(18px, 2vw, 40px); }
+#practice-open + .camera { margin-top: 14px; }
 .register details { margin-top: 4px; }
 .paste { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; max-width: 40em; margin-bottom: 8px; }
 .paste textarea { height: 64px; }
@@ -649,7 +652,7 @@ details.paid { padding-top: 0; border-top: 0; }
   .primary { width: 100%; min-height: 96px; padding: 14px 20px 8px; font-size: 2.75rem; text-align: left; }
   .attest { margin-top: 24px; }
   .pay-form .primary, #next-person { margin-top: 44px; }
-  #practice-open { width: 100%; }
+  #practice-open, #scan-start { width: 100%; }
   .paid-sum, .with-phone .paid-sum { font-size: 21vw; }
   .paid-people > li { display: block; }
   .tranche { margin: 6px 0; }

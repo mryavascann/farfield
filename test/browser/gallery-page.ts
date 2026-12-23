@@ -134,6 +134,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'storage-error': () => panel(null, {}, { storageOk: false }),
     register: () => panel(organisation(), { view: 'register' }),
     'register-setup': () => panel(early([]), { view: 'register', ...running }),
+    'register-again': () => panel(organisation([paid]), { view: 'register' }),
     'register-stopped': () => panel(stuck(), { view: 'register', stepStatus: { deploy: 'failed' }, networkTrouble: true }),
     'register-kiosk': () => panel(organisation(), { view: 'register' }, { config: kiosk }),
     'register-kiosk-error': () => panel(organisation(), {

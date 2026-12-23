@@ -183,7 +183,7 @@ it('approves one person per decision, not per double click or held key', async (
 it('leads one person with two tabs from the registration to the comparison, and the money appears by itself', async () => {
   await openPanel(organisation());
   expect(await title()).toBe(copy.registerTitle);
-  await pressHere(1, 0, [copy.scan]);
+  await pressHere(1, 0, [copy.practiceOpen]);
   await panel.click({ selector: '#register-details > summary' });
   await panel.click({ text: copy.openRecipient });
   const recipient = await browser.page('/recipient.html');
@@ -271,7 +271,7 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   // The setup waits for the ledger, and nobody waits for the setup.
   await until(() => panel.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code');
   expect(await panel.run(() => document.querySelector<HTMLElement>('#setup .loading')!.innerText)).toMatch(/Setting up… about \d+ s left\./);
-  await pressHere(1, 0, [copy.scan]);
+  await pressHere(1, 0, [copy.practiceOpen]);
   await panel.click({ text: copy.practiceOpen });
 
   // Now the phone is the one thing to press, and it shows where.
@@ -313,6 +313,9 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   // And the phone is there for the next person.
   await panel.click({ text: copy.nextPerson });
   await phoneShows(words.createKey);
+  // Once it is put away, their own phones come first.
+  await panel.click({ text: copy.practiceClose });
+  await pressHere(1, 0, [copy.scan]);
   expect(await panel.run(() => (window as unknown as { most: number }).most)).toBe(1);
   expect([...panel.errors, ...browser.refused]).toEqual([]);
 }, 120_000);
