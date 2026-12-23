@@ -57,6 +57,7 @@ class ElementStub extends EventTarget {
   };
   style = {};
   children: ElementStub[] = [];
+  closest() { return null; }
   append(...items: ElementStub[]) { this.children.push(...items.filter((v) => v instanceof ElementStub)); }
   replaceChildren(...items: ElementStub[]) { this.children = items; }
   getAttribute() { return null; }

@@ -318,6 +318,10 @@ const siteUrl = (config: PanelConfig, page: string) => (config.served === 'hoste
 /** Nothing else is asked for while the setup has stopped or a reset waits for its answer. */
 const stopped = ({ state, ui }: ViewModel) => ui.resetPending || (!!state?.setup.error && !ui.setupRunning && !setupComplete(state));
 
+/** Somebody is to register in the practice phone: the work is there now, not on the page. */
+export const phonesTurn = (vm: ViewModel): boolean =>
+  vm.storageOk && vm.ui.view === 'register' && !!vm.practice?.open && !vm.practice.registered && !stopped(vm);
+
 const heading = (view: View | 'start', text: string) => {
   const h2 = el('h2', text);
   h2.id = `${view}-title`;

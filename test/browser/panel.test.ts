@@ -317,6 +317,61 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   expect([...panel.errors, ...browser.refused]).toEqual([]);
 }, 120_000);
 
+it.each(['no-preference', 'reduce'])('moves the practice phone from the middle to the side without starting its page over (motion: %s)', async (motion) => {
+  await openPanel(organisation());
+  await panel.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 810, deviceScaleFactor: 1, mobile: false });
+  await panel.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: motion }] });
+  try {
+    await panel.click({ text: copy.practiceOpen });
+    await phoneShows(words.createKey);
+    await panel.click({ text: words.createKey, frame: PHONE });
+    await phoneShows(words.backupTitle);
+    await panel.click({ selector: '.confirm-check', frame: PHONE });
+    await panel.click({ text: words.continue, frame: PHONE });
+    await phoneShows(words.sendToPanel);
+    // Something only the page that is open now knows, and every place the phone is seen at.
+    await panel.run((selector) => {
+      const frame = document.querySelector<HTMLIFrameElement>(selector)!;
+      const watch = { frame, loads: 0, seen: [] as string[] };
+      Object.assign(window, { watch });
+      Object.assign(frame.contentWindow!, { kept: 'in memory' });
+      frame.addEventListener('load', () => { watch.loads++; });
+      const look = () => {
+        const { left, width } = frame.getBoundingClientRect();
+        const at = `${Math.round(left)} ${Math.round(width)}`;
+        if (watch.seen[watch.seen.length - 1] !== at) watch.seen.push(at);
+        requestAnimationFrame(look);
+      };
+      look();
+    }, PHONE);
+    const now = () => panel.run((selector) => {
+      const { watch } = window as unknown as { watch: { frame: HTMLIFrameElement; loads: number; seen: string[] } };
+      return {
+        same: document.querySelector(selector) === watch.frame, loads: watch.loads, kept: (watch.frame.contentWindow as unknown as { kept?: string }).kept,
+        places: watch.seen.length, width: watch.frame.offsetWidth, middle: watch.frame.getBoundingClientRect().left + watch.frame.offsetWidth / 2,
+      };
+    }, PHONE);
+    const large = await now();
+    expect(large.width).toBeGreaterThanOrEqual(420);
+    expect(Math.abs(large.middle - 720)).toBeLessThan(20);
+
+    await panel.click({ text: words.sendToPanel, frame: PHONE });
+    await until(async () => await title() === copy.approveTitle, 'the step after registering');
+    await until(async () => (await now()).width === 372, 'the phone in its column', 3_000);
+    const small = await now();
+    expect(small).toMatchObject({ same: true, loads: 0, kept: 'in memory' });
+    expect(small.middle).toBeGreaterThan(1100);
+    if (motion === 'reduce') expect(small.places, 'one step').toBe(2);
+    else expect(small.places, 'a way between').toBeGreaterThan(4);
+    await phoneShows(await panel.run(() => document.querySelector<HTMLElement>('.ask-code')!.innerText));
+    await pressHere(1, 0, [copy.attest]);
+    expect([...panel.errors, ...browser.refused]).toEqual([]);
+  } finally {
+    await panel.send('Emulation.clearDeviceMetricsOverride');
+    await panel.send('Emulation.setEmulatedMedia', { features: [] });
+  }
+});
+
 it('keeps a press that the page is redrawn under while the setup goes on', async () => {
   let closing = false;
   ledger = cannedNetwork({ closing: () => closing });

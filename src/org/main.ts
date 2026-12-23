@@ -62,7 +62,7 @@ import {
 import { batchTitle, copy, fill } from './strings';
 import { practicePhone } from './practice';
 import { PanelStorage } from './storage';
-import { drawPanel, initialUi, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type View } from './view';
+import { drawPanel, initialUi, phonesTurn, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type View } from './view';
 
 const POLL_MS = 3_000;
 const errorLine = (x: { name: string; text: string }) => fill(copy.errorLine, { name: x.name, text: x.text });
@@ -135,9 +135,10 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ? fill(copy.storageDamaged, { key: result.backupKey }) : copy.backupFailed)
       : result.status === 'changed' ? copy.stalePanel : copy.storageError;
     if (storageOk && ui.view === 'compare') checkComparisonAccount();
-    main = drawPanel(panel, { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: practicePerson()?.addressCode } }, handlers);
+    const vm = { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: practicePerson()?.addressCode } };
+    main = drawPanel(panel, vm, handlers);
     if (state) for (const r of byStatus(state, 'received')) updateHash(r.recipient);
-    practice.leads(ui.view === 'register');
+    practice.leads(phonesTurn(vm));
     showNext();
   }
 
@@ -146,7 +147,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const recipient = main.id.startsWith('attest-') ? main.id.slice('attest-'.length) : undefined;
     // Without a programme number the button only complains.
     const next = recipient && state && !programmeNumber(state, recipient).trim() ? document.getElementById(`ref-${recipient}`) ?? main : main;
-    pointAt(next, { step: `${state ? ui.view : 'start'}/${next.id}` });
+    pointAt(next, { step: `${state ? ui.view : 'start'}/${next.id}`, within: next.closest('.panel-sheet, .setup') ?? undefined });
   }
 
   /** The person in the practice phone, once the panel has their registration. */

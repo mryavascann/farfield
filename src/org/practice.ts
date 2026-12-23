@@ -17,7 +17,7 @@ export interface PracticePhone {
   hide(): void;
   /** Forget the person in it and hand it to the next one. */
   restart(): void;
-  /** One pointer at a time: the phone shows where to press only while it is its turn. */
+  /** On its turn the phone stands large in the middle and shows where to press; then it goes back to the side. */
   leads(on: boolean): void;
 }
 
@@ -118,7 +118,7 @@ export function practicePhone(host: HTMLElement, config: PanelConfig, onClose: (
     hide() {
       box?.remove();
       box = frame = undefined;
-      host.classList.remove('with-phone');
+      host.classList.remove('with-phone', 'phone-leads');
       keep(null);
     },
     restart() {
@@ -127,6 +127,7 @@ export function practicePhone(host: HTMLElement, config: PanelConfig, onClose: (
     },
     leads(on) {
       leading = on;
+      host.classList.toggle('phone-leads', on && !!box);
       hush();
     },
   };

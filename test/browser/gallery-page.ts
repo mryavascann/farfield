@@ -13,7 +13,7 @@ import { testnetPanelConfig, type PanelConfig } from '../../src/org/config';
 import { newOrgState, type OrgState, type PaymentRecord, type Registration } from '../../src/org/model';
 import { practicePhone } from '../../src/org/practice';
 import { copy as panelCopy, fill } from '../../src/org/strings';
-import { drawPanel, initialUi, showClaimHash, type Handlers, type Ui, type ViewModel } from '../../src/org/view';
+import { drawPanel, initialUi, phonesTurn, showClaimHash, type Handlers, type Ui, type ViewModel } from '../../src/org/view';
 import type { CashOutState } from '../../src/recipient/cash-out';
 import { readOnlineConfig } from '../../src/recipient/config';
 import { direction } from '../../src/recipient/language';
@@ -93,19 +93,20 @@ function panel(state: OrgState | null, ui: Partial<Ui> = {}, more: Partial<ViewM
   const phone = practicePhone(root, hosted, () => {});
   phone.hide();
   const view = { ...initialUi(state), ...ui };
+  const vm: ViewModel = { config: hosted, state, ui: view, storageOk: true, ...more };
   if (more.practice?.open) {
     phone.show();
-    phone.leads(view.view === 'register');
+    phone.leads(phonesTurn(vm));
     root.querySelector('iframe')!.addEventListener('load', ({ target }) => {
       const shown = more.practice!.registered ? 'practice-received' : 'practice-welcome';
       void (target as HTMLIFrameElement).contentWindow!.gallery?.then((gallery) => gallery.show(shown));
     });
   }
-  const main = drawPanel(place, { config: hosted, state, ui: view, storageOk: true, ...more }, idle);
+  const main = drawPanel(place, vm, idle);
   for (const r of state?.registrations ?? []) {
     if (r.status === 'received') showClaimHash(r.recipient, HASHES[0]!, ui.refErrors?.[r.recipient]);
   }
-  if (main) pointAt(main, { step: `${view.view}/${main.id}` });
+  if (main) pointAt(main, { step: `${view.view}/${main.id}`, within: main.closest('.panel-sheet, .setup')! });
   else stopPointing();
 }
 
@@ -119,6 +120,11 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
   const approved = [row(a!, 'attested'), row(b!, 'attested', { ref: 'HH-0002' }), row(c!, 'attested', { ref: 'KAMP-4/HH-01984' })];
   const paid = row(a!, 'paid', { payments: [payment(1, 1)], comparison: refused });
   const running: Partial<Ui> = { setupRunning: true, stepStatus: { 'fund-admin': 'done', 'fund-sender': 'skipped', 'buy-usdc': 'running' } };
+  const stuck = (): OrgState => {
+    const state = organisation([], 3);
+    state.setup.error = { step: 'deploy', message: 'the network answered too late.' };
+    return state;
+  };
   const early = (registrations: Registration[]): OrgState => {
     const state = organisation(registrations, 2);
     return { ...state, setup: { ...state.setup, contractId: undefined } };
@@ -128,11 +134,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'storage-error': () => panel(null, {}, { storageOk: false }),
     register: () => panel(organisation(), { view: 'register' }),
     'register-setup': () => panel(early([]), { view: 'register', ...running }),
-    'register-stopped': () => {
-      const state = organisation([], 3);
-      state.setup.error = { step: 'deploy', message: 'the network answered too late.' };
-      panel(state, { view: 'register', stepStatus: { deploy: 'failed' }, networkTrouble: true });
-    },
+    'register-stopped': () => panel(stuck(), { view: 'register', stepStatus: { deploy: 'failed' }, networkTrouble: true }),
     'register-kiosk': () => panel(organisation(), { view: 'register' }, { config: kiosk }),
     'register-kiosk-error': () => panel(organisation(), {
       view: 'register', inboxError: true, notice: { text: panelCopy.tokenWrongContract, kind: 'alert' },
@@ -142,6 +144,8 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'register-camera-refused': () => panel(organisation(), { view: 'register', camera: { state: 'off', error: panelCopy.cameraDenied } }),
     'register-reset': () => panel(organisation([waiting]), { view: 'register', resetPending: true }),
     practice: () => panel(organisation(), { view: 'register' }, { practice: { open: true } }),
+    'practice-setup': () => panel(early([]), { view: 'register', ...running }, { practice: { open: true } }),
+    'practice-stopped': () => panel(stuck(), { view: 'register', stepStatus: { deploy: 'failed' } }, { practice: { open: true } }),
     'practice-registered': () => panel(organisation([paid]), { view: 'register' }, { practice: { open: true, registered: a!.code } }),
     'approve-one': () => panel(organisation([waiting])),
     'approve-practice': () => panel(organisation([waiting]), {}, { practice: { open: true, registered: a!.code } }),
