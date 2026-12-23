@@ -72,7 +72,7 @@ interface ViewModel {
   person?: PersonAction;
   language?: LanguagePreference;
   draft?: OnlineDraft;
-  /** Beside the panel in this browser: handing the registration over is the thing to do, not one of two ways. */
+  /** Beside the panel in this browser: one person who makes a key and hands the registration over, and nothing else to choose. */
   practice?: boolean;
 }
 
@@ -85,7 +85,7 @@ function drawRegistration(section: HTMLElement, registration: RegistrationPanel,
       actionButton(copy.tryAgain, dispatch, 'retry-registration'));
     return;
   }
-  const send = actionButton(copy.sendToPanel, dispatch, 'send-panel', practice && registration.handoff !== 'received' ? 'primary' : 'plain');
+  const send = actionButton(copy.sendToPanel, dispatch, 'send-panel', practice ? 'primary' : 'plain');
   send.disabled = registration.handoff === 'sending';
   const status = registration.handoff === 'received'
     ? localized('p', copy.panelReceived, { code: registration.panelCode ?? registration.code })
@@ -93,7 +93,8 @@ function drawRegistration(section: HTMLElement, registration: RegistrationPanel,
   status.setAttribute('role', registration.handoff === 'rejected' || registration.handoff === 'silent' ? 'alert' : 'status');
   status.className = `delivery delivery-${{ idle: 'idle', sending: 'sending', received: 'sent', rejected: 'failed', silent: 'failed' }[registration.handoff]}`;
   section.append(
-    ...registrationCode(registration.token, registration.code, copy, 5), title, paragraph(copy.registrationOnlineIntro), send, status,
+    ...registrationCode(registration.token, registration.code, copy, 5), title, paragraph(copy.registrationOnlineIntro),
+    ...(practice && registration.handoff === 'received' ? [] : [send]), status,
     whatISigned({ scope: copy.acceptUsdc, amount: copy.none, sender: copy.none }, registration.token, copy),
   );
 }
@@ -535,7 +536,8 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
       section.append(lead(copy.onlineWelcome));
       if (screen.error) section.append(paragraph(copy[screen.error], 'alert'));
       if (footer.childElementCount) section.append(footer);
-      section.append(rows(actionButton(copy.restore, dispatch, 'restore', 'row'), person), actionButton(copy.createKey, dispatch, 'create', 'primary'));
+      if (!model.practice) section.append(rows(actionButton(copy.restore, dispatch, 'restore', 'row'), person));
+      section.append(actionButton(copy.createKey, dispatch, 'create', 'primary'));
       break;
     case 'storage-error':
       section.append(paragraph(copy.corruptOnlineStorage, 'alert'));

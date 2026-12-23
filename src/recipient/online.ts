@@ -161,6 +161,8 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       if (m.type === 'received') panelOpen = true;
       registration = m.type === 'received' ? { ...registration, handoff: 'received', panelCode: m.addressCode } : { ...registration, handoff: 'rejected' };
       renderAccount();
+      // The panel asks for the code now; on the practice phone it stands at the top of the screen.
+      if (practice && m.type === 'received') window.scrollTo?.(0, 0);
     });
   }
 

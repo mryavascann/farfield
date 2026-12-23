@@ -1311,6 +1311,7 @@ describe('recipient startup and recovery', () => {
       const p = await open(memory);
       expect(p.html.classList.has('practice')).toBe(true);
       expect(p.root.text).toContain(copy.onlineWelcome);
+      expect(p.root.text, 'no key from elsewhere belongs in it').not.toContain(copy.restore);
       p.click(copy.createKey);
       const { recipient } = JSON.parse(memory.get(slot)!) as { recipient: string };
       expect(recipient).not.toBe(source);
@@ -1326,8 +1327,12 @@ describe('recipient startup and recovery', () => {
       });
       const p = await open(new Map([[slot, backedUp]]));
       await vi.waitFor(() => expect(pointing.at).toBe(copy.sendToPanel));
+      const scrollTo = window.scrollTo = vi.fn();
       p.click(copy.sendToPanel);
       await vi.waitFor(() => expect(p.root.text).toContain(copy.panelReceived.split('{code}')[0]!));
+      expect(p.root.text).not.toContain(copy.sendToPanel);
+      // The officer asks for the code now, and it stands at the top of the screen.
+      expect(scrollTo).toHaveBeenCalledWith(0, 0);
       expect(received.some((m) => m.type === 'registration')).toBe(true);
       expect(pointing.at).toBeUndefined();
       expect(p.root.querySelector('.primary:not(:disabled)'), 'nothing left to press').toBeNull();
