@@ -85,10 +85,10 @@ describe('landing page', () => {
     const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
     const guide = readFileSync(resolve(root, 'docs/TRYING.md'), 'utf8');
     const section = readme.split('## Try it yourself\n')[1]!.split('\n## ')[0]!;
-    expect(section.match(/^### .+$/gm)).toEqual(['### 1. Two tabs, no phone', '### 2. One command: `npm run demo`']);
+    expect(section.match(/^### .+$/gm)).toEqual(['### 1. One tab, no phone', '### 2. One command: `npm run demo`']);
     expect(section).toMatch(/four minutes/);
     expect(section).toContain('](docs/TRYING.md)');
-    for (const kept of ['npm run kiosk', 'airplane mode', 'FARFIELD_KIOSK_PORT', "connect-src 'self'", 'Six phone checks', 'Send selected', 'Pay next tranche']) {
+    for (const kept of ['npm run kiosk', 'airplane mode', 'FARFIELD_KIOSK_PORT', "connect-src 'self'", 'Six phone checks', 'Several people at once', 'Pay again']) {
       expect(guide, kept).toContain(kept);
     }
     // Headings as GitHub links them.
@@ -106,7 +106,7 @@ describe('landing page', () => {
     }
     // The first screen offers the same routes before anything else.
     const first = readme.split('**Try it** on Stellar testnet\n')[1]!.split('\n\n')[0]!;
-    for (const route of ['(#1-two-tabs-no-phone)', '`npm run demo`', '(docs/TRYING.md)']) expect(first).toContain(route);
+    for (const route of ['(#1-one-tab-no-phone)', '`npm run demo`', '(docs/TRYING.md)']) expect(first).toContain(route);
   });
 
   it('hides the README and evidence links while REPO_URL is empty', () => {
