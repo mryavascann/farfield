@@ -26,7 +26,7 @@ export interface RecordedOutcome { ledger: number; closedAt: string; successful:
 
 const day = (recordedAt: string) => new Date(recordedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 /** Above the screens of the run as they were. */
-export const recordedLabel = (recordedAt: string) => `Recorded run, ${day(recordedAt)}. Real testnet transactions, not live.`;
+export const recordedLabel = (recordedAt: string) => `Recorded run, ${day(recordedAt)}, with an earlier version of the screens. Real testnet transactions, not live.`;
 /** Next to screens that are drawn again with the values of the run. */
 export const valuesLabel = (recordedAt: string) => `Real testnet run, recorded ${day(recordedAt)}. Not live.`;
 

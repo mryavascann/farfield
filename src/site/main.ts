@@ -4,6 +4,7 @@
  * one movement of the wheel, one swipe, one key or one press goes one step and no further, and no step
  * passes by itself. After the last step one more movement goes on to the two doors, and one from there
  * goes back. A part of the line at its foot leads straight to its step. The style draws the rest.
+ * A page magnified with two fingers scrolls as any other: then the steps follow it, and hold nothing.
  *
  * With reduced motion, or in a window too short for a scene, the scenes stay one below the other and
  * pressing goes to the next one.
@@ -82,6 +83,8 @@ const place = (index: number) => Math.round(visit.offsetTop + index * stride());
 /** The doors with their heading right under the bar, or the end of the page where it comes first. */
 const threshold = () => Math.round(Math.min(doors.getBoundingClientRect().top + scrollY - bar.offsetHeight, document.documentElement.scrollHeight - innerHeight));
 const free = (now: number) => now >= started + MOVE + READ;
+/** Where the page rests: at its step or at the doors. */
+const here = () => (spot === 'doors' ? threshold() : place(step));
 const nearest = () => Math.max(0, Math.min(LAST, Math.round((scrollY - visit.offsetTop) / stride())));
 
 function show(index: number): void {
@@ -160,6 +163,7 @@ const open = (way: number) => (way > 0 ? spot === 'doors' : spot === 'story' && 
 function back(): void {
   if (spot === 'below' && scrollY <= threshold() + 1) spot = 'doors';
 }
+/** Magnified with two fingers. */
 const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.05;
 
 window.addEventListener('wheel', (event) => {
@@ -188,6 +192,7 @@ window.addEventListener('touchstart', ({ touches }) => {
   finger = live && spot !== 'below' && touches.length === 1 && !zoomed() ? { y: touches[0]!.clientY, story: null, done: false } : null;
 }, { passive: true });
 window.addEventListener('touchmove', (event) => {
+  if (zoomed()) return;
   byHand = event.timeStamp;
   if (!finger || event.touches.length !== 1) return;
   const far = finger.y - event.touches[0]!.clientY;
@@ -230,11 +235,11 @@ parts.forEach((part, index) => part.addEventListener('click', (event) => {
   go(index, { quick: true });
 }));
 
-/** The page has scrolled. By the wheel or a finger it stays at its step; by the scroll bar or a link it finds the nearest one. */
+/** The page has scrolled. By the wheel or a finger it stays at its step; by the scroll bar, a link or while it is magnified it finds the nearest one. */
 function follow(): void {
   if (gliding) return;
   const now = performance.now();
-  const hand = now - byHand < 400;
+  const hand = now - byHand < 400 && !zoomed();
   if (hand) byHand = now;
   const foot = threshold();
   if (scrollY > foot + 1) {
@@ -248,20 +253,28 @@ function follow(): void {
     spot = 'doors';
     if (hand) turns.spend(now);
   }
-  const here = () => (spot === 'doors' ? threshold() : place(step));
   if (Math.abs(scrollY - here()) <= 1) return;
   if (hand) {
     jump(here());
     return;
   }
   // Whoever goes through the page with the keys stays where the focus is.
-  const near = scrollY > (place(LAST) + foot) / 2 || doors.contains(document.activeElement);
+  const near = scrollY > (place(LAST) + foot) / 2 || (!zoomed() && doors.contains(document.activeElement));
   spot = near ? 'doors' : 'story';
   const index = near ? LAST : nearest();
   if (index !== step) showOnly(index);
-  clearTimeout(settling);
-  settling = window.setTimeout(() => jump(here()), 180);
+  settle();
 }
+/** Come to rest, unless the page is magnified: then it stays where it was left, until it has its usual size again. */
+function settle(): void {
+  clearTimeout(settling);
+  settling = window.setTimeout(() => { if (!zoomed()) jump(here()); }, 180);
+}
+let magnified = false;
+window.visualViewport?.addEventListener('resize', () => {
+  if (magnified && !zoomed() && live && spot !== 'below') settle();
+  magnified = zoomed();
+});
 /** Show another step without moving the page: something else is moving it. */
 function showOnly(index: number): void {
   stopPointing();
@@ -372,7 +385,7 @@ function measure(): void {
       if (inVisit) jump(seen.getBoundingClientRect().top + scrollY);
     } else if (inVisit) start(passed);
     else start(LAST, 'doors');
-  } else if (live && spot !== 'below') jump(spot === 'doors' ? threshold() : place(step)); // The same place is further up or down in a window of another height.
+  } else if (live && spot !== 'below' && !zoomed()) jump(here()); // The same place is further up or down in a window of another height.
   if (!live) readStill();
   scaleTable();
   markBar();

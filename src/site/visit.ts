@@ -12,7 +12,8 @@ import { copy } from '../recipient/strings';
 import { AI_LABEL, APP_PAGE, escape, ext, qrSymbol, sky } from './html';
 import type { Story } from './story';
 
-/** The name of the officer's step, the same on every page. */
+/** The officer's question, the name of that step and what it says afterwards, in the words of the app. */
+export const ASK = 'Is this the code on their phone?';
 export const APPROVE = 'Approve';
 export const APPROVED = 'Approved';
 
@@ -88,10 +89,9 @@ const table = (alt: string) => `<picture><source media="(max-aspect-ratio: 3/4)"
 
 /** One registration as the officer sees it in the panel. */
 function panel(story: Story): string {
-  const [ask = '', end = ''] = panelCopy.askCode.split('{code}');
   return `<div class="panel">
               <p class="panel-top" aria-hidden="true"><b>${escape(PRODUCT_NAME)}</b><i>${escape(panelCopy.testnet)}</i></p>
-              <p class="asks" aria-hidden="true">${escape(ask.trim())}<strong>${story.code}${escape(end)}</strong></p>
+              <p class="asks" aria-hidden="true">${ASK}<strong>${story.code}</strong></p>
               <p class="field" aria-hidden="true">${escape(panelCopy.refLabel)}<b>${escape(story.programme)}</b></p>
               <button class="approve" type="button" data-to="refused" data-after="${APPROVED}">${APPROVE}</button><span class="approve stand-in" aria-hidden="true" data-after="${APPROVED}">${APPROVE}</span>
             </div>`;

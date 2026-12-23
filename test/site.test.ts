@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
-import { SITE_URL } from '../src/core/brand';
+import { PRODUCT_NAME, SITE_URL } from '../src/core/brand';
 import { copy as panelCopy, fill } from '../src/org/strings';
 import { pageMode } from '../src/recipient/config';
 import { copy as phoneCopy } from '../src/recipient/strings';
@@ -10,7 +10,7 @@ import { EVIDENCE_TXS, siteDetailsHtml } from '../src/site/details';
 import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import type { RecordedRun } from '../src/site/recorded';
 import { storyFacts } from '../src/site/story';
-import { APPROVE, STEPS } from '../src/site/visit';
+import { APPROVE, APPROVED, ASK, STEPS } from '../src/site/visit';
 
 const root = resolve(import.meta.dirname, '..');
 const read = (name: string) => readFileSync(resolve(root, 'src/site', name), 'utf8');
@@ -20,6 +20,13 @@ const page = (repoUrl = '') => siteIndexHtml({ styles: styles('styles.css'), scr
 const details = (repoUrl = '') => siteDetailsHtml({ styles: styles('details.css'), script: '', repoUrl, story });
 /** What a text names in bold: the buttons and screens to look for. */
 const names = (html: string) => [...html.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name!);
+/** Finds a text of the product, with any value in the place of a `{name}`. */
+const known = (...tables: object[]) => {
+  const texts = (table: object): string[] => Object.values(table).flatMap((value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? texts(value) : []));
+  const patterns = tables.flatMap(texts).filter((text) => /[a-z]{3}/i.test(text.replace(/\{\w+\}/g, '')))
+    .map((text) => new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '[\\d.]+')}$`));
+  return (text: string) => patterns.some((pattern) => pattern.test(text));
+};
 const PAGES = [['the story', page], ['the details', details]] as const;
 /** What the page says, without markup and the pages of code in its head. */
 const words = (html: string) => html.split('<body>').at(-1)!.split('<script>')[0]!.replace(/<symbol[\s\S]*?<\/symbol>/g, '')
@@ -153,12 +160,10 @@ describe('the site', () => {
 
   // The app gets these names with its three steps. Where it still has the old ones there is nothing to compare.
   it.runIf('practiceOpen' in panelCopy)('calls every button and screen what the app and the phone call it', () => {
-    const table = (copy: object): string[] => Object.values(copy).flatMap((value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? table(value) : []));
-    const known = [...table(panelCopy), ...table(phoneCopy)].filter((text) => /[a-z]{3}/i.test(text.replace(/\{\w+\}/g, '')))
-      .map((text) => new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '[\\d.]+')}$`));
     const used = [...new Set(names(details()))];
     expect(used.length).toBeGreaterThan(12);
-    expect(used.filter((name) => !known.some((text) => text.test(name)))).toEqual([]);
+    const inProduct = known(panelCopy, phoneCopy);
+    expect(used.filter((name) => !inProduct(name))).toEqual([]);
   });
 
   it('keeps two routes in the README, the others in docs/TRYING.md, and every local link alive', () => {
@@ -245,7 +250,28 @@ describe('the site', () => {
     ]) expect(text, line).toContain(line);
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain(fill(phoneCopy.showCode, values));
-    expect(page()).toMatch(new RegExp(`${panelCopy.askCode.split('{code}')[0]!.trim()}<strong>${story.code}\\?</strong>`));
+    expect(page()).toContain(`${ASK}<strong>${story.code}</strong>`);
+  });
+
+  /** Every line on the screens of a kind, without the values of the run and what the phone itself writes. */
+  const drawn = (screen: string) => {
+    const html = scenes(page()).map(({ body }) => body).join('\n');
+    const lines = [...html.matchAll(new RegExp(`<div class="${screen}">([\\s\\S]*?)</div>\\s*(?=</div>|<div class="s|\\$)`, 'g'))]
+      .flatMap(([, body]) => body!.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<b>([\d.]+)<\/b>/g, '$1').replace(/<[^>]+>/g, '\n').split('\n')).map((line) => line.trim()).filter(Boolean);
+    return [...new Set(lines)].filter((line) => ![PRODUCT_NAME, story.code, story.programme, story.received, `${story.amount} USDC`].includes(line));
+  };
+  it('draws her phone in the words of the recipient page', () => {
+    const lines = ['welcome', 'registration', 'account'].flatMap((name) => drawn(`screen ${name}`));
+    expect(lines.length).toBeGreaterThanOrEqual(5);
+    // The code stands on a line of its own.
+    const inProduct = known(phoneCopy, { code: phoneCopy.showCode.split('{code}')[0]!.trim(), received: phoneCopy.paymentReceived.replace('{asset}', 'USDC') });
+    expect(lines.filter((line) => !inProduct(line))).toEqual([]);
+  });
+  // The app asks this since its three steps. Where it still has the old question there is nothing to compare.
+  it.runIf('approveTitle' in panelCopy)('draws the officer’s laptop in the words of the app', () => {
+    const lines = drawn('panel');
+    expect(lines).toEqual([panelCopy.testnet, (panelCopy as { approveTitle?: string }).approveTitle, panelCopy.refLabel, panelCopy.attest]);
+    expect(APPROVED).toBe(panelCopy.attestedTitle);
   });
 
   it('says where the page comes from and where the balance can be seen', () => {

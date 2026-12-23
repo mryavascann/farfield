@@ -24,6 +24,8 @@
 .bar[data-step="1"], .bar[data-step="2"], .bar[data-step="3"], .bar[data-step="4"] { --bar-left: #fff; --bar-right: #fff; }
 .bar[data-step="5"] { --bar-right: #fff; }
 @media (max-aspect-ratio: 3/4) { .bar[data-step="5"] { --bar-right: var(--c2); } }
+/* Here the link would be half in the morning and half in the night. It is also under the two doors. */
+@media (max-width: 719px) { .bar .how { display: none; } }
 
 /* ---------------------------------------------------------------- the scenes */
 
@@ -332,6 +334,22 @@
 .before .mark::before, .before .mark::after { top: calc(50% - 2px); height: 4px; }
 /* Where the scenes stand one below the other, the switch is here; else it is on the phone. */
 .switch.in-band { --track: 56px; position: absolute; left: var(--gutter); top: calc(var(--words) + clamp(78px, 6.4vw, 120px)); z-index: 20; width: min(24vw, 340px); padding: 16px 18px 16px 22px; border-radius: 22px; font-size: 21px; }
+
+/* A window beside another one: there is no room for a payment next to the sentence, so the one that went through stands below it. */
+@media (min-aspect-ratio: 301/400) and (max-width: 999px) and (min-height: 501px) {
+  .visit { --hand-top: calc(90px + var(--title) * 0.7); --words: max(calc(var(--vh) * 37), calc(116px + var(--title) * 0.7)); }
+  .scene-morning, .live .stage[data-step="5"], .live .stage[data-step="6"] { --hand-top: calc(90px + min(11.8vw, calc(var(--vh) * 25)) * 0.7); }
+  .words { width: 27vw; }
+  .phone > .switch { min-height: 44px; }
+  .ticket { left: auto; right: var(--gutter); top: var(--words); padding: 12px 18px 12px 12px; }
+  .mark { width: 44px; height: 44px; margin-right: 14px; border-width: 4px; }
+  .after .title small { font-size: min(30px, 4.7vw); }
+  .after .ticket { left: var(--gutter); right: auto; top: calc(var(--words) + 90px); }
+  .before .ticket { left: calc(var(--seam) + 12px); right: auto; margin-right: 10px; padding: 10px 12px 10px 10px; }
+  .switch.in-band { top: calc(var(--words) + 178px); width: auto; max-width: calc(var(--seam) - var(--gutter) - 12px); }
+}
+/* The line about the run is higher here, and the pointer's words stay above it. */
+@media (min-aspect-ratio: 301/400) and (max-width: 599px) and (min-height: 501px) { .visit { --peek: calc(var(--hand) * 0.214 + 130px); } }
 
 /* ---------------------------------------------------------------- a phone's window: heading in the sky, phone in the valley, action in a band */
 

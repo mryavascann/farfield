@@ -19,7 +19,7 @@ const data = (page: string) => JSON.parse(/<script type="application\/json" id="
 
 describe('recorded run', () => {
   it('says what it is, above every screen', () => {
-    expect(recordedLabel(run.recordedAt)).toBe('Recorded run, 22 Dec 2026. Real testnet transactions, not live.');
+    expect(recordedLabel(run.recordedAt)).toBe('Recorded run, 22 Dec 2026, with an earlier version of the screens. Real testnet transactions, not live.');
     expect(html()).toContain(`id="recorded-label">${recordedLabel(run.recordedAt)}</p>`);
     expect(source('recorded.css')).toMatch(/\.recorded-label \{\s*position: sticky; top: 0;/);
   });
