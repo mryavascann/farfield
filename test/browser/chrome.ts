@@ -198,8 +198,9 @@ export interface Browser {
 /**
  * With `respond`, the browser cannot reach any host except this machine: the resolver knows no
  * other name, and `respond` answers the pages' https requests. With `site`, one address is answered from files.
+ * `flags` go to the browser as they are.
  */
-export async function launch(respond?: (request: PageRequest) => Reply | undefined, site?: Site): Promise<Browser> {
+export async function launch(respond?: (request: PageRequest) => Reply | undefined, site?: Site, flags: readonly string[] = []): Promise<Browser> {
   const executable = findBrowser();
   const profile = await mkdtemp(join(tmpdir(), 'farfield-browser-'));
   const child = spawn(executable, [
@@ -209,7 +210,7 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
     ...(respond ? ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] : []),
     // The hosted CI runner may forbid the user namespaces the sandbox needs; it opens only our own pages.
     ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
-    'about:blank',
+    ...flags, 'about:blank',
   ], { stdio: 'ignore' });
   const exited = new Promise<void>((resolve) => { child.once('exit', () => resolve()); child.once('error', () => resolve()); });
   const pages: Page[] = [];
