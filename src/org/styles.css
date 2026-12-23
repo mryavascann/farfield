@@ -597,7 +597,7 @@ details.paid { padding-top: 0; border-top: 0; }
   .phone-address { width: 100%; }
 }
 
-@media (min-width: 1241px) { .with-phone .pay-form { --amount: min(var(--giant), calc((100vw - 950px) / 2.4)); } }
+@media (min-width: 1241px) { .with-phone .pay-form { --amount: min(var(--giant), calc((68vw - 540px) / 2.4)); } }
 @media (min-width: 1001px) and (max-width: 1240px) {
   .with-phone .pay-form { display: block; }
   .with-phone .pay-form .primary { margin-top: 24px; }

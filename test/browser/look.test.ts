@@ -438,6 +438,23 @@ describe('the organisation panel', () => {
     expect(wrong).toEqual({});
   });
 
+  it('keeps the words of the yellow button on one line on a computer', async () => {
+    const broken: string[] = [];
+    for (const [width, height] of [[1024, 768], [1180, 800], [1241, 720], [1280, 720], [1366, 650], [1440, 810], [1536, 730], [1680, 900], [1920, 950]] as const) {
+      await open('org', width, height);
+      for (const screen of ['start', 'register', 'register-again', 'approve-one', 'approve-practice', 'pay-one', 'pay-practice', 'pay-three', 'paid', 'paid-practice']) {
+        await show(screen);
+        const lines = await page.run(() => {
+          const range = document.createRange();
+          range.selectNodeContents(document.querySelector('.primary')!);
+          return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
+        });
+        if (lines !== 1) broken.push(`${screen} ${width}: ${lines} lines`);
+      }
+    }
+    expect(broken.join('\n')).toBe('');
+  });
+
   it('never cuts an amount of money, whatever stands beside it', async () => {
     const cut: string[] = [];
     for (const width of [360, 390, 768, 1001, 1024, 1100, 1180, 1280, 1366, 1440, 1920]) {
