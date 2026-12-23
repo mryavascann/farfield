@@ -1,7 +1,7 @@
 /**
- * The landing page and the recorded run, as `npm run build:site` writes them, in a real browser: the visit
- * by pressing and by scrolling, every window it has to fit, the keyboard, reduced motion, no script, and
- * what a phone downloads. The browser can reach nothing but this machine.
+ * The landing page, the details page and the recorded run, as `npm run build:site` writes them, in a real
+ * browser: the story by pressing, by the wheel, by a finger and by the keys, every window it has to fit,
+ * reduced motion, no script, and what a phone downloads. The browser can reach nothing but this machine.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
@@ -10,26 +10,23 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildSite } from '../../scripts/build-site';
-import { LARGE_IMAGES, PHONE_IMAGES } from '../../src/site/page';
+import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES } from '../../src/site/page';
+import { MOVE, QUIET, READ } from '../../src/site/steps';
+import { STEPS } from '../../src/site/visit';
 import { audit, ring } from './audit';
 import { launch, until, type Browser, type Page } from './chrome';
 
-declare global { interface Window { blocked: string[]; parts: string[] } }
+declare global { interface Window { blocked: string[]; seen: { step: number; at: number }[] } }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm' };
-/** What the visit shows, in order, and what is pressed to go on from each part. */
-const PARTS = ['waiting', 'key', 'code', 'table', 'refused', 'signal', 'account'];
-const PRESS: [part: string, selector: string, next: string][] = [
-  ['waiting', '#phone .switch', 'key'], ['key', '#phone .create', 'code'], ['code', '.moment-code .button', 'table'],
-  ['table', '.scene-table button', 'signal'], ['signal', '.switch', 'account'],
-];
-/** A place in each part, in screens. */
-const STOPS = [0, 0.22, 0.45, 0.74, 0.92, 1.16, 1.55];
-const SCENES = ['evening', 'night', 'table', 'ledger-moment', 'morning'];
+/** What is pressed to go on from each step. */
+const PRESS = ['#phone .switch', '#phone .create', '.scene-code .button', '[data-to="refused"]', '.scene-refused .button', '#phone .switch'];
+const SCENES = STEPS.map(({ id }) => id as string);
+const LAST = SCENES.length - 1;
 /** Where words stand on a photograph. */
-const PICTURES = '#bar, .visit, .account-section, .team, #try';
+const PICTURES = '#bar, .visit, .doors, .account-section, .team';
 /** Running text with links in its sentences. */
-const TEXT = '.route, .routes, .tech';
+const TEXT = '.more, .today';
 
 let folder: string;
 let server: Server;
@@ -85,33 +82,35 @@ async function open(width = 1440, height = 900, name = 'index.html', scale = 1):
   await page.run(async () => { await document.fonts.ready; });
 }
 
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const live = () => page.run(() => document.querySelector('#visit')!.classList.contains('live'));
-const part = () => page.run(() => document.querySelector<HTMLElement>('.stage')!.dataset.part);
-const waitPart = (name: string) => until(async () => (await part()) === name && !(await moving()), `the part “${name}”`, 9_000);
+const step = () => page.run(() => Number(document.querySelector<HTMLElement>('.stage')!.dataset.step));
 /** Whether the page has moved within the last few frames. */
 const moving = () => page.run(async () => {
   const before = scrollY;
   for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
   return scrollY !== before;
 });
-/** Go to a point of the visit, in screens, and wait until it is drawn. */
-const scrollToPoint = async (place: number) => {
-  await page.run((to) => scrollTo({ top: to * document.querySelector<HTMLElement>('.stage')!.offsetHeight, behavior: 'instant' }), place);
-  await until(() => page.run(async (to) => {
-    const line = () => document.querySelector<HTMLElement>('.stage')!.getAttribute('style');
-    const before = line();
-    for (let i = 0; i < 6; i++) await new Promise(requestAnimationFrame);
-    return line() === before && Math.abs(scrollY / document.querySelector<HTMLElement>('.stage')!.offsetHeight - to) < 0.02;
-  }, place), `the visit at ${place}`, 9_000);
+const waitStep = async (index: number) => {
+  await until(async () => (await step()) === index && !(await moving()), `step ${index + 1}, “${SCENES[index]}”`, 6_000);
 };
-/** Note every part the page shows from now on. */
-const watchParts = () => page.run(() => {
+/** The scene has come and may be left again. */
+const settled = () => pause(MOVE + READ + QUIET + 60);
+/** Go straight to a step, as its part of the line does, and wait until it is drawn. */
+const goTo = async (index: number) => {
+  await page.run((at) => document.querySelectorAll<HTMLElement>('.parts a')[at]!.click(), index);
+  await waitStep(index);
+  await pause(650);
+};
+/** Note every step the page shows from now on, and when. */
+const watchSteps = () => page.run(() => {
   const stage = document.querySelector<HTMLElement>('.stage')!;
-  window.parts = [stage.dataset.part!];
-  new MutationObserver(() => { if (window.parts.at(-1) !== stage.dataset.part) window.parts.push(stage.dataset.part!); })
-    .observe(stage, { attributes: true, attributeFilter: ['data-part'] });
+  window.seen = [];
+  new MutationObserver(() => window.seen.push({ step: Number(stage.dataset.step), at: performance.now() }))
+    .observe(stage, { attributes: true, attributeFilter: ['data-step'] });
 });
-/** Press the first match in view where it stands. `Page.click` would scroll it to the middle, and here scrolling is the story. */
+const seen = () => page.run(() => window.seen.map((item) => item.step));
+/** Press the first match in view where it stands. `Page.click` would scroll it to the middle, and here the place is the step. */
 const point = async (selector: string, times = 1) => {
   const at = await until(() => page.run((all) => {
     for (const node of document.querySelectorAll<HTMLElement>(all)) {
@@ -127,129 +126,323 @@ const point = async (selector: string, times = 1) => {
   }
 };
 const switches = () => page.run(() => [...document.querySelectorAll('.switch')].map((e) => e.getAttribute('aria-checked')));
-const press = async (key: string, code = key, windowsVirtualKeyCode = 13, text?: string) => {
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, ...(text && { text }) });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
+const press = async (key: string, code = key, windowsVirtualKeyCode = 13, text?: string, modifiers = 0) => {
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, modifiers, ...(text && { text }) });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, modifiers });
 };
 const enter = () => press('Enter', 'Enter', 13, '\r');
 const tab = () => press('Tab', 'Tab', 9);
+/** Real turns of the wheel over the middle of the page, one every `every` milliseconds. */
+const wheel = async (turns: number[], every = 16) => {
+  const sent: Promise<unknown>[] = [];
+  for (const deltaY of turns) {
+    sent.push(page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 300, y: 300, deltaX: 0, deltaY }));
+    await pause(every);
+  }
+  await Promise.all(sent);
+};
+/** What a touchpad sends after a hard throw: a strong start, then a long tail that dies away. */
+const THROW = Array.from({ length: 70 }, (_, i) => Math.max(1, Math.round(420 * 0.93 ** i)));
 
-describe('the visit', () => {
-  it.each([[1440, 900], [390, 844]])('shows the same parts in the same order by pressing and by scrolling at %i × %i', async (width, height) => {
+describe('one movement is one step', () => {
+  it.each<[string, number[], number]>([
+    ['one notch of the wheel', [100], 16], ['ten fast notches', Array<number>(10).fill(240), 16],
+    ['a hard throw on a touchpad with its long tail', THROW, 28], ['a slow drag of two fingers', Array<number>(20).fill(6), 20],
+  ])('%s', async (_what, turns, every) => {
+    await open();
+    await pause(300);
+    await watchSteps();
+    await wheel(turns, every);
+    await settled();
+    expect(await seen()).toEqual([1]);
+    await wheel(turns.map((turn) => -turn), every);
+    await settled();
+    expect(await seen()).toEqual([1, 0]);
+    expect(await page.run(() => scrollY)).toBe(0);
+  });
+
+  it('goes through the whole story one by one, and every step stays long enough to be read', async () => {
+    await open();
+    await watchSteps();
+    for (let i = 0; i < LAST; i++) {
+      await wheel([120, 120, 120]);
+      await settled();
+    }
+    const times = await page.run(() => window.seen);
+    expect(times.map((item) => item.step)).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const [index, { at }] of times.entries()) if (index) expect(at - times[index - 1]!.at).toBeGreaterThanOrEqual(MOVE + READ);
+  });
+
+  it('never passes a step while the wheel keeps turning', async () => {
+    await open();
+    await watchSteps();
+    // Four seconds without a rest are one movement.
+    await wheel(Array<number>(200).fill(90), 20);
+    await settled();
+    expect(await seen()).toEqual([1]);
+  });
+
+  it('lets the page go on below the last step and above the first, and comes back in at the last', async () => {
+    await open();
+    await goTo(LAST);
+    await settled();
+    const end = await page.run(() => scrollY);
+    await wheel(Array<number>(12).fill(200));
+    await until(async () => !(await moving()), 'the page to rest');
+    expect(await page.run(() => scrollY)).toBeGreaterThan(end + 500);
+    await watchSteps();
+    // Thrown back up from below: it stops where the story ends.
+    await wheel(Array<number>(40).fill(-300));
+    await settled();
+    expect(await page.run(() => scrollY)).toBe(end);
+    expect(await seen()).toEqual([]);
+    await wheel([-120]);
+    await waitStep(LAST - 1);
+    await goTo(0);
+    await settled();
+    await wheel([-120, -120]);
+    await settled();
+    expect(await step()).toBe(0);
+    expect(await page.run(() => scrollY)).toBe(0);
+  });
+
+  it('a swipe on a phone, however long', async () => {
+    await open(390, 844);
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    const swipe = async (from: number, to: number, x = 195) => {
+      const at = (y: number) => [{ x, y }];
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from) });
+      for (let i = 1; i <= 12; i++) {
+        await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from + ((to - from) * i) / 12) });
+        await pause(12);
+      }
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await settled();
+    };
+    try {
+      await watchSteps();
+      await swipe(700, 640);
+      await swipe(800, 60);
+      expect(await seen()).toEqual([1, 2]);
+      await swipe(300, 420);
+      expect(await seen()).toEqual([1, 2, 1]);
+      // A finger that only rests asks for nothing.
+      await swipe(400, 390, 8);
+      expect(await step()).toBe(1);
+      await goTo(LAST);
+      await settled();
+      const end = await page.run(() => scrollY);
+      await swipe(700, 200);
+      await until(async () => !(await moving()), 'the page to rest');
+      expect(await page.run(() => scrollY)).toBeGreaterThan(end + 100);
+    } finally {
+      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    }
+  });
+
+  it('a key, also when it is held down', async () => {
+    await open();
+    await watchSteps();
+    const keys: [string, string, number, number, string?][] = [
+      ['ArrowDown', 'ArrowDown', 40, 1], ['PageDown', 'PageDown', 34, 2], [' ', 'Space', 32, 3, ' '], ['ArrowUp', 'ArrowUp', 38, 2], ['PageUp', 'PageUp', 33, 1],
+    ];
+    await page.run(() => (document.activeElement as HTMLElement | null)?.blur());
+    for (const [key, code, number, to, text] of keys) {
+      await press(key, code, number, text);
+      await waitStep(to);
+      await settled();
+      await page.run(() => (document.activeElement as HTMLElement | null)?.blur());
+    }
+    expect(await seen()).toEqual([1, 2, 3, 2, 1]);
+    for (let i = 0; i < 40; i++) {
+      await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40, autoRepeat: i > 0 });
+      await pause(40);
+    }
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+    await settled();
+    expect(await step()).toBe(2);
+    await press('End', 'End', 35);
+    await until(() => page.run(() => Math.abs(scrollY + innerHeight - document.documentElement.scrollHeight) < 3), 'the end of the page');
+    await press('Home', 'Home', 36);
+    await waitStep(0);
+    expect(await page.run(() => scrollY)).toBe(0);
+  });
+
+  it('comes to rest at a step when the scroll bar is let go between two', async () => {
+    await open();
+    for (const [place, to] of [[2.3, 2], [4.7, 5], [0.4, 0]] as const) {
+      await page.run((at) => {
+        const [visit, stage] = [document.querySelector<HTMLElement>('#visit')!, document.querySelector<HTMLElement>('.stage')!];
+        scrollTo({ top: visit.offsetTop + (at * (visit.offsetHeight - stage.offsetHeight)) / 6, behavior: 'instant' });
+      }, place);
+      await waitStep(to);
+      await pause(400);
+      expect(await page.run((at) => {
+        const [visit, stage] = [document.querySelector<HTMLElement>('#visit')!, document.querySelector<HTMLElement>('.stage')!];
+        return Math.abs(scrollY - visit.offsetTop - (at * (visit.offsetHeight - stage.offsetHeight)) / 6);
+      }, to)).toBeLessThan(2);
+    }
+  });
+});
+
+describe('the story', () => {
+  it.each([[1440, 900], [390, 844]])('goes on by pressing what the pointer shows at %i × %i', async (width, height) => {
     await open(width, height);
     expect(await live()).toBe(true);
-    await watchParts();
-    for (const [from, selector, next] of PRESS) {
-      await waitPart(from);
+    await watchSteps();
+    for (const [index, selector] of PRESS.entries()) {
+      await waitStep(index);
+      // There is one pointer, and it is at the thing to press.
+      await until(() => page.run((all) => {
+        const pointers = [...document.querySelectorAll('.press-pointer.seen')];
+        if (pointers.length !== 1) return false;
+        const tip = pointers[0]!.getBoundingClientRect();
+        return [...document.querySelectorAll(all)].some((node) => {
+          const box = node.getBoundingClientRect();
+          return tip.left >= box.left - 2 && tip.left <= box.right + 2 && tip.top >= box.top - 2 && tip.top <= box.bottom + 2;
+        });
+      }, selector), `the pointer at ${selector}`);
       await point(selector);
-      await waitPart(next);
+      await waitStep(index + 1);
     }
-    expect(await page.run(() => window.parts)).toEqual(PARTS);
-
-    await open(width, height);
-    await watchParts();
-    for (const place of STOPS) await scrollToPoint(place);
-    expect(await page.run(() => window.parts)).toEqual(PARTS);
-    await watchParts();
-    for (const place of [...STOPS].reverse()) await scrollToPoint(place);
-    expect(await page.run(() => window.parts)).toEqual([...PARTS].reverse());
+    expect(await seen()).toEqual([1, 2, 3, 4, 5, 6]);
+    await until(() => page.run(() => document.querySelectorAll('.press-pointer.seen').length === 1), 'the pointer at the way into the app');
+    await point('.scene-morning .button');
+    await until(() => page.run(() => location.pathname === '/org.html' && document.readyState === 'complete').catch(() => false), 'the app');
     expect(page.errors).toEqual([]);
   });
 
-  it('plays every part when the page is thrown to its end', async () => {
+  it('goes straight to a step from its part of the line, without the steps between', async () => {
     await open();
-    await watchParts();
-    await scrollToPoint(1.6);
-    expect(await page.run(() => window.parts)).toEqual(PARTS);
+    await watchSteps();
+    for (const index of [4, 6, 1]) {
+      await point(`.parts li:nth-child(${index + 1}) a`);
+      await waitStep(index);
+      expect(await page.run(() => [...document.querySelectorAll('.parts a')].findIndex((part) => part.getAttribute('aria-current') === 'step'))).toBe(index);
+      await pause(500);
+    }
+    expect(await seen()).toEqual([4, 6, 1]);
   });
 
   it('has the switch on while the phone is offline and off again at both ends', async () => {
     await open();
     expect(await switches()).toEqual(['false', 'false']);
-    for (const point of [0.22, 0.45, 0.74, 1.16]) {
-      await scrollToPoint(point);
-      expect(await switches(), String(point)).toEqual(['true', 'true']);
+    for (const index of [1, 2, 3, 4, 5]) {
+      await goTo(index);
+      expect(await switches(), SCENES[index]).toEqual(['true', 'true']);
     }
-    await scrollToPoint(1.55);
+    await goTo(LAST);
     expect(await switches()).toEqual(['false', 'false']);
-    await scrollToPoint(0.22);
-    await scrollToPoint(0);
+    await goTo(0);
     expect(await switches()).toEqual(['false', 'false']);
     expect(await page.run(() => document.querySelector('.switch small')!.textContent)).toBe('Off');
-    expect(await page.run(() => document.querySelector('.scene-table button')!.textContent)).toBe('Attest');
+    expect(await page.run(() => document.querySelector('button.approve')!.textContent)).toBe('Approve');
   });
 
   it('goes back to the evening when the switch is turned off at night', async () => {
     await open();
     await point('#phone .switch');
-    await waitPart('key');
+    await waitStep(1);
+    await settled();
     await point('#phone .switch');
-    await waitPart('waiting');
+    await waitStep(0);
     expect(await switches()).toEqual(['false', 'false']);
   });
 
   it('does not skip a scene on a double click or a held key', async () => {
-    for (const [from, selector, next] of PRESS) {
-      await open();
-      await scrollToPoint({ waiting: 0, key: 0.22, code: 0.45, table: 0.74, signal: 1.16 }[from]!);
+    await open();
+    for (const [index, selector] of PRESS.entries()) {
+      await goTo(index);
+      await settled();
       await point(selector, 2);
-      await waitPart(next);
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      expect(await part(), `two clicks on ${selector}`).toBe(next);
+      await pause(1_500);
+      expect(await step(), `two clicks on ${selector}`).toBe(index + 1);
     }
     await open();
     await page.run(() => document.querySelector<HTMLElement>('#phone .switch')!.focus({ preventScroll: true }));
     await page.holdEnter(30);
-    await waitPart('key');
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(await part()).toBe('key');
+    await waitStep(1);
+    await pause(600);
+    expect(await step()).toBe(1);
   });
 
   it('can be walked with the keyboard alone, and says where it is', async () => {
     await open();
     await page.run(() => document.querySelector<HTMLElement>('#phone .switch')!.focus({ preventScroll: true }));
     const told: string[] = [];
-    for (const [, , next] of PRESS) {
+    for (let index = 1; index <= LAST; index++) {
       await enter();
-      await waitPart(next);
-      told.push(await page.run(() => document.querySelector('#news')!.textContent!));
-      expect(await page.run(ring), next).toMatchObject({ visible: true });
+      await waitStep(index);
+      told.push(await until(() => page.run((before) => { const now = document.querySelector('#news')!.textContent!; return now !== before && now; }, told.at(-1) ?? ''), 'the news'));
+      expect(await page.run(ring), SCENES[index]).toMatchObject({ visible: true });
     }
     expect(told).toEqual([
       expect.stringMatching(/^her phone has no signal$/i), expect.stringMatching(/1755$/), expect.stringMatching(/same four digits$/i),
-      expect.stringMatching(/refused\. .*paid$/i), expect.stringMatching(/the money is there$/i),
+      expect.stringMatching(/^a plain payment is refused$/i), expect.stringMatching(/^one farfield transaction paid$/i), expect.stringMatching(/the money is there$/i),
     ]);
-    expect(await page.run(() => document.activeElement!.getAttribute('href'))).toBe('#try');
+    expect(await page.run(() => document.activeElement!.getAttribute('href'))).toBe('org.html');
   });
 
-  it('hides the scenes that are not on from the keyboard and from screen readers, from the first moment', async () => {
+  it('can be skipped with the first key', async () => {
     await open();
-    for (const [index, point] of [0, 0.22, 0.74, 1.16, 1.55].entries()) {
-      await scrollToPoint(point);
+    await page.run(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex'); });
+    await tab();
+    expect(await page.run(() => document.activeElement!.textContent)).toBe('Skip the story');
+    await enter();
+    await until(() => page.run(() => Math.abs(document.querySelector('#use')!.getBoundingClientRect().top) < 80), 'the two doors');
+  });
+
+  it('hides the scenes that are not on from the keyboard and from screen readers', async () => {
+    await open();
+    for (const index of SCENES.keys()) {
+      await goTo(index);
       const on = await page.run(() => [...document.querySelectorAll<HTMLElement>('.scene')].map((scene) => getComputedStyle(scene.querySelector('h1, h2')!).visibility === 'visible'));
       expect(on, SCENES[index]).toEqual(SCENES.map((_, at) => at === index));
+      const pressable = await page.run(() => [...document.querySelectorAll<HTMLElement>('.stage a, .stage button')].filter((e) => !e.closest('.parts') && e.getClientRects().length && getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).pointerEvents !== 'none').length);
+      expect(pressable, SCENES[index]).toBeLessThanOrEqual(3);
     }
   });
 
-  it('opens at the scene its address names', async () => {
-    for (const [hash, name] of [['#table', 'table'], ['#ledger-moment', 'signal'], ['#morning', 'account']] as const) {
+  it('opens at the scene its address names, and finds what has moved to the details page', async () => {
+    const to = async (hash: string, path: string) => {
       await resize(1440, 900);
       await page.goto('about:blank');
       await page.send('Page.navigate', { url: `${origin}/index.html${hash}` });
-      await until(() => page.run(() => document.readyState === 'complete' && location.pathname === '/index.html').catch(() => false), hash);
-      await waitPart(name);
+      await until(() => page.run((wanted) => document.readyState === 'complete' && location.pathname === wanted, path).catch(() => false), hash);
+    };
+    for (const [hash, index] of [['#table', 3], ['#ledger-moment', 4], ['#morning', 6]] as const) {
+      await to(hash, '/index.html');
+      await waitStep(index);
     }
+    for (const hash of ['#try', '#ledger', '#programmes', '#account', '#wallets']) {
+      await to(hash, '/details.html');
+      await until(() => page.run((id) => { const box = document.querySelector(id)!.getBoundingClientRect(); return box.height > 0 && box.top > -20 && box.top < innerHeight / 2; }, hash), `${hash} in view`);
+    }
+    expect(await page.run(() => document.querySelector<HTMLDetailsElement>('#wallets')!.open)).toBe(true);
+  });
+
+  it('is where it was after the back button', async () => {
+    await open();
+    await goTo(3);
+    await settled();
+    await page.run(() => document.querySelector<HTMLElement>('.how')!.click());
+    await until(() => page.run(() => location.pathname === '/details.html' && document.readyState === 'complete').catch(() => false), 'the details page');
+    await page.run(() => history.back());
+    await until(() => page.run(() => location.pathname === '/index.html' && document.readyState === 'complete').catch(() => false), 'the story again');
+    await waitStep(3);
+    await pause(500);
+    expect(await step()).toBe(3);
   });
 
   it('keeps its place when the phone is turned', async () => {
     await open(390, 844);
-    await scrollToPoint(0.74);
+    await goTo(3);
     await resize(844, 390);
     await until(async () => !(await live()), 'the scenes one below the other');
     expect(await page.run(() => Math.abs(document.querySelector('#table')!.getBoundingClientRect().top))).toBeLessThan(3);
     await resize(390, 844);
     await until(live, 'the scenes in one place');
-    await waitPart('table');
+    await waitStep(3);
   });
 
   it.each([
@@ -259,31 +452,31 @@ describe('the visit', () => {
     const turn = async ([width, height]: readonly [number, number]) => {
       await resize(width, height);
       await until(() => page.run((w, h) => innerWidth === w && innerHeight === h, width, height), 'the other window');
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await pause(300);
     };
     await open(before[0], before[1]);
-    for (const [index, place] of STOPS.entries()) {
+    for (const index of SCENES.keys()) {
       await turn(before);
-      await scrollToPoint(place);
-      await watchParts();
+      await goTo(index);
+      await watchSteps();
       await turn(after);
       expect(await live()).toBe(true);
-      expect(await page.run(() => window.parts), String(place)).toEqual([PARTS[index]]);
-      expect(await page.run(() => scrollY / document.querySelector<HTMLElement>('.stage')!.offsetHeight), String(place)).toBeCloseTo(place, 2);
+      expect(await seen(), SCENES[index]).toEqual([]);
+      await waitStep(index);
     }
   });
 
-  it('does not go back into the visit when the window changes further down', async () => {
+  it('does not go back into the story when the window changes further down', async () => {
     await open(1440, 900);
     const from = await page.run(() => {
-      scrollTo({ top: document.querySelector<HTMLElement>('#programmes')!.offsetTop, behavior: 'instant' });
+      scrollTo({ top: document.querySelector<HTMLElement>('#use')!.offsetTop, behavior: 'instant' });
       return scrollY;
     });
     await until(async () => !(await moving()), 'the page to rest');
     await resize(1440, 1000);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await pause(400);
     expect(await page.run(() => scrollY)).toBeGreaterThanOrEqual(from);
-    expect(await page.run(() => document.querySelector('#visit')!.getBoundingClientRect().bottom)).toBeLessThan(0);
+    expect(await page.run(() => document.querySelector('#visit')!.getBoundingClientRect().bottom)).toBeLessThan(1);
   });
 });
 
@@ -299,11 +492,13 @@ describe('without motion or without room', () => {
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     expect(new Set(tops).size).toBe(SCENES.length);
     const at = () => page.run((ids) => ids.find((id) => Math.abs(document.getElementById(id)!.getBoundingClientRect().top) < 3), SCENES);
-    const steps = [['#evening .switch', 'night'], ['#night [data-to="#table"]', 'table'], ['#table button', 'ledger-moment'], ['#ledger-moment .switch', 'morning']] as const;
+    const steps = [
+      ['#evening .switch', 'night'], ['#night .create', 'code'], ['#code .button', 'table'], ['#table [data-to]', 'refused'], ['#refused .button', 'paid'], ['#paid .switch', 'morning'],
+    ] as const;
     for (const [selector, next] of steps) {
       await page.click({ selector });
       await until(async () => (await at()) === next, `${next} after ${selector}`);
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      await pause(450);
     }
     await page.run(() => scrollTo({ top: 0, behavior: 'instant' }));
     await until(async () => (await switches())[0] === 'false', 'the switch to be off again');
@@ -320,12 +515,15 @@ describe('without motion or without room', () => {
       const heads = [...document.querySelectorAll('.scene h1, .scene h2')].filter(drawn);
       return {
         scenes: heads.length, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        switches: [...document.querySelectorAll('.switch, .cue')].filter(drawn).length,
-        labels: [...document.querySelectorAll('.scene .run-label')].filter(drawn).length,
-        needs: [...document.querySelectorAll('.needs li')].filter(drawn).length,
+        presses: [...document.querySelectorAll('.stage button, .press-pointer')].filter(drawn).length,
+        notes: [...document.querySelectorAll('.scene > .note')].filter(drawn).length,
+        doors: [...document.querySelectorAll('.door')].filter(drawn).length,
       };
     });
-    expect(found).toEqual({ scenes: 6, wide: 0, switches: 0, labels: 5, needs: 3 });
+    expect(found).toEqual({ scenes: 7, wide: 0, presses: 0, notes: 7, doors: 2 });
+    expect(await page.run(audit, 44, PICTURES, TEXT)).toEqual([]);
+    await page.goto(`${origin}/details.html`);
+    expect(await page.run(() => [...document.querySelectorAll('.needs li, details > summary')].filter((e) => e.getClientRects().length > 0).length)).toBeGreaterThan(18);
     expect(await page.run(audit, 44, PICTURES, TEXT)).toEqual([]);
   });
 });
@@ -338,11 +536,9 @@ async function hardToRead(): Promise<string[]> {
   const picture = async () => (await page.screenshot()).toString('base64');
   const words = await page.run(() => {
     const found: { name: string; color: string; need: number; boxes: number[][] }[] = [];
-    // Before the payment opens, its half of the ledger is cut away.
-    const closed = parseFloat(document.querySelector<HTMLElement>('.stage')!.style.getPropertyValue('--open')) < 1;
     for (const e of document.querySelectorAll<HTMLElement>('body *')) {
       const style = getComputedStyle(e);
-      if (e.closest('.visually-hidden, .split, .phone, .panel') || style.visibility !== 'visible' || (closed && e.closest('.after'))) continue;
+      if (e.closest('.visually-hidden, .phone, .panel, .press-pointer') || style.visibility !== 'visible' || +style.opacity === 0) continue;
       const boxes: number[][] = [];
       for (const node of e.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE || !node.textContent!.trim()) continue;
@@ -419,15 +615,20 @@ describe('every window', () => {
       await open(width, height);
       const found: Record<string, string[]> = {};
       if (await live()) {
-        for (const point of STOPS) {
-          await scrollToPoint(point);
+        for (const index of SCENES.keys()) {
+          await goTo(index);
           const problems = await page.run(audit, 44, PICTURES, TEXT);
-          if (problems.length) found[`${value} at ${point}`] = problems;
+          if (problems.length) found[`${value} at ${SCENES[index]}`] = problems;
         }
       }
+      const below = await page.run(audit, 44, PICTURES, TEXT);
+      if (below.length) found[value] = below;
+      await page.goto(`${origin}/details.html`);
+      const closed = await page.run(audit, 44, PICTURES, TEXT);
+      if (closed.length) found[`${value}, details`] = closed;
       await page.run(() => { for (const details of document.querySelectorAll('details')) details.open = true; });
       const problems = await page.run(audit, 44, PICTURES, TEXT);
-      if (problems.length) found[value] = problems;
+      if (problems.length) found[`${value}, details open`] = problems;
       expect(found).toEqual({});
     }
     expect(await page.run(() => window.blocked)).toEqual([]);
@@ -436,56 +637,66 @@ describe('every window', () => {
 
   it.each([
     [320, 568], [320, 640], [344, 720], [360, 740], [375, 667], [390, 844], [430, 932], [600, 960], [844, 390], [667, 375], [568, 320], [1024, 768], [1440, 900],
-  ])('%i × %i keeps the two labels of a scene whole and apart', async (width, height) => {
+  ])('%i × %i keeps the words of a scene in one place, whole and apart', async (width, height) => {
     await open(width, height);
     const found: Record<string, string[]> = {};
-    for (const point of (await live()) ? [0, 0.22, 0.74, 1.16, 1.55] : SCENES) {
-      if (typeof point === 'number') await scrollToPoint(point);
-      else await page.run((id) => document.getElementById(id)!.scrollIntoView({ behavior: 'instant', block: 'end' }), point);
-      const problems = await page.run(() => {
+    const places = new Set<string>();
+    const inOnePlace = await live();
+    for (const [index, id] of SCENES.entries()) {
+      if (inOnePlace) await goTo(index);
+      else await page.run((at) => document.getElementById(at)!.scrollIntoView({ behavior: 'instant', block: 'end' }), id);
+      const { problems, place } = await page.run((scene) => {
         const seen = (e: Element) => getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0;
         const lines = (selector: string) => [...document.querySelectorAll(selector)].filter(seen).flatMap((e) => {
           const range = document.createRange();
           range.selectNodeContents(e);
           return [...range.getClientRects()].filter((box) => box.width > 2 && box.bottom > 0 && box.top < innerHeight);
         });
-        const [run, picture] = [lines('.run-label'), lines('.ai-label')];
-        const controls = [...document.querySelectorAll('.stage .button, .stage .switch, .stage .receipt')].filter(seen).map((e) => e.getBoundingClientRect());
+        const [note, line] = [lines('.stage .note'), lines(`#${scene} .line`)];
+        const controls = [...document.querySelectorAll('.stage .button, .stage .switch, .stage .create, .stage .ticket')].filter(seen).map((e) => e.getBoundingClientRect());
         // Boxes of lines that follow each other overlap by a pixel or two; their letters do not.
-        const meet = (a: DOMRect, b: DOMRect, room = 0) => a.left < b.right + room && b.left < a.right + room && a.top < b.bottom - 3 && b.top < a.bottom - 3;
-        return [
-          ...(run.length && picture.length ? [] : ['a label is missing']),
-          ...(run.some((a) => picture.some((b) => meet(a, b, 8))) ? ['the labels meet'] : []),
-          ...([...run, ...picture].some((a) => controls.some((b) => meet(a, b))) ? ['a label is under a control'] : []),
-          ...([...run, ...picture].some((a) => a.left < 0 || a.right > innerWidth) ? ['a label leaves the window'] : []),
-        ];
-      });
-      if (problems.length) found[point] = problems;
+        const meet = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom - 3 && b.top < a.bottom - 3;
+        return {
+          problems: [
+            ...(note.length ? [] : ['the line about the run is missing']),
+            ...(line.length ? [] : ['the sentence is missing']),
+            ...(note.some((a) => controls.some((b) => meet(a, b))) ? ['the line about the run is under a control'] : []),
+            ...(line.some((a) => controls.some((b) => meet(a, b))) ? ['the sentence is under a control'] : []),
+            ...([...note, ...line].some((a) => a.left < 0 || a.right > innerWidth) ? ['a line leaves the window'] : []),
+          ],
+          place: line[0] && `${Math.round(line[0].left)}, ${Math.round(line[0].top)}`,
+        };
+      }, id);
+      if (problems.length) found[id] = problems;
+      if (inOnePlace) places.add(place!);
     }
     expect(found).toEqual({});
+    // The eye finds the sentence where the last one was. At the table a middle-sized window has it lower.
+    if (inOnePlace) expect(places.size).toBe(width / height >= 0.7525 && width / height <= 1.5 ? 2 : 1);
   });
 
   /** Go through the whole page, and through every stop of the visit, and note what is hard to read. */
-  async function readAll(height: number): Promise<Record<string, string[]>> {
+  async function readAll(height: number, name: string): Promise<Record<string, string[]>> {
     // Pictures are taken at once, so nothing may be on its way from one colour to another.
     await page.run(() => {
       const still = document.createElement('style');
-      still.textContent = '*, *::before, *::after { transition: none !important; }';
+      still.textContent = '*, *::before, *::after { transition: none !important; } .press-pointer { display: none; }';
       document.head.append(still);
+      for (const details of document.querySelectorAll('details')) details.open = true;
     });
     const found: Record<string, string[]> = {};
     const note = async (label: string) => {
       const problems = await hardToRead();
       if (problems.length) found[label] = problems;
     };
-    const inOnePlace = await live();
+    const inOnePlace = name === 'index.html' && await live();
     if (inOnePlace) {
-      for (const point of STOPS) {
-        await scrollToPoint(point);
-        await note(`the visit at ${point}`);
+      for (const index of SCENES.keys()) {
+        await goTo(index);
+        await note(`the story at ${SCENES[index]}`);
       }
     }
-    const [from, to] = await page.run((first) => [document.querySelector<HTMLElement>(first)!.offsetTop, document.documentElement.scrollHeight - innerHeight], inOnePlace ? '#signal' : '#visit');
+    const [from, to] = await page.run((first) => [document.querySelector<HTMLElement>(first)!.offsetTop, document.documentElement.scrollHeight - innerHeight], inOnePlace ? '#use' : 'main');
     for (let top = from!; ; top += height * 0.6) {
       await page.run((y) => scrollTo({ top: y, behavior: 'instant' }), Math.min(top, to!));
       await until(() => page.run(() => [...document.images].every((image) => {
@@ -499,25 +710,27 @@ describe('every window', () => {
     return found;
   }
 
-  it.each([[320, 640], [390, 844], [768, 1024], [844, 390], [1440, 900], [1920, 1080]])('%i × %i keeps the words readable on the photographs', async (width, height) => {
-    await open(width, height);
-    expect(await readAll(height)).toEqual({});
+  const READ_AT = [[320, 640], [390, 844], [768, 1024], [844, 390], [1440, 900], [1920, 1080]] as const;
+  const BOTH = ['index.html', 'details.html'] as const;
+  it.each(READ_AT.flatMap(([width, height]) => BOTH.map((name) => [width, height, name] as const)))('%i × %i keeps the words of %s readable on the photographs', async (width, height, name) => {
+    await open(width, height, name);
+    expect(await readAll(height, name)).toEqual({});
   });
 
   // A laptop or a phone on its side has no photograph while it is offline: only the small ones are kept.
-  it.each([[390, 844], [768, 1024], [844, 390], [1024, 768], [1440, 900]])('%i × %i keeps the words readable when no photograph comes', async (width, height) => {
+  it.each([[390, 844], [768, 1024], [844, 390], [1024, 768], [1440, 900]].flatMap(([width, height]) => BOTH.map((name) => [width!, height!, name] as const)))('%i × %i keeps the words of %s readable when no photograph comes', async (width, height, name) => {
     missing = /^img\//;
     await page.send('Network.setBypassServiceWorker', { bypass: true });
-    await open(width, height);
+    await open(width, height, name);
     expect(await page.run(() => [...document.images].filter((image) => image.naturalWidth > 0).length)).toBe(0);
-    expect(await readAll(height)).toEqual({});
+    expect(await readAll(height, name)).toEqual({});
     // No sign of a broken picture and no description lies over the heading; a screen reader still has the description.
     expect(await page.run(() => [...document.images].filter((image) => image.complete && getComputedStyle(image).opacity !== '0').map((image) => image.currentSrc))).toEqual([]);
   });
 
-  it.each([[1440, 900], [390, 844]])('reaches every control with the keyboard at %i × %i and shows where it is', async (width, height) => {
+  it.each([[1440, 900], [390, 844]].flatMap(([width, height]) => BOTH.map((name) => [width!, height!, name] as const)))('reaches every control with the keyboard at %i × %i on %s and shows where it is', async (width, height, name) => {
     await motion('reduce');
-    await open(width, height);
+    await open(width, height, name);
     const controls = await page.run(() => [...document.querySelectorAll<HTMLElement>('a[href], button:enabled, summary')]
       .filter((e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible' && (e.tagName === 'SUMMARY' || !e.closest('details:not([open])'))).length);
     await page.run(() => { document.body.tabIndex = -1; document.body.focus(); document.body.removeAttribute('tabindex'); });
@@ -580,13 +793,13 @@ describe('what is downloaded', () => {
   const size = async (names: string[]) => (await Promise.all([...new Set(names)].map((name) => readFile(join(folder, name))))).reduce((sum, body) => sum + body.length, 0);
   const settle = async () => { for (let before = -1; before !== served.length;) { before = served.length; await new Promise((resolve) => setTimeout(resolve, 700)); } };
 
-  it('stays small on a phone: under 0.9 MB for the visit, and no photograph for a large screen', async () => {
+  it('stays small on a phone: under 0.9 MB for the story, and no photograph for a large screen', async () => {
     served = [];
     await open(390, 844, 'index.html', 3);
     await settle();
     expect(images().filter((name) => (LARGE_IMAGES as readonly string[]).includes(name))).toEqual([]);
     expect(await size(served.filter((name) => name !== 'sw.js'))).toBeLessThan(900_000);
-    // The photographs below the visit wait until the page is scrolled to them.
+    // The photographs below the story wait until the page is scrolled to them.
     expect(images()).not.toContain('hold.webp');
     expect(images()).not.toContain('team-table.webp');
     await page.run(async () => {
@@ -597,6 +810,11 @@ describe('what is downloaded', () => {
     });
     await settle();
     expect(images()).toEqual([...PHONE_IMAGES].sort());
+    served = [];
+    await open(390, 844, 'details.html', 3);
+    await settle();
+    expect(images().filter((name) => (LARGE_IMAGES as readonly string[]).includes(name))).toEqual([]);
+    for (const name of images()) expect([...PHONE_IMAGES, ...DETAILS_IMAGES]).toContain(name);
   });
 
   it('asks nothing of any other host', async () => {
