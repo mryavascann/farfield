@@ -126,6 +126,8 @@ export interface Handlers {
   cancelReset(): void;
   confirmReset(): void;
   showView(view: View): void;
+  /** From the header, which stays where it is: the screen below can be pressed at once. */
+  openStep(view: View): void;
   openPractice(): void;
   newPractice(): void;
   nextPerson(): void;
@@ -159,8 +161,8 @@ export interface ViewModel {
   ui: Ui;
   storageOk: boolean;
   storageError?: string;
-  /** The phone beside the panel, and the code of its person once the panel has them. */
-  practice?: { open: boolean; registered?: string };
+  /** The phone beside the panel, the code of its person once the panel has them, and what is left to do until they are paid. */
+  practice?: { open: boolean; registered?: string; owed?: 'approve' | 'pay' };
 }
 
 export function writeBusy(ui: Ui, state: OrgState | null): boolean {
@@ -290,12 +292,12 @@ function textInput(value: string, onInput: (v: string) => void, invalid = false)
 
 /** Amounts are set as large as their place allows; a longer one gets smaller figures instead of being cut. */
 function amountInput(value: string, onInput: (v: string) => void, invalid = false): HTMLInputElement {
-  const fit = () => { i.className = i.value.length > 9 ? 'long' : i.value.length > 6 ? 'medium' : ''; };
-  const i = textInput(value, (v) => { fit(); onInput(v); }, invalid);
+  const i = textInput(value, (v) => { fitAmount(i); onInput(v); }, invalid);
   i.inputMode = 'decimal';
-  fit();
+  fitAmount(i);
   return i;
 }
+const fitAmount = (i: HTMLInputElement) => { i.className = i.value.length > 9 ? 'long' : i.value.length > 6 ? 'medium' : ''; };
 
 function errorFor(input: HTMLElement, id: string, text: string | undefined): HTMLParagraphElement | null {
   if (!text) return null;
@@ -317,6 +319,27 @@ const siteUrl = (config: PanelConfig, page: string) => (config.served === 'hoste
 
 /** Nothing else is asked for while the setup has stopped or a reset waits for its answer. */
 const stopped = ({ state, ui }: ViewModel) => ui.resetPending || (!!state?.setup.error && !ui.setupRunning && !setupComplete(state));
+
+/** Somebody is to register in the practice phone: the work is there now, not on the page. */
+export const phonesTurn = (vm: ViewModel): boolean =>
+  vm.storageOk && vm.ui.view === 'register' && !!vm.practice?.open && !vm.practice.registered && !stopped(vm);
+
+/** The person to approve now: the one brought forward, or whoever came first. */
+function inFront(state: OrgState, ui: Ui): Registration | undefined {
+  const received = byStatus(state, 'received');
+  return received.find((r) => r.recipient === ui.front) ?? received[0];
+}
+
+/** Which screen this is: another name means that other buttons lie where the last ones were. */
+export function screenOf({ state, ui, practice }: ViewModel): string {
+  if (!state) return 'start';
+  switch (ui.view) {
+    case 'register': return `register/${!practice?.open ? '' : practice.registered ? 'done' : 'phone'}`;
+    case 'approve': return `approve/${inFront(state, ui)?.recipient ?? ''}`;
+    case 'pay': return `pay/${byStatus(state, 'attested').length ? 'amount' : byStatus(state, 'paid').length ? 'paid' : ''}`;
+    default: return ui.view;
+  }
+}
 
 const heading = (view: View | 'start', text: string) => {
   const h2 = el('h2', text);
@@ -395,7 +418,7 @@ function drawHeader(vm: ViewModel, h: Handlers): HTMLElement {
     nav.setAttribute('aria-label', copy.stepsLabel);
     const waiting: Partial<Record<Step, number>> = { approve: byStatus(state, 'received').length, pay: byStatus(state, 'attested').length };
     for (const [i, step] of STEPS.entries()) {
-      const b = btn('', () => h.showView(step), { id: `step-${step}` });
+      const b = btn('', () => h.openStep(step), { id: `step-${step}` });
       b.append(el('span', String(i + 1), 'step-number'), el('span', copy.stepNames[step], 'step-name'));
       const count = waiting[step];
       if (count) {
@@ -417,7 +440,7 @@ function drawMenu(vm: ViewModel, h: Handlers): HTMLElement {
   const list = el('div', undefined, 'menu-list');
   list.append(link(copy.howItWorks, siteUrl(config, 'details.html')), link(copy.recordedRunLink, siteUrl(config, RECORDED_PAGE)));
   if (state && vm.storageOk) {
-    list.append(btn(copy.compareLink, () => h.showView('compare'), { id: 'open-compare' }));
+    list.append(btn(copy.compareLink, () => h.openStep('compare'), { id: 'open-compare' }));
     if (state.setup.contractId) list.append(link(copy.contractLink, explorerContractUrl(config, state.setup.contractId)));
     if (setupComplete(state) && Object.keys(state.setup.txs).length) list.append(setupTransactions(vm));
     if (!ui.setupRunning) list.append(btn(copy.reset, h.requestReset, { id: 'reset', disabled: writeBusy(ui, state) || ui.resetPending }));
@@ -559,7 +582,13 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
     // The phone beside it is the one thing to use now.
     section.classList.add('at-the-phone');
     section.append(heading('register', practice.registered ? copy.practiceDone : copy.practiceTitle));
-    if (practice.registered) section.append(btn(copy.practiceNew, h.newPractice, { primary: !stopped(vm), id: 'practice-new' }));
+    if (practice.registered && practice.owed) {
+      // Their key is in this phone only. It stays there until the money has come.
+      const { owed } = practice;
+      const line = para('', undefined, 'lead');
+      withCode(line, fill(copy.practiceOwed, { code: practice.registered }), practice.registered);
+      section.append(line, btn(owed === 'pay' ? copy.goPay : copy.goApprove, () => h.showView(owed), { primary: !stopped(vm), id: `go-${owed}` }));
+    } else if (practice.registered) section.append(btn(copy.practiceNew, h.newPractice, { primary: !stopped(vm), id: 'practice-new' }));
     else section.append(para(copy.practiceText, undefined, 'lead'));
     return section;
   }
@@ -574,14 +603,17 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   if (config.served === 'kiosk') side.append(para(copy.inboxKiosk, undefined, 'arrives'));
   if (ui.inboxError) side.append(para(copy.inboxKioskError, 'status', 'notice'));
   const cam = el('div', undefined, ui.camera.state === 'off' ? 'camera' : 'camera camera-open');
-  // Phones on the kiosk's own network hand their code over by themselves; elsewhere the camera reads it.
-  if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start', primary: config.served === 'hosted' && !stopped(vm) }));
+  // Phones on the kiosk's own network hand their code over by themselves. Elsewhere the camera reads it, but
+  // until somebody has registered, whoever tries the page may have no second phone to hold in front of it.
+  const main = config.served === 'kiosk' || ui.camera.state !== 'off' ? null : vm.state?.registrations.length ? 'scan' : 'practice';
+  if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start', primary: main === 'scan' && !stopped(vm) }));
   else {
     if (ui.camera.video) cam.append(ui.camera.video);
     cam.append(para(ui.camera.state === 'starting' ? copy.scanStarting : copy.scanHint, 'status', ui.camera.state === 'starting' ? 'loading' : 'hint'), btn(copy.scanStop, h.stopCamera, { id: 'scan-stop' }));
   }
   if (ui.camera.error) cam.append(para(ui.camera.error, 'alert', 'notice error'));
-  side.append(cam, btn(copy.practiceOpen, h.openPractice, { id: 'practice-open' }));
+  const open = btn(copy.practiceOpen, h.openPractice, { id: 'practice-open', primary: main === 'practice' && !stopped(vm) });
+  side.append(...(main === 'practice' ? [open, cam] : [cam, open]));
 
   const form = el('form', undefined, 'paste');
   const area = el('textarea');
@@ -595,9 +627,9 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   submit.type = 'submit';
   form.append(field('paste-token', copy.pasteLabel, area), submit);
   submitOnce(form, () => h.paste(area.value));
-  const open = link(copy.openRecipient, recipientPage);
-  open.id = 'open-recipient';
-  side.append(disclosure('register-details', copy.details, [form, open,
+  const tab = link(copy.openRecipient, recipientPage);
+  tab.id = 'open-recipient';
+  side.append(disclosure('register-details', copy.details, [form, tab,
     para(config.served === 'kiosk' ? copy.phoneWifi : copy.inboxHosted, undefined, 'hint'),
     other.length ? disclosure('phone-other-addresses', copy.phoneOther, other.map(phoneQr)) : null]));
   section.append(side);
@@ -612,7 +644,7 @@ function drawApprove(vm: ViewModel, h: Handlers): HTMLElement {
   const section = el('section', undefined, 'approve');
   section.setAttribute('aria-labelledby', 'approve-title');
   const received = byStatus(s, 'received');
-  const front = received.find((r) => r.recipient === ui.front) ?? received[0];
+  const front = inFront(s, ui);
   if (front) {
     const numbers = programmeNumbers(s, ui.refDrafts, vm.config.served === 'hosted');
     section.append(heading('approve', copy.approveTitle), drawReceived(front, numbers[front.recipient]!, vm, h));
@@ -722,11 +754,29 @@ export function showClaimHash(recipient: string, hash: string | null, error?: st
 
 /** What a person is paid unless a different amount was typed for them. */
 export const sharedAmount = (ui: Ui, state: OrgState): string => ui.amountDraft ?? state.defaultAmount;
+const amountOf = (ui: Ui, state: OrgState, recipient: string): string => ui.amountDrafts[recipient] ?? sharedAmount(ui, state);
+
+/** The one person to pay, if it is one: the large amount is theirs then. */
+export function onlyOne(state: OrgState): Registration | undefined {
+  const [one, ...more] = byStatus(state, 'attested');
+  return more.length ? undefined : one;
+}
+function largeAmount(ui: Ui, state: OrgState): string {
+  const one = onlyOne(state);
+  return one ? amountOf(ui, state, one.recipient) : sharedAmount(ui, state);
+}
+
+/** Among several people, an amount that is not everyone's stands beside the code it is for. */
+function showOwnAmount(node: HTMLElement, ui: Ui, state: OrgState, recipient: string): void {
+  const own = amountOf(ui, state, recipient).trim();
+  node.hidden = own === sharedAmount(ui, state).trim();
+  node.textContent = node.hidden ? '' : `${own || '?'} USDC`;
+}
 
 /** What the button pays: everyone who is selected, each their amount. */
 function selectedTotal(ui: Ui, state: OrgState): string | undefined {
   return paymentTotal(byStatus(state, 'attested').filter((r) => ui.selected.has(r.recipient))
-    .map((r) => ui.amountDrafts[r.recipient] ?? sharedAmount(ui, state)));
+    .map((r) => amountOf(ui, state, r.recipient)));
 }
 const payLabel = (total: string | undefined) => (total ? fill(copy.paySelected, { total }) : copy.payIncomplete);
 
@@ -734,12 +784,19 @@ const payLabel = (total: string | undefined) => (total ? fill(copy.paySelected, 
 export function showAmounts(ui: Ui, state: OrgState): void {
   const button = document.getElementById('send-selected');
   if (button) button.textContent = payLabel(selectedTotal(ui, state));
-  const shared = sharedAmount(ui, state);
+  const put = (id: string, value: string) => {
+    const input = document.getElementById(id) as HTMLInputElement | null;
+    // The field that is being typed in keeps its text and its caret.
+    if (!input || input === document.activeElement) return;
+    input.value = value;
+    fitAmount(input);
+  };
+  put('default-amount', largeAmount(ui, state));
   for (const r of state.registrations) {
-    for (const [kind, drafts] of [['amt', ui.amountDrafts], ['tranche', ui.trancheDrafts]] as const) {
-      const input = document.getElementById(idFor(kind, r.recipient)) as HTMLInputElement | null;
-      if (input && drafts[r.recipient] === undefined) input.value = shared;
-    }
+    put(idFor('amt', r.recipient), amountOf(ui, state, r.recipient));
+    put(idFor('tranche', r.recipient), ui.trancheDrafts[r.recipient] ?? sharedAmount(ui, state));
+    const own = document.getElementById(idFor('own', r.recipient));
+    if (own) showOwnAmount(own, ui, state, r.recipient);
   }
 }
 
@@ -769,6 +826,9 @@ function drawPay(vm: ViewModel, h: Handlers): HTMLElement {
 
 const payBlocked = ({ state, ui }: ViewModel) => ui.sending || !!ui.compareBusy || (!!state!.pending && !ui.submitting);
 
+/** Among several people, whoever was given an amount of their own. */
+const hasOwnRow = (ready: readonly Registration[], ui: Ui, r: Registration) => ready.length > 1 && ui.amountDrafts[r.recipient] !== undefined;
+
 /** The people to pay, one amount, one button. */
 function drawReady(ready: readonly Registration[], vm: ViewModel, h: Handlers): HTMLElement[] {
   const { ui } = vm;
@@ -796,13 +856,19 @@ function drawReady(ready: readonly Registration[], vm: ViewModel, h: Handlers): 
     box.addEventListener('change', () => h.toggle(r.recipient, box.checked));
     const label = el('label', undefined, 'check person-chip');
     label.append(box, el('strong', r.addressCode, 'code'), el('span', r.ref ?? ''));
+    if (ready.length > 1) {
+      const own = el('b', undefined, 'own-amount');
+      own.id = idFor('own', r.recipient);
+      showOwnAmount(own, ui, s, r.recipient);
+      label.append(own);
+    }
     people.append(label);
   }
 
   const form = el('form', undefined, 'pay-form');
   // An amount typed for one person is corrected in their own row.
-  const wrong = ready.find((r) => ui.amountErrors[r.recipient] && ui.amountDrafts[r.recipient] === undefined);
-  const amount = amountInput(sharedAmount(ui, s), h.sharedAmount, !!wrong);
+  const wrong = ready.find((r) => ui.amountErrors[r.recipient] && !hasOwnRow(ready, ui, r));
+  const amount = amountInput(largeAmount(ui, s), h.sharedAmount, !!wrong);
   amount.disabled = blocked;
   const place = field('default-amount', copy.amountLabel, amount);
   place.classList.add('pay-amount');
@@ -830,7 +896,10 @@ function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   const title = heading('pay', copy.paidTitle);
   title.className = 'paid-now';
   const onPhone = para('', 'status', 'paid-on-phone');
-  if (last.codes.length === 1) withCode(onPhone, fill(copy.paidOnPhone.one, { code: last.codes[0]! }), last.codes[0]!);
+  const [code] = last.codes;
+  // A phone elsewhere may be in airplane mode, and a kiosk's own page shows no balance. The practice phone is online.
+  const here = !!vm.practice?.open && vm.practice.registered === code && !vm.practice.owed;
+  if (last.codes.length === 1) withCode(onPhone, fill(here ? copy.paidOnPhone.practice : copy.paidOnPhone.one, { code: code! }), code!);
   else onPhone.textContent = fill(copy.paidOnPhone.other, { count: last.codes.length });
   const waiting = byStatus(s, 'received').length > 0;
   const done = el('div', undefined, 'paid-done');
@@ -887,9 +956,9 @@ function drawPayDetails(ready: readonly Registration[], vm: ViewModel, h: Handle
     const body = el('tbody');
     for (const r of ready) {
       const tr = el('tr');
-      const error = ui.amountDrafts[r.recipient] === undefined ? undefined : ui.amountErrors[r.recipient];
+      const error = hasOwnRow(ready, ui, r) ? ui.amountErrors[r.recipient] : undefined;
       wrong ||= !!error;
-      const amount = amountInput(ui.amountDrafts[r.recipient] ?? sharedAmount(ui, s), (v) => h.amountDraft(r.recipient, v), !!error);
+      const amount = amountInput(amountOf(ui, s, r.recipient), (v) => h.amountDraft(r.recipient, v), !!error);
       amount.id = idFor('amt', r.recipient);
       amount.disabled = payBlocked(vm);
       amount.setAttribute('aria-label', fill(copy.amountFor, { code: r.addressCode }));

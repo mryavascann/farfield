@@ -91,11 +91,12 @@ export const strings = {
     inboxHosted: 'A recipient tab open in this browser can send its registration here too.',
 
     // practice phone
-    practiceOpen: 'No phone? Use a practice phone.',
+    practiceOpen: 'Use a practice phone',
     practiceName: 'Practice phone',
     practiceTitle: 'Now you hold the phone.',
     practiceText: 'Press what it shows you. This page goes on by itself.',
     practiceDone: 'This phone is registered.',
+    practiceOwed: 'Pay {code} first, then hand the phone on.',
     practiceNew: 'New person',
     practiceClose: 'Put away',
     practiceFailed: 'The practice phone cannot open inside this page.',
@@ -202,7 +203,11 @@ export const strings = {
 
     // paid
     paidTitle: 'Paid',
-    paidOnPhone: { one: 'Code {code}. Their phone shows it now.', other: '{count} people. Their phones show it now.' },
+    paidOnPhone: {
+      one: 'Code {code}. Their phone shows it once it is online.',
+      other: '{count} people. Their phones show it once they are online.',
+      practice: 'Code {code}. Their phone shows it now.',
+    },
     nextPerson: 'Next person',
     payAgainTitle: 'Pay again',
     nextTranche: 'Pay again',
@@ -221,7 +226,7 @@ export const strings = {
     unbound: 'Unbound. The programme number can be approved for a new registration.',
     unboundTitle: 'Unbound',
     errorLine: '{name}: {text}',
-    recordedRun: 'The live test network did not complete this step. The same steps are kept from a recorded run with real testnet transactions.',
+    recordedRun: 'The live test network did not complete this step. A run with real testnet transactions was recorded with an earlier version of these screens.',
 
     // comparison
     compareTitle: 'Why a plain payment fails',

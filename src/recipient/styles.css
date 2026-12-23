@@ -595,13 +595,14 @@ footer .row { margin-top: 18px; color: var(--c2); }
 .practice { scrollbar-width: none; }
 .practice::-webkit-scrollbar { display: none; }
 .practice footer, .practice .warning + p { display: none; }
-.practice .primary { min-height: 96px; max-height: 150px; padding-top: 18px; padding-bottom: 20px; }
+.practice .primary { min-height: 96px; max-height: 170px; padding-top: 18px; padding-bottom: 20px; }
 .practice .backup-card { align-self: center; margin-top: 12px; border-width: 2px; }
-.practice .backup-card > img { width: calc(var(--column) * 0.3); }
+/* The pictures are as large as the window leaves them, with the button below still in sight. */
+.practice .backup-card > img { width: min(calc(var(--column) * 0.3), calc((100vh - 525px) / 1.8)); }
 .practice .warning { margin-top: 10px; padding-top: 9px; padding-bottom: 9px; font-size: 1.0625rem; }
 .practice .confirm-check { min-height: 56px; margin-top: 12px; }
 .practice .address-code strong { font-size: calc(var(--column) * 0.4); }
-.practice .registration-qr { width: 46%; margin: 0 auto; }
+.practice .registration-qr { width: min(46%, calc(100vh - 500px)); margin: 0 auto; }
 /* The panel is right beside it: no second way to hand the code over, and its answer comes first. */
 .practice .registration-qr + h2, .practice .registration-qr + h2 + p { display: none; }
 .practice .top, .practice .progress { order: -4; }
@@ -610,11 +611,14 @@ footer .row { margin-top: 18px; color: var(--c2); }
 .practice .delivery-sent { order: -1; }
 
 /* The panel stands in a low window. */
-@media (max-height: 33rem) {
+@media (max-height: 41rem) {
   .practice h1 { font-size: 1.75rem; }
+  .practice .backup-card ~ .primary, .practice .registration-qr ~ .primary { min-height: 72px; padding-top: 12px; padding-bottom: 14px; font-size: 1.75rem; }
+  .practice .backup-card > img { width: min(calc(var(--column) * 0.3), calc((100vh - 420px) / 1.8)); }
+  .practice .registration-qr { width: min(46%, calc(100vh - 425px)); }
+}
+@media (max-height: 33rem) {
   .practice .primary { min-height: 72px; padding-top: 12px; padding-bottom: 14px; font-size: 1.75rem; }
-  .practice .backup-card > img { width: calc(var(--column) * 0.2); }
-  .practice .registration-qr { width: 34%; }
 }
 
 /* A screen wider than a phone keeps the column and its proportions. The page counts 18 px to a rem, a media query 16. */

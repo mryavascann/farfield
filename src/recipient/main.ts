@@ -217,7 +217,8 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
     if (pageMode(window.isSecureContext, null) === 'offline') start(root, readConfig(embedded), preference);
     else {
       const online = readOnlineConfig(JSON.parse(embedded));
-      const practice = isPractice(window.location.search);
+      // Only in the panel's frame. The same address opened by itself is somebody's own page.
+      const practice = window.parent !== window && isPractice(window.location.search);
       if (practice) document.documentElement.classList.add('practice');
       const page = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference, practice);
       // The practice phone lives as long as the panel beside it; nothing of it is kept for later.

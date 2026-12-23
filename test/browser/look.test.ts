@@ -289,16 +289,21 @@ describe('the organisation panel', () => {
   // What a first-time visitor needs on each step, and the one thing to press there.
   const STEPS: Record<string, { button: string | null; also: string[] }> = {
     start: { button: '#setup-start', also: ['#start-title'] },
-    register: { button: '#scan-start', also: ['.phone-qr', '#register-title', '.phone-pictures', '#practice-open'] },
-    'register-setup': { button: '#scan-start', also: ['.phone-qr', '#register-title', '.setup-progress', '#practice-open'] },
+    // Nobody has registered yet: whoever tries it needs no second phone. Then the camera comes first.
+    register: { button: '#practice-open', also: ['.phone-qr', '#register-title', '.phone-pictures', '#scan-start'] },
+    'register-setup': { button: '#practice-open', also: ['.phone-qr', '#register-title', '.setup-progress', '#scan-start'] },
+    'register-camera-refused': { button: '#practice-open', also: ['.phone-qr', '#register-title', '#scan-start'] },
+    'register-again': { button: '#scan-start', also: ['.phone-qr', '#register-title', '.phone-pictures', '#practice-open'] },
     // Phones on the kiosk's network register by themselves: there is nothing to press.
     'register-kiosk': { button: null, also: ['.phone-qr', '#register-title', '.arrives', '#scan-start', '#practice-open'] },
     practice: { button: null, also: ['#register-title', '.practice-phone iframe'] },
+    'practice-owed': { button: '#go-pay', also: ['#register-title', '.practice-phone iframe'] },
     'approve-one': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.signed-short'] },
     'approve-practice': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.practice-phone iframe'] },
     'approve-none': { button: '#go-pay', also: ['#approve-title'] },
     'pay-none': { button: '#go-register', also: ['#pay-title'] },
     'pay-one': { button: '#send-selected', also: ['[id^="sel-"]', '#default-amount', '#see-compare'] },
+    'pay-own': { button: '#send-selected', also: ['.own-amount:not([hidden])', '#default-amount'] },
     'pay-practice': { button: '#send-selected', also: ['[id^="sel-"]', '#default-amount', '.practice-phone iframe'] },
     paid: { button: '#next-person', also: ['#pay-title', '.paid-sum', '.paid-on-phone', '[id^="pay-G"]'] },
     'compare-ready': { button: '#compare-today', also: ['#compare-title', '#compare-farfield'] },
@@ -342,7 +347,7 @@ describe('the organisation panel', () => {
 
   it('puts the first action in the first window of a phone', async () => {
     await open('org', 390, 844);
-    for (const screen of ['start', 'register', 'register-setup', 'approve-one', 'pay-one', 'paid', 'compare-ready']) {
+    for (const screen of ['start', 'register', 'register-setup', 'register-again', 'approve-one', 'pay-one', 'paid', 'compare-ready']) {
       await show(screen);
       expect(await page.run(() => document.querySelector('.primary:not(:disabled)')!.getBoundingClientRect().bottom), screen).toBeLessThanOrEqual(844);
     }
@@ -361,6 +366,113 @@ describe('the organisation panel', () => {
     await open('org', 390, 844);
     await show('practice');
     expect(await boxes()).toMatchObject({ beside: false, under: true, wide: 390 });
+  });
+
+  it.each([[1280, 720], [1366, 650], [1440, 810], [1536, 730], [1920, 950]])('puts the practice phone in the middle, right beside the title, while it is its turn (%i×%i)', async (width, height) => {
+    await open('org', width, height);
+    const seen = () => page.run(() => {
+      const box = (selector: string) => {
+        const { left, right, top, bottom, width, height } = document.querySelector(selector)!.getBoundingClientRect();
+        return { left, right, top, bottom, width, height };
+      };
+      const words = document.createRange();
+      words.selectNodeContents(document.querySelector('.panel-sheet h2')!);
+      const frame = document.querySelector('iframe')!;
+      const button = frame.contentDocument?.querySelector('.primary')?.getBoundingClientRect();
+      return { phone: box('.practice-phone iframe'), title: words.getBoundingClientRect().right, foot: button?.bottom, inside: frame.clientHeight, page: document.documentElement.clientWidth };
+    });
+    for (const screen of ['practice', 'practice-setup']) {
+      await show(screen);
+      await until(async () => (await seen()).foot, 'the page in the phone');
+      const { phone, title, page: wide } = await seen();
+      expect(phone.width, screen).toBeGreaterThanOrEqual(420);
+      expect(phone.height / phone.width, `${screen}: the shape of a phone`).toBeGreaterThan(1.25);
+      expect(phone.bottom, screen).toBeLessThanOrEqual(height);
+      expect(Math.abs((phone.left + phone.right) / 2 - wide / 2), `${screen}: in the middle`).toBeLessThan(width * 0.06);
+      expect(phone.left - title, `${screen}: beside the title`).toBeGreaterThan(16);
+      expect(phone.left - title, `${screen}: beside the title`).toBeLessThan(width * 0.16);
+    }
+    for (const screen of ['practice-welcome', 'practice-backup', 'practice-registration']) {
+      await page.run(async (name) => { (await document.querySelector('iframe')!.contentWindow!.gallery).show(name); }, screen);
+      // The card is written out until its picture is painted.
+      await until(() => page.run(() => {
+        const inside = document.querySelector('iframe')!.contentDocument!;
+        return !inside.querySelector('.backup-card') || !!inside.querySelector<HTMLImageElement>('.backup-card > img')?.naturalWidth;
+      }), 'the backup card');
+      const { foot, inside } = await seen();
+      expect(foot, `${screen}: its button without scrolling`).toBeLessThanOrEqual(inside);
+    }
+    // With somebody already registered in it, or a setup that stopped, a button of the panel is next.
+    for (const screen of ['practice-registered', 'practice-stopped']) {
+      await show(screen);
+      await until(async () => (await seen()).inside && page.run(() => document.querySelector('iframe')!.contentDocument?.documentElement?.classList.contains('hushed')), `${screen}: a phone that points at nothing`);
+      expect((await seen()).phone.left, screen).toBeGreaterThan(width / 2);
+    }
+  });
+
+  it('keeps the pointer’s words off the phone and off every other text', async () => {
+    const touched = () => page.run(() => {
+      const label = document.querySelector('.press-pointer.seen b')?.getBoundingClientRect();
+      if (!label) return ['no pointer'];
+      const meets = (b: DOMRect) => b.width > 0 && b.left < label.right && b.right > label.left && b.top < label.bottom && b.bottom > label.top;
+      const found = [...document.querySelectorAll('.practice-phone, button, input, select')].filter((e) => e.checkVisibility() && meets(e.getBoundingClientRect())).map((e) => e.id || e.className);
+      const walk = document.createTreeWalker(document.querySelector('.app')!, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(walk.currentNode);
+        if (walk.currentNode.textContent!.trim() && walk.currentNode.parentElement!.checkVisibility() && [...range.getClientRects()].some(meets)) found.push(walk.currentNode.textContent!);
+      }
+      if (label.left < 0 || label.right > innerWidth || label.bottom > innerHeight) found.push('outside the window');
+      return found;
+    });
+    const wrong: Record<string, string[]> = {};
+    for (const [width, height] of [[1280, 720], [1366, 768], [1440, 810], [1536, 730], [1680, 900], [1920, 950], [390, 844]] as const) {
+      await open('org', width, height);
+      for (const screen of ['register', 'approve-one', 'approve-practice', 'pay-one', 'pay-practice', 'pay-three', 'paid', 'paid-practice', 'compare-ready', 'compare-paid']) {
+        await show(screen);
+        await page.run(() => document.querySelector('.primary:not(:disabled)')!.scrollIntoView({ block: 'nearest' }));
+        await until(async () => !(await touched()).includes('no pointer'), `${screen}: the pointer`);
+        await until(async () => !(await touched()).length, 'a free place', 1_000).catch(() => undefined);
+        const found = await touched();
+        if (found.length) wrong[`${screen} ${width}`] = found;
+      }
+    }
+    expect(wrong).toEqual({});
+  });
+
+  it('keeps the words of the yellow button on one line on a computer', async () => {
+    const broken: string[] = [];
+    for (const [width, height] of [[1024, 768], [1180, 800], [1241, 720], [1280, 720], [1366, 650], [1440, 810], [1536, 730], [1680, 900], [1920, 950]] as const) {
+      await open('org', width, height);
+      for (const screen of ['start', 'register', 'register-again', 'approve-one', 'approve-practice', 'pay-one', 'pay-practice', 'pay-three', 'paid', 'paid-practice']) {
+        await show(screen);
+        const lines = await page.run(() => {
+          const range = document.createRange();
+          range.selectNodeContents(document.querySelector('.primary')!);
+          return new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
+        });
+        if (lines !== 1) broken.push(`${screen} ${width}: ${lines} lines`);
+      }
+    }
+    expect(broken.join('\n')).toBe('');
+  });
+
+  it('never cuts an amount of money, whatever stands beside it', async () => {
+    const cut: string[] = [];
+    for (const width of [360, 390, 768, 1001, 1024, 1100, 1180, 1280, 1366, 1440, 1920]) {
+      await open('org', width, 810);
+      for (const screen of ['pay-one', 'pay-practice', 'pay-three', 'paid', 'paid-practice']) {
+        await show(screen);
+        for (const amount of ['37.42', '250', '118.75', '249.1234567']) {
+          cut.push(...await page.run((text) => [...document.querySelectorAll<HTMLInputElement>('#default-amount, [id^="tranche-"]')].flatMap((input) => {
+            input.value = text;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            return input.scrollWidth > input.clientWidth ? [`${input.id.slice(0, 14)} ${text}: ${input.scrollWidth} in ${input.clientWidth}`] : [];
+          }), amount).then((list) => list.map((line) => `${screen} ${width}: ${line}`)));
+        }
+      }
+    }
+    expect(cut.join('\n')).toBe('');
   });
 
   it('shows one registration whole on a laptop: the code, what was signed and the button', async () => {

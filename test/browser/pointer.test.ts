@@ -17,8 +17,8 @@ let page: Page;
 
 const html = (script: string) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>Pointer</title><style>body{margin:0;height:3000px}button{position:absolute;left:200px;width:180px;height:60px}#first{top:120px}#second{top:320px}#cover{position:fixed;top:0;left:0;right:0;bottom:0;background:#fff}</style>
-<button id="first">First</button><button id="second">Second</button><div id="cover" hidden></div><dialog><button id="inside" style="position:static">Inside</button></dialog>
+<title>Pointer</title><style>body{margin:0;height:3000px}button{position:absolute;left:200px;width:180px;height:60px}#first{top:120px}#second{top:320px}#sheet{position:absolute;top:600px;left:0;width:420px;height:300px;background:#eee}#sheet button{left:220px}#sheet p{position:absolute;right:0;margin:0}#cover{position:fixed;top:0;left:0;right:0;bottom:0;background:#fff}</style>
+<button id="first">First</button><button id="second">Second</button><div id="sheet"><button id="third" style="top:60px">Third</button><p id="note" style="top:130px" hidden>Words that reach under the button</p></div><div id="cover" hidden></div><dialog><button id="inside" style="position:static">Inside</button></dialog>
 <script>${script}
 window.presses = []; for (const button of document.querySelectorAll('button')) button.addEventListener('click', () => window.presses.push(button.id));</script></html>`;
 
@@ -127,6 +127,35 @@ it('comes to the front of an open dialog', async () => {
   await page.run(() => document.querySelector('dialog')!.showModal());
   await show('#inside');
   await over('#inside');
+});
+
+it('keeps its words on the part of the page it is told, and off the text there', async () => {
+  const label = () => page.run(() => {
+    const { left, right, top, bottom } = document.querySelector('.press-pointer b')!.getBoundingClientRect();
+    return { left, right, top, bottom };
+  });
+  const box = (selector: string) => page.run((s) => {
+    const { left, right, top, bottom } = document.querySelector(s)!.getBoundingClientRect();
+    return { left, right, top, bottom };
+  }, selector);
+  await page.run(() => scrollTo(0, 400));
+  await show('#third');
+  await over('#third');
+  const button = await box('#third');
+  expect((await label()).left, 'beside the button, over the edge of the sheet').toBeGreaterThan(button.right);
+
+  await page.run(() => window.Pointer.pointAt(document.querySelector('#third'), { step: 'sheet', within: document.querySelector('#sheet')! }));
+  await until(async () => (await label()).right < 420, 'the words on the sheet', 2_000);
+  const under = await label();
+  expect(under.top).toBeGreaterThan(button.bottom);
+
+  await page.run(() => { document.querySelector<HTMLElement>('#note')!.hidden = false; });
+  const note = await box('#note');
+  const meets = (a: typeof note) => a.left < note.right && a.right > note.left && a.top < note.bottom && a.bottom > note.top;
+  expect(meets(under), 'the text comes where the words were').toBe(true);
+  await until(async () => !meets(await label()), 'the words off the text', 2_000);
+  expect((await label()).right).toBeLessThan(420);
+  await over('#third');
 });
 
 it('is a fingertip on a touch screen', async () => {

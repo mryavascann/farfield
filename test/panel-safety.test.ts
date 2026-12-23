@@ -8,6 +8,8 @@ import { signTrustAuthorization } from '../src/core/trust-auth';
 import { testnetPanelConfig } from '../src/org/config';
 import { addRegistration, attestRegistration, checkRef, mergeInbox, newOrgState, recordPayment, STORAGE_KEY, type OrgState } from '../src/org/model';
 import type { Handlers, ViewModel } from '../src/org/view';
+import { copy } from '../src/org/strings';
+import { PRACTICE_STORAGE_KEY } from '../src/shared/practice';
 
 const fake = vi.hoisted(() => ({
   claim: vi.fn(), prepare: vi.fn(), submit: vi.fn(), lookup: vi.fn(), classic: vi.fn(), exists: vi.fn(),
@@ -57,7 +59,13 @@ class ElementStub extends EventTarget {
   };
   style = {};
   children: ElementStub[] = [];
-  append(...items: ElementStub[]) { this.children.push(...items.filter((v) => v instanceof ElementStub)); }
+  closest() { return null; }
+  append(...items: Array<ElementStub | string>) {
+    for (const item of items) {
+      if (item instanceof ElementStub) this.children.push(item);
+      else if (typeof item === 'string') this.textContent += item;
+    }
+  }
   replaceChildren(...items: ElementStub[]) { this.children = items; }
   getAttribute() { return null; }
   setAttribute() {}
@@ -597,13 +605,19 @@ it('registers the first person while the setup runs, and approves them as soon a
   expect(p.saved().setup.done).toEqual([]);
   expect(p.text()).toContain('Let them scan this with their phone.');
   expect(p.text()).toMatch(/Setting up… about \d+ s left/);
-  expect(p.main()).toBe('scan-start');
+  // Whoever tries it has no second phone at hand; the camera comes first once somebody has registered.
+  expect(p.main()).toBe('practice-open');
+  expect(p.field('practice-open')?.textContent).toBe(copy.practiceOpen);
 
   fake.receive(registration);
   const code = p.saved().registrations[0]!.addressCode;
   expect(fake.post).toHaveBeenLastCalledWith({ type: 'received', id: 'early', addressCode: code });
   expect(p.saved().registrations).toMatchObject([{ recipient: who, status: 'received', source: 'tab' }]);
   expect(p.vm().ui.view).toBe('approve');
+  p.h.showView('register');
+  expect(p.main()).toBe('scan-start');
+  expect(p.field('practice-open')?.textContent, 'one name for one button').toBe(copy.practiceOpen);
+  p.h.showView('approve');
   expect(p.field(`card-${who}`)).toBeDefined();
   expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
   // The approval names the contract, so it waits for it; pressing earlier does nothing.
@@ -835,4 +849,116 @@ it('says that the network did not answer when the contract balance cannot be rea
     expect(p.text()).toContain(RECORDED_NOTICE);
     expect(fake.submit).not.toHaveBeenCalled();
   }
+});
+
+/** Puts this person into the practice phone, as the page in its frame does once their key is made. */
+function inPractice(p: Awaited<ReturnType<typeof boot>>, recipient = who): void {
+  p.h.openPractice();
+  p.data.set(PRACTICE_STORAGE_KEY, JSON.stringify({ recipient }));
+}
+
+it('says that a phone shows its money once it is online, and at once only of the practice phone beside it', async () => {
+  const p = await boot(await org(true));
+  p.h.showView('pay');
+  expect(p.text()).toContain('Their phone shows it once it is online.');
+  expect(p.text()).not.toMatch(/shows? it now/);
+  inPractice(p);
+  p.h.showView('pay');
+  expect(p.text()).toContain('Their phone shows it now.');
+
+  // Paid together with somebody whose phone is elsewhere.
+  const both = await boot(await register(await org(true), Keypair.random(), true, 'e'.repeat(64)));
+  inPractice(both);
+  both.h.showView('pay');
+  expect(both.text()).toContain('2 people. Their phones show it once they are online.');
+  expect(both.text()).not.toMatch(/shows? it now/);
+});
+
+it('hands the practice phone on only after its person is paid', async () => {
+  const p = await boot(await waiting(key));
+  const inPhone = () => p.data.has(PRACTICE_STORAGE_KEY);
+  inPractice(p);
+  const refuses = (main: string) => {
+    p.h.nextPerson();
+    p.h.openPractice();
+    p.h.newPractice();
+    expect(inPhone(), 'the key the money is to go to').toBe(true);
+    expect(p.vm().ui.view).toBe('register');
+    expect(p.text()).toContain(' first, then hand the phone on.');
+    expect(p.field('practice-new')).toBeUndefined();
+    expect(p.main()).toBe(main);
+  };
+  refuses('go-approve');
+  p.h.showView('approve');
+  p.h.attest(who);
+  refuses('go-pay');
+
+  p.h.showView('pay');
+  p.h.sendSelected();
+  await vi.waitFor(() => expect(p.saved().registrations[0]!.status).toBe('paid'));
+  p.h.showView('register');
+  expect(p.main()).toBe('practice-new');
+  p.h.newPractice();
+  expect(inPhone()).toBe(false);
+});
+
+it('empties the practice phone when its approval is taken back, as nobody can pay that registration any more', async () => {
+  const p = await boot(await org());
+  inPractice(p);
+  p.h.remove(who);
+  expect(p.saved().registrations).toEqual([]);
+  expect(p.data.has(PRACTICE_STORAGE_KEY)).toBe(false);
+});
+
+it('gives one person one amount, wherever it is typed', async () => {
+  const p = await boot(await org());
+  p.h.toggle(who, true);
+  p.h.showView('pay');
+  const shown = () => [p.field('default-amount')?.value, p.field(`amt-${who}`)?.value, p.field('send-selected')?.textContent];
+  p.h.amountDraft(who, '200');
+  expect(shown()).toEqual(['200', '200', 'Pay 200 USDC']);
+  p.h.sharedAmount('10');
+  expect(shown()).toEqual(['10', '10', 'Pay 10 USDC']);
+  p.h.showView('pay');
+  expect(shown()).toEqual(['10', '10', 'Pay 10 USDC']);
+});
+
+it('shows whose amount differs beside their code, and keeps it when they are the last one to pay', async () => {
+  const p = await boot(await register(await org(), Keypair.random(), false, 'e'.repeat(64)));
+  const [, second] = p.saved().registrations;
+  for (const r of p.saved().registrations) p.h.toggle(r.recipient, true);
+  p.h.showView('pay');
+  p.h.sharedAmount('10');
+  const own = (recipient: string) => { const e = p.field(`own-${recipient}`) as unknown as { textContent: string; hidden: boolean }; return e.hidden ? '' : e.textContent; };
+  const seen = () => [own(who), own(second!.recipient), p.field('send-selected')?.textContent];
+  expect(seen()).toEqual(['', '', 'Pay 20 USDC']);
+  p.h.amountDraft(who, '200');
+  expect(seen()).toEqual(['200 USDC', '', 'Pay 210 USDC']);
+  p.h.showView('pay');
+  expect(seen()).toEqual(['200 USDC', '', 'Pay 210 USDC']);
+  p.h.sharedAmount('200');
+  expect(seen()).toEqual(['', '', 'Pay 400 USDC']);
+  p.h.sharedAmount('10');
+
+  p.h.remove(second!.recipient);
+  expect([p.field('default-amount')?.value, p.field('send-selected')?.textContent]).toEqual(['200', 'Pay 200 USDC']);
+});
+
+it('counts who registered at the kiosk before Start, and goes on by itself only for somebody new', async () => {
+  const p = await boot(null, false, 'kiosk');
+  const inbox = [{ token: await token(key, 200) }];
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(inbox)));
+  fake.setup.mockImplementation(() => new Promise(() => {}));
+  p.h.startSetup();
+  await vi.waitFor(() => expect(p.saved().registrations).toHaveLength(1));
+  await tick();
+  expect(p.vm().ui.view).toBe('register');
+  expect(p.text()).toContain(copy.registerTitle);
+  expect(p.text()).toContain(', 1 waiting');
+
+  const next = Keypair.random();
+  inbox.push({ token: await token(next, 200) });
+  (fake.poll.mock.calls.at(-1)![0] as () => void)();
+  await vi.waitFor(() => expect(p.vm().ui.view).toBe('approve'));
+  expect(p.field(`card-${next.publicKey()}`), 'whoever just registered comes first').toBeDefined();
 });
