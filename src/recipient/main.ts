@@ -210,6 +210,18 @@ async function saveForOffline(page: ReturnType<typeof startOnline>): Promise<voi
   }
 }
 
+/** The practice phone scrolls without a bar, so its lower edge says whether the screen goes on. Where there is a button to press, its end is what counts. */
+function showMoreBelow(root: HTMLElement): void {
+  const page = document.documentElement;
+  const look = () => {
+    const button = root.querySelector('.primary');
+    const left = button ? button.getBoundingClientRect().bottom - page.clientHeight : page.scrollHeight - page.clientHeight - page.scrollTop;
+    page.classList.toggle('more', left > 12);
+  };
+  for (const event of ['scroll', 'resize', 'load']) window.addEventListener(event, look, { passive: true });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(look).observe(root);
+}
+
 export function startRecipientPage(root: HTMLElement, embedded: string, cashOutPort?: CashOutPort): void {
   const preference = browserLanguage();
   document.title = strings[preference.language].pageTitle;
@@ -219,7 +231,10 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
       const online = readOnlineConfig(JSON.parse(embedded));
       // Only in the panel's frame. The same address opened by itself is somebody's own page.
       const practice = window.parent !== window && isPractice(window.location.search);
-      if (practice) document.documentElement.classList.add('practice');
+      if (practice) {
+        document.documentElement.classList.add('practice');
+        showMoreBelow(root);
+      }
       const page = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference, practice);
       // The practice phone lives as long as the panel beside it; nothing of it is kept for later.
       if (online.served === 'hosted' && !practice) void saveForOffline(page);

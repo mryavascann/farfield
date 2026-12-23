@@ -7,9 +7,9 @@ export const strings = {
   en: {
     pageTitle: `${PRODUCT_NAME} · Organisation panel`,
     heading: 'Organisation panel',
-    testnet: 'Testnet demo',
-    keysNote: 'Testnet demo keys, stored in this browser.',
-    configError: 'This panel has no valid TESTNET settings. Open it from the field kiosk or the demo site.',
+    testnet: 'Test network',
+    keysNote: 'Test keys, kept only in this browser.',
+    configError: `This panel has no valid TESTNET settings. Open it from the field kiosk or the ${PRODUCT_NAME} website.`,
     storageError: 'This browser cannot save the panel. Allow site storage and reload.',
 
     // first visit
@@ -28,12 +28,12 @@ export const strings = {
     // menu
     menu: 'Menu',
     howItWorks: 'How it works',
-    recordedRunLink: 'Recorded run',
+    recordedRunLink: 'See a recorded example',
     compareLink: 'See why a plain payment fails',
     contractLink: 'View the contract',
-    reset: 'Reset',
-    resetWarning: 'This deletes the demo keys and registrations from this browser. The contract stays on testnet.',
-    resetConfirm: 'Delete the demo organisation',
+    reset: 'Start over',
+    resetWarning: 'This deletes the test keys and everyone registered from this browser. The contract stays on the test network.',
+    resetConfirm: 'Delete and start over',
     cancel: 'Cancel',
 
     // setup, in the background
@@ -63,13 +63,13 @@ export const strings = {
     } satisfies Record<SetupStepId, string>,
     uploadWasm: 'Upload the contract code',
     setupTransaction: 'Setup transaction',
-    setupTransactions: 'Setup transactions ({count})',
+    setupTransactions: 'What Start set up ({count})',
     contract: 'Contract',
 
     // register
     registerTitle: 'Let them scan this with their phone.',
     pictures: {
-      hosted: ['Page opens', 'Airplane mode', 'A code appears'],
+      hosted: ['Page opens', 'Works with no signal', 'A code appears'],
       kiosk: ['Same Wi-Fi', 'Page opens', 'A code appears'],
     },
     phoneQr: 'QR code for {url}',
@@ -77,6 +77,7 @@ export const strings = {
     phoneNoAddress: 'No local network address is available. Connect this computer to Wi-Fi to register a phone.',
     phoneWifi: 'This computer serves the page. No internet needed.',
     openRecipient: 'Open the recipient page in a new tab',
+    testOffline: 'To test it without a signal: open the page on a phone, wait for “Ready offline on this phone”, then turn on airplane mode.',
     scan: 'Scan their code',
     scanStop: 'Stop camera',
     scanStarting: 'Starting the camera…',
@@ -100,6 +101,8 @@ export const strings = {
     practiceNew: 'New person',
     practiceClose: 'Put away',
     practiceFailed: 'The practice phone cannot open inside this page.',
+    appItself: 'This is the app: a team does these three steps for each person.',
+    realPhone: 'Use a real phone',
 
     // what arrives
     added: 'Registration added: code {code}.',
@@ -157,7 +160,7 @@ export const strings = {
     sending: 'Sending… keep this page open.',
     rolesNote: 'In the field, the field officer approves and the programme manager pays.',
     sharedNote:
-      'Demo: officer and manager share this browser. In the field they are different people and devices, and the contract requires both signatures.',
+      'Here, the officer and the manager share this browser. In the field they are different people and devices, and the contract requires both signatures.',
     noReady: 'Nobody to pay yet.',
     goApprove: 'Approve someone',
     amountsTitle: 'Amount per person',

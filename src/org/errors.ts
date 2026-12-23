@@ -76,7 +76,7 @@ export function explainError(e: unknown): Explained {
   const host = hostCondition(message);
   if (host) return host;
   if (/^account not found/i.test(message)) {
-    return { name: 'NetworkError', text: 'The Stellar test network did not return the paying account. Check the connection and try again. If the network was reset, reset the demo organisation.' };
+    return { name: 'NetworkError', text: 'The Stellar test network did not return the paying account. Check the connection and try again. If the network was reset, choose Start over in the menu.' };
   }
   if (e instanceof TypeError || e instanceof NetworkError || typeof answer?.code === 'number' ||
       /failed to fetch|networkerror|load failed|timed? ?out|(^horizon|status code) (429|5\d\d)|^friendbot failed/i.test(message)) {

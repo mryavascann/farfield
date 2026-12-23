@@ -100,6 +100,22 @@ describe('setup steps', () => {
   });
 });
 
+describe('the words of the panel', () => {
+  const said = (value: unknown): string[] => (typeof value === 'string' ? [value] : Object.values(value as object).flatMap(said));
+
+  it('do not call the app itself a demo', () => {
+    expect(said(copy).filter((text) => /demo/i.test(text))).toEqual([]);
+    expect(copy.testnet).toBe('Test network');
+  });
+
+  it('name airplane mode only as a way to test it, never as something the person has to do', () => {
+    const named = said(copy).filter((text) => /airplane/i.test(text));
+    expect(named).toEqual([copy.testOffline]);
+    expect(copy.testOffline).toMatch(/^To test it without a signal: /);
+    expect(copy.pictures.hosted).toEqual(['Page opens', 'Works with no signal', 'A code appears']);
+  });
+});
+
 describe('the three steps', () => {
   it('opens the step that has work in it', async () => {
     const [t, u] = [await token(), await token()];
@@ -271,7 +287,7 @@ describe('amounts', () => {
   it('names batch sizes, setup transactions, expiry and amount format in plain words', () => {
     expect(batchTitle('sent', { index: 1, count: 1, size: 1 })).toBe('Transaction 1 of 1: 1 account opened');
     expect(batchTitle('progress', { index: 2, count: 3, size: 29 })).toBe('Transaction 2 of 3: 29 accounts');
-    expect(setupTransactionsSummary(5)).toBe('Setup transactions (5)');
+    expect(setupTransactionsSummary(5)).toBe('What Start set up (5)');
     // Offline, the panel has no ledger reference: no "(about …)" placeholder that never fills in.
     expect(validUntilLine(7_874_646, undefined)).toBe('Valid until ledger 7874646');
     expect(validUntilLine(7_874_646, 'Mar 18, 2027')).toBe('Valid until ledger 7874646 (about Mar 18, 2027)');

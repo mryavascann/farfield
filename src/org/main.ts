@@ -174,7 +174,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   function showNext(): void {
-    if (!main) return stopPointing();
+    // The open menu lies over the page; what is under it is not the next thing to press.
+    if (!main || (document.getElementById('menu') as HTMLDetailsElement | null)?.open) return stopPointing();
     const recipient = main.id.startsWith('attest-') ? main.id.slice('attest-'.length) : undefined;
     // Without a programme number the button only complains.
     const next = recipient && state && !programmeNumber(state, recipient).trim() ? document.getElementById(`ref-${recipient}`) ?? main : main;
@@ -975,6 +976,11 @@ function start(root: HTMLElement, config: PanelConfig): void {
       document.getElementById('register-title')?.focus({ preventScroll: true });
     },
     newPractice: nextPerson,
+    realPhone() {
+      handOver();
+      practice.hide();
+      goTo('register');
+    },
     nextPerson,
     bringForward(recipient) {
       ui.front = recipient;
@@ -1079,6 +1085,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     }
   });
+  document.addEventListener('toggle', ({ target }) => { if ((target as Element).id === 'menu') showNext(); }, true);
   // The menu closes like any other: a press beside it, or Escape.
   document.addEventListener('click', ({ target }) => {
     const menu = document.getElementById('menu') as HTMLDetailsElement | null;

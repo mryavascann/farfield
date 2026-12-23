@@ -130,6 +130,8 @@ export interface Handlers {
   openStep(view: View): void;
   openPractice(): void;
   newPractice(): void;
+  /** Put the practice phone away and show the code a phone of their own scans. */
+  realPhone(): void;
   nextPerson(): void;
   bringForward(recipient: string): void;
   pasteDraft(text: string): void;
@@ -556,10 +558,10 @@ function phoneQr(url: string): HTMLElement {
 const PHONE_DRAWINGS = {
   page: '<path class="ink" d="M15 21h26M15 29h26M15 37h16"/><rect class="sun" x="14" y="66" width="28" height="12" rx="3"/>',
   wifi: '<path class="ink" d="M13 46a21 21 0 0 1 30 0M18.500 52.500a13.500 13.500 0 0 1 19 0"/><circle class="dot" cx="28" cy="60" r="3.500"/>',
-  plane: '<path class="dot" d="M28 29c2 0 3 2.500 3 5.500V43l15 9v4.500l-15-4.500v9l4.500 3.500V68L28 66l-7.500 2v-3.500L25 61v-9l-15 4.500V52l15-9v-8.500c0-3 1-5.500 3-5.500z"/>',
+  noSignal: '<path class="faint" d="M13 44h6v8h-6zM21 38h6v14h-6zM29 31h6v21h-6zM37 24h6v28h-6z"/><path class="ink" d="M13 24l30 28"/><rect class="sun" x="14" y="66" width="28" height="12" rx="3"/>',
   code: '<rect class="sun" x="12" y="27" width="32" height="32" rx="2"/><path class="dot" d="M16 31h8v8h-8zM32 31h8v8h-8zM16 47h8v8h-8zM28 43h4v4h-4zM34 45h6v4h-6zM30 51h4v4h-4zM36 52h4v3h-4zM26 31h3v6h-3z"/><path class="ink" d="M16 68h24"/>',
 };
-const PICTURES = { hosted: ['page', 'plane', 'code'], kiosk: ['wifi', 'page', 'code'] } as const;
+const PICTURES = { hosted: ['page', 'noSignal', 'code'], kiosk: ['wifi', 'page', 'code'] } as const;
 
 function pictures(served: PanelConfig['served']): HTMLElement {
   const list = el('ol', undefined, 'phone-pictures');
@@ -573,6 +575,9 @@ function pictures(served: PanelConfig['served']): HTMLElement {
   });
   return list;
 }
+
+/** The way on from the practice phone, once its person is paid. */
+const realPhone = (h: Handlers) => btn(copy.realPhone, h.realPhone, { id: 'real-phone' });
 
 function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   const { ui, config, practice } = vm;
@@ -588,7 +593,7 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
       const line = para('', undefined, 'lead');
       withCode(line, fill(copy.practiceOwed, { code: practice.registered }), practice.registered);
       section.append(line, btn(owed === 'pay' ? copy.goPay : copy.goApprove, () => h.showView(owed), { primary: !stopped(vm), id: `go-${owed}` }));
-    } else if (practice.registered) section.append(btn(copy.practiceNew, h.newPractice, { primary: !stopped(vm), id: 'practice-new' }));
+    } else if (practice.registered) section.append(btn(copy.practiceNew, h.newPractice, { primary: !stopped(vm), id: 'practice-new' }), realPhone(h));
     else section.append(para(copy.practiceText, undefined, 'lead'));
     return section;
   }
@@ -631,6 +636,7 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   tab.id = 'open-recipient';
   side.append(disclosure('register-details', copy.details, [form, tab,
     para(config.served === 'kiosk' ? copy.phoneWifi : copy.inboxHosted, undefined, 'hint'),
+    config.served === 'kiosk' ? null : para(copy.testOffline, undefined, 'hint'),
     other.length ? disclosure('phone-other-addresses', copy.phoneOther, other.map(phoneQr)) : null]));
   section.append(side);
   return section;
@@ -806,6 +812,9 @@ function drawPay(vm: ViewModel, h: Handlers): HTMLElement {
   const paid = byStatus(s, 'paid');
   const section = el('section', undefined, 'pay');
   section.setAttribute('aria-labelledby', 'pay-title');
+  // Once everyone is paid, whatever only stands beside the payment is folded into the one “Details” at the foot.
+  const settled = !ready.length && paid.length > 0;
+  const beside: HTMLElement[] = [];
   if (ready.length) section.append(...drawReady(ready, vm, h));
   else if (paid.length) section.append(...drawPaidNow(vm, h));
   else {
@@ -815,12 +824,21 @@ function drawPay(vm: ViewModel, h: Handlers): HTMLElement {
       () => h.showView(waiting ? 'approve' : 'register'), { primary: !stopped(vm), id: waiting ? 'go-approve' : 'go-register' }));
   }
   const results = drawResults(vm);
-  if (results) section.append(results);
-  const again = drawPaid(vm, h, !ready.length);
+  if (results && !results.calm) section.append(results.list);
+  else if (results && settled) beside.push(el('h3', copy.resultsTitle), results.list);
+  else if (results) section.append(disclosure('results', copy.resultsTitle, [results.list]));
+  const only = settled && paid.length === 1 ? paid[0] : undefined;
+  const again = drawPaid(vm, h, !ready.length, only && beside);
   if (again) section.append(again);
-  const foot = el('div', undefined, 'pay-foot');
-  foot.append(btn(copy.compareLink, () => h.showView('compare'), { id: 'see-compare' }), para(copy.rolesNote, undefined, 'small'));
-  section.append(drawPayDetails(ready, vm, h), foot);
+  const compare = btn(copy.compareLink, () => h.showView('compare'), { id: 'see-compare' });
+  const details = drawPayDetails(ready, vm, h, settled ? copy.details : undefined, beside, !!only && vm.ui.unbindPending.has(only.recipient));
+  section.append(details);
+  if (settled) details.append(para(copy.rolesNote, undefined, 'hint'), compare);
+  else {
+    const foot = el('div', undefined, 'pay-foot');
+    foot.append(compare, para(copy.rolesNote, undefined, 'small'));
+    section.append(foot);
+  }
   return section;
 }
 
@@ -897,19 +915,24 @@ function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   title.className = 'paid-now';
   const onPhone = para('', 'status', 'paid-on-phone');
   const [code] = last.codes;
-  // A phone elsewhere may be in airplane mode, and a kiosk's own page shows no balance. The practice phone is online.
+  // A phone elsewhere may have no signal, and a kiosk's own page shows no balance. The practice phone is online.
   const here = !!vm.practice?.open && vm.practice.registered === code && !vm.practice.owed;
   if (last.codes.length === 1) withCode(onPhone, fill(here ? copy.paidOnPhone.practice : copy.paidOnPhone.one, { code: code! }), code!);
   else onPhone.textContent = fill(copy.paidOnPhone.other, { count: last.codes.length });
   const waiting = byStatus(s, 'received').length > 0;
+  // Whoever tried it with the practice phone has used the app itself: say so, right over the two ways on.
+  const tried = here && !waiting;
+  const next = el('div', undefined, tried ? 'paid-next goes-on' : 'paid-next');
+  if (tried) next.append(para(copy.appItself, undefined, 'app-itself'));
+  next.append(btn(waiting ? copy.goApprove : copy.nextPerson, waiting ? () => h.showView('approve') : h.nextPerson, { primary: !stopped(vm), id: 'next-person' }));
+  if (tried) next.append(realPhone(h));
   const done = el('div', undefined, 'paid-done');
-  done.append(el('p', `${displayUsdc(last.amount)} USDC`, 'paid-sum'), onPhone,
-    btn(waiting ? copy.goApprove : copy.nextPerson, waiting ? () => h.showView('approve') : h.nextPerson, { primary: !stopped(vm), id: 'next-person' }));
-  return [title, done];
+  done.append(title, el('p', `${displayUsdc(last.amount)} USDC`, 'paid-sum'), onPhone, next);
+  return [done];
 }
 
-/** What the last press did. A batch on its way, an error and a missing effect are in sight; the rest is a click away. */
-function drawResults({ ui, config }: ViewModel): HTMLElement | null {
+/** What the last press did. A batch on its way, an error and a missing effect have to be in sight; what is `calm` can be a click away. */
+function drawResults({ ui, config }: ViewModel): { list: HTMLElement; calm: boolean } | null {
   if (!ui.results.length) return null;
   const list = el('div', undefined, 'results');
   list.setAttribute('aria-live', 'polite');
@@ -934,15 +957,15 @@ function drawResults({ ui, config }: ViewModel): HTMLElement | null {
     if (b.error || !b.rows.length || b.rows.some((row) => 'warning' in row)) calm = false;
     list.append(block);
   }
-  return calm ? disclosure('results', copy.resultsTitle, [list]) : list;
+  return { list, calm };
 }
 
-/** The amounts one by one and what the contract holds. */
-function drawPayDetails(ready: readonly Registration[], vm: ViewModel, h: Handlers): HTMLElement {
+/** The amounts one by one, what else was put `beside` them, and what the contract holds. */
+function drawPayDetails(ready: readonly Registration[], vm: ViewModel, h: Handlers, title: string | undefined, beside: HTMLElement[], open: boolean): HTMLElement {
   const { ui } = vm;
   const s = vm.state!;
-  const parts: HTMLElement[] = [];
-  let wrong = false;
+  const parts: HTMLElement[] = [...beside];
+  let wrong = open;
   if (ready.length) {
     const table = el('table', undefined, 'ready-table');
     const head = el('thead');
@@ -980,7 +1003,7 @@ function drawPayDetails(ready: readonly Registration[], vm: ViewModel, h: Handle
     parts.push(el('h3', copy.amountsTitle), scroll, para(`${cap !== undefined ? `${fill(copy.capNote, { cap: displayUsdc(cap) })} ` : ''}${fill(copy.batchNote, { max: MAX_OPENINGS_PER_TX })}`, undefined, 'hint'));
   }
   // With nobody to pay, all that is left in it is the contract.
-  return disclosure('pay-details', ready.length ? copy.details : copy.countersTitle, [...parts, drawCounters(vm, h), para(copy.sharedNote, undefined, 'hint shared-note')], wrong);
+  return disclosure('pay-details', title ?? (ready.length ? copy.details : copy.countersTitle), [...parts, drawCounters(vm, h), para(copy.sharedNote, undefined, 'hint shared-note')], wrong);
 }
 
 function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
@@ -1012,8 +1035,8 @@ function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
   return section;
 }
 
-/** Everyone who was paid, each with the next payment one press away. */
-function drawPaid(vm: ViewModel, h: Handlers, shown: boolean): HTMLElement | null {
+/** Everyone who was paid, each with the next payment one press away. What else is known of an only one goes to `beside`. */
+function drawPaid(vm: ViewModel, h: Handlers, shown: boolean, beside?: HTMLElement[]): HTMLElement | null {
   const { ui, config } = vm;
   const s = vm.state!;
   const paid = byStatus(s, 'paid');
@@ -1072,7 +1095,8 @@ function drawPaid(vm: ViewModel, h: Handlers, shown: boolean): HTMLElement | nul
       );
       more.push(box);
     } else more.push(btn(copy.unbind, () => h.requestUnbind(r.recipient), { id: idFor('unbind', r.recipient), disabled: busy }));
-    li.append(disclosure(idFor('paid-details', r.recipient), copy.details, more, unbinding));
+    if (beside) beside.push(...more);
+    else li.append(disclosure(idFor('paid-details', r.recipient), copy.details, more, unbinding));
     news ||= !!msg || busy || unbinding;
     list.append(li);
   }

@@ -2,6 +2,7 @@ import { addressCode } from '../core/address-code';
 import { keypairFromMnemonic, normalizeMnemonic } from '../core/mnemonic';
 import { backupPng } from './backup-image';
 import { createBackupQr, createRegistrationQr, QR_MARGIN_MODULES } from './backup';
+import { canShowLarge, showLarge } from './large-card';
 import { direction, languageNames, type LanguagePreference } from './language';
 import type { RecipientConfig } from './registration';
 import type { RecipientAction, RecipientState } from './state';
@@ -121,7 +122,10 @@ export function localized<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Every screen starts with the name of the programme, the language list and the way through the four steps. */
+/** From an empty page to the money: a key, a saved card, a registration, an open account. */
+const WAY = 4;
+
+/** Every screen starts with the name of the programme, the language list and how far this person has come. */
 export function screenTop(name: HTMLElement, step: number, language: LanguagePreference | undefined): HTMLElement[] {
   const top = element('div');
   top.className = 'top';
@@ -133,7 +137,7 @@ export function screenTop(name: HTMLElement, step: number, language: LanguagePre
   const progress = element('div');
   progress.className = `progress at-${step}`;
   progress.setAttribute('aria-hidden', 'true');
-  progress.append(element('i'));
+  progress.append(...Array.from({ length: WAY }, () => element('i')));
   return [top, progress];
 }
 
@@ -169,20 +173,33 @@ export function backupCard(mnemonic: string, code: string, language: Language): 
   const card = element('div');
   card.className = 'backup-card';
   const contents = element('div');
-  const list = ltr(element('ol'));
-  list.className = 'backup-words';
-  list.lang = 'en';
-  for (const word of words) list.append(element('li', word));
-  const key = element('div');
-  key.className = 'backup-secret';
-  key.append(element('h3', copy.backupSecretKey), ...keyLines.map((line) => ltr(element('code', line))));
-  const cell = 4;
-  contents.append(
-    element('h2', copy.backupCard),
-    image(qr.createDataURL(cell, QR_MARGIN_MODULES * cell), copy.backupQr),
-    list, localized('p', copy.addressCode, { code }), key, element('p', copy.backupWarning), element('p', copy.backupEnglishWords),
-  );
+  /** The card as text, with a QR whose modules are `cell` pixels wide. */
+  const written = (cell: number): HTMLElement[] => {
+    const list = ltr(element('ol'));
+    list.className = 'backup-words';
+    list.lang = 'en';
+    for (const word of words) list.append(element('li', word));
+    const key = element('div');
+    key.className = 'backup-secret';
+    key.append(element('h3', copy.backupSecretKey), ...keyLines.map((line) => ltr(element('code', line))));
+    return [
+      image(qr.createDataURL(cell, QR_MARGIN_MODULES * cell), copy.backupQr),
+      list, localized('p', copy.addressCode, { code }), key, element('p', copy.backupWarning), element('p', copy.backupEnglishWords),
+    ];
+  };
+  contents.append(element('h2', copy.backupCard), ...written(4));
   card.append(contents);
+  if (canShowLarge()) {
+    card.className += ' grows';
+    // For the keyboard and screen readers, and the sign that there is more to see. The picture itself stays free to be held and saved.
+    const larger = element('button');
+    larger.type = 'button';
+    larger.className = 'larger';
+    larger.setAttribute('aria-label', copy.backupCard);
+    larger.setAttribute('aria-haspopup', 'dialog');
+    card.append(larger);
+    card.addEventListener('click', () => showLarge(copy.backupCard, copy.hide, written(10)));
+  }
   void backupPng(qr, words, code, keyLines, copy, direction(language)).then((png) => {
     if (!card.isConnected) return;
     const url = URL.createObjectURL(png);
@@ -194,6 +211,7 @@ export function backupCard(mnemonic: string, code: string, language: Language): 
     removal.observe(document, { childList: true, subtree: true });
     card.prepend(image(url, copy.backupImage));
     contents.className = 'visually-hidden';
+    card.className += ' pictured';
   }).catch(() => card.prepend(element('p', copy.backupImageError)));
   return card;
 }
