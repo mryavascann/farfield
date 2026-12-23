@@ -125,6 +125,14 @@ const point = async (selector: string, times = 1) => {
     for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
   }
 };
+/** Where the two doors are in the window: the heading's distance from the bar, what is below the links, and the page's place. */
+const doors = () => page.run(() => {
+  const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+  return {
+    heading: Math.round(box('#use-title').top - box('#bar').bottom), links: Math.round(innerHeight - box('.use-foot').bottom),
+    top: Math.round(scrollY), left: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY),
+  };
+});
 const switches = () => page.run(() => [...document.querySelectorAll('.switch')].map((e) => e.getAttribute('aria-checked')));
 const press = async (key: string, code = key, windowsVirtualKeyCode = 13, text?: string, modifiers = 0) => {
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, modifiers, ...(text && { text }) });
@@ -180,15 +188,6 @@ describe('one movement is one step', () => {
     await wheel(Array<number>(200).fill(90), 20);
     await settled();
     expect(await seen()).toEqual([1]);
-  });
-
-  /** Where the two doors are in the window: the heading's distance from the bar, what is below the links, and the page's place. */
-  const doors = () => page.run(() => {
-    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-    return {
-      heading: Math.round(box('#use-title').top - box('#bar').bottom), links: Math.round(innerHeight - box('.use-foot').bottom),
-      top: Math.round(scrollY), left: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY),
-    };
   });
 
   it.each([[1440, 810], [1366, 768], [1366, 650], [1920, 1080], [2560, 1300]])('goes on from the last step to the two doors at %i × %i, whole, and back', async (width, height) => {
@@ -582,17 +581,18 @@ describe('the story', () => {
     }
   });
 
-  it('does not go back into the story when the window changes further down', async () => {
+  it('stays at the doors when the window gets another height', async () => {
     await open(1440, 900);
-    const from = await page.run(() => {
-      scrollTo({ top: document.querySelector<HTMLElement>('#use')!.offsetTop, behavior: 'instant' });
-      return scrollY;
-    });
+    await page.run(() => document.querySelector('#use')!.scrollIntoView({ behavior: 'instant' }));
     await until(async () => !(await moving()), 'the page to rest');
-    await resize(1440, 1000);
-    await pause(400);
-    expect(await page.run(() => scrollY)).toBeGreaterThanOrEqual(from);
-    expect(await page.run(() => document.querySelector('#visit')!.getBoundingClientRect().bottom)).toBeLessThan(1);
+    const { heading } = await doors();
+    for (const height of [1000, 640, 810]) {
+      await resize(1440, height);
+      await pause(400);
+      const now = await doors();
+      expect(Math.abs(now.heading - heading), `${height} high`).toBeLessThanOrEqual(1);
+      expect(await step()).toBe(LAST);
+    }
   });
 });
 
