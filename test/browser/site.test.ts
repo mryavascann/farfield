@@ -547,6 +547,21 @@ describe('the story', () => {
     await waitStep(3);
     await pause(500);
     expect(await step()).toBe(3);
+    // The same for whoever looked into the app from the two doors.
+    await goTo(LAST);
+    await settled();
+    await wheel([120]);
+    await settled();
+    const { top } = await doors();
+    await page.run(() => document.querySelector<HTMLElement>('.door-team')!.click());
+    await until(() => page.run(() => location.pathname === '/org.html' && document.readyState === 'complete').catch(() => false), 'the app');
+    await page.run(() => history.back());
+    await until(() => page.run(() => location.pathname === '/index.html' && document.readyState === 'complete').catch(() => false), 'the doors again');
+    await until(async () => Math.abs((await doors()).top - top) <= 1 && !(await moving()), 'the same place');
+    await wheel([-120]);
+    await settled();
+    expect(await step()).toBe(LAST);
+    expect((await doors()).top).toBeLessThan(top - 500);
   });
 
   it('keeps its place when the phone is turned', async () => {
