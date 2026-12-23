@@ -155,6 +155,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'pay-none': () => panel(organisation(), { ...pay, counters: { state: 'loading' } }),
     'pay-one': () => panel(organisation([row(a!, 'attested')]), pay),
     'pay-practice': () => panel(organisation([row(a!, 'attested')]), pay, { practice: { open: true, registered: a!.code } }),
+    'pay-three': () => panel(organisation(approved), { ...pay, selected: new Set(approved.map((r) => r.recipient)) }),
     'pay-many': () => panel(organisation(approved), {
       ...pay, selected: new Set([a!.recipient, b!.recipient]), amountDrafts: { [b!.recipient]: '4000' },
       amountErrors: { [a!.recipient]: panelCopy.amountFormat, [b!.recipient]: fill(panelCopy.amountCap, { cap: '250' }) }, amountDraft: '1,5',
