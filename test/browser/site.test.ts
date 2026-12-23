@@ -867,6 +867,76 @@ describe('every window', () => {
     if (inOnePlace) expect(places.size).toBe(width / height >= 0.7525 && width / height <= 1.5 ? 2 : 1);
   });
 
+  // Half the screen of a laptop, and less.
+  it.each([
+    [480, 560], [512, 580], [560, 700], [600, 640], [640, 540], [640, 620], [683, 650], [720, 789], [760, 620], [820, 640], [900, 560], [960, 700], [1010, 700],
+  ])('%i × %i, a window beside another one, shows every step whole', async (width, height) => {
+    for (const value of ['no-preference', 'reduce'] as const) {
+      await motion(value);
+      await open(width, height);
+      expect(await live()).toBe(value !== 'reduce');
+      // On the photograph of the table her phone is partly outside a narrow window; the laptop shows the code whole.
+      await page.run(() => { document.head.appendChild(document.createElement('style')).textContent = '.on-phone { visibility: hidden; }'; });
+      const found: Record<string, string[]> = {};
+      for (const [index, id] of SCENES.entries()) {
+        if (value !== 'reduce') {
+          await goTo(index);
+          await until(() => page.run(() => document.querySelector('.press-pointer.seen')), 'the pointer');
+        } else await page.run((at) => document.getElementById(at)!.scrollIntoView({ behavior: 'instant', block: 'end' }), id);
+        const drawn = await page.run((scene) => {
+          type Box = { left: number; right: number; top: number; bottom: number };
+          const problems: string[] = [];
+          const seen = (e: Element) => getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0;
+          const near = (selector: string) => [...document.querySelectorAll(selector)].filter(seen).filter((e) => {
+            const box = e.getBoundingClientRect();
+            return box.bottom > 0 && box.top < innerHeight;
+          });
+          const lines = (e: Node): Box[] => {
+            const [range, texts, found] = [document.createRange(), document.createTreeWalker(e, NodeFilter.SHOW_TEXT), [] as Box[]];
+            while (texts.nextNode()) {
+              range.selectNodeContents(texts.currentNode);
+              found.push(...[...range.getClientRects()].filter((box) => box.width > 2));
+            }
+            return found;
+          };
+          const meet = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom - 3 && b.top < a.bottom - 3;
+          // While the payment is shown, the morning ends at the seam and the night begins there.
+          const open = /inset\(\S+ ([\d.]+)%/.exec(getComputedStyle(document.querySelector('.after')!).clipPath);
+          const width = document.documentElement.clientWidth;
+          const seam = width * (1 - Number(open?.[1] ?? 0) / 100);
+          const inside = (e: Element) => (e.closest('.before') ? [seam, width] : e.closest('.after') ? [0, seam] : [0, width]) as [number, number];
+
+          const tickets = near('.ticket');
+          for (const ticket of tickets) {
+            const [box, [left, right]] = [ticket.getBoundingClientRect(), inside(ticket)];
+            const name = ticket.querySelector('b')!.textContent!;
+            if (box.left < left + 8 || box.right > right - 8) problems.push(`“${name}” leaves its place: ${Math.round(box.left)} to ${Math.round(box.right)} of ${Math.round(left)} to ${Math.round(right)}`);
+            if (lines(ticket).some((line) => line.left < box.left + 6 || line.right > box.right - 6 || line.top < box.top || line.bottom > box.bottom)) problems.push(`the words of “${name}” leave it`);
+            const around = [...near('.line').flatMap(lines), ...near('.words .button, .switch, .phone').map((e) => e.getBoundingClientRect()), ...tickets.filter((e) => e !== ticket).map((e) => e.getBoundingClientRect())];
+            if (around.some((other) => meet(box, other))) problems.push(`“${name}” is over something else`);
+          }
+          for (const title of near(`#${scene} .title`)) {
+            const [left, right] = inside(title);
+            if (lines(title).some((line) => line.left < left || line.right > right)) problems.push('the heading is cut');
+            // The phone may stand before the foot of the heading, not before its middle.
+            const [foot, letters] = [title.getBoundingClientRect().bottom, parseFloat(getComputedStyle(title).fontSize) * 0.7];
+            for (const glass of near('.glass')) {
+              const covered = foot - glass.getBoundingClientRect().top;
+              if (covered > letters * 0.2) problems.push(`the phone covers ${Math.round(covered)} of ${Math.round(letters)} of the heading`);
+            }
+          }
+          if (near('#bar a').flatMap(lines).some((line) => line.left < seam && line.right > seam)) problems.push('a link of the bar is half in the morning and half in the night');
+          const label = near('.press-pointer.seen b').map((e) => e.getBoundingClientRect())[0];
+          if (label && near('.stage .note').flatMap(lines).some((line) => meet(label, line))) problems.push('the pointer’s words are over the line about the run');
+          return problems;
+        }, id);
+        const problems = [...drawn, ...(await page.run(audit, 44, PICTURES, TEXT))];
+        if (problems.length) found[id] = problems;
+      }
+      expect(found, value).toEqual({});
+    }
+  });
+
   /** Go through the whole page, and through every stop of the visit, and note what is hard to read. */
   async function readAll(height: number, name: string): Promise<Record<string, string[]>> {
     // Pictures are taken at once, so nothing may be on its way from one colour to another.
