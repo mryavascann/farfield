@@ -15,8 +15,8 @@ import { TESTNET, USDC } from '../../src/core/network';
 import { SETUP_STEPS } from '../../src/core/org-setup';
 import { encodeRegistrationToken } from '../../src/core/token';
 import { signTrustAuthorization } from '../../src/core/trust-auth';
-import { STORAGE_KEY, addRegistration, newOrgState, type OrgState } from '../../src/org/model';
-import { copy } from '../../src/org/strings';
+import { STORAGE_KEY, addRegistration, displayUsdc, newOrgState, type OrgState } from '../../src/org/model';
+import { copy, fill } from '../../src/org/strings';
 import { copy as words } from '../../src/recipient/strings';
 import { launch, until, type Browser, type Page } from './chrome';
 import { LEDGER, cannedNetwork } from './network';
@@ -28,6 +28,9 @@ const TYPES: Record<string, string> = {
 const admin = Keypair.random();
 /** Accounts the canned Horizon knows. */
 const opened = new Set<string>();
+/** An organisation that is already set up; a test may put a fresh ledger in its place. */
+const ready = () => cannedNetwork({ admin: admin.publicKey(), open: opened });
+let ledger = ready();
 let site: string;
 let server: Server;
 let origin: string;
@@ -46,7 +49,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  browser = await launch(cannedNetwork(admin.publicKey(), opened));
+  browser = await launch((request) => ledger(request));
 });
 
 afterAll(async () => {
@@ -73,16 +76,19 @@ async function withRegistration(state: OrgState) {
 
 let panel: Page;
 
-async function openPanel(state: OrgState): Promise<void> {
+async function openPanel(state: OrgState | null, address = 'org.html'): Promise<void> {
   panel = browser.pages[0]!;
+  // A test before may have left another tab in front, and pages rest while nobody sees them.
+  await panel.front();
   await panel.goto(`${origin}/blank`);
   await panel.run((key, value) => {
     localStorage.clear();
+    sessionStorage.clear();
     localStorage.setItem('farfield/lang', 'en');
-    localStorage.setItem(key, value);
-  }, STORAGE_KEY, JSON.stringify(state));
-  await panel.goto(`${origin}/org.html`);
-  await panel.waitText('Organisation ready.');
+    if (value) localStorage.setItem(key, value);
+  }, STORAGE_KEY, state && JSON.stringify(state));
+  await panel.goto(`${origin}/${address}`);
+  await panel.waitText(state ? copy.setupDone : copy.setupStart);
 }
 
 /** What the eye sees and the unit tests cannot: hidden elements drawn by a stylesheet, and message boxes without a message. */
@@ -95,11 +101,38 @@ function drawnByMistake(): string[] {
   ];
 }
 
-beforeEach(() => { browser.refused.length = 0; });
+const PHONE = '.practice-phone iframe';
+
+/** The pointers and the yellow buttons somebody can see, on the page and in the practice phone. */
+function whereToPress(phone: string) {
+  const inPhone = document.querySelector<HTMLIFrameElement>(phone)?.contentDocument;
+  const seen = (page: Document | null | undefined, selector: string) => [...page?.querySelectorAll<HTMLElement>(selector) ?? []]
+    .filter((e) => e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled);
+  return {
+    pointers: { page: seen(document, '.press-pointer.seen').length, phone: seen(inPhone, '.press-pointer.seen').length },
+    main: seen(document, '.primary').map((e) => e.innerText),
+  };
+}
+/** The pointer comes to a button once it has stopped moving; then it is the only one, on the one yellow button. */
+async function pressHere(page: number, phone: number, main: string[], timeout = 5_000): Promise<void> {
+  const want = { pointers: { page, phone }, main };
+  const now = () => panel.run(whereToPress, PHONE);
+  await until(async () => JSON.stringify(await now()) === JSON.stringify(want), JSON.stringify(want), timeout).catch(() => undefined);
+  expect(await now()).toEqual(want);
+}
+const title = () => panel.run(() => document.querySelector('.panel-sheet h2')!.textContent);
+const inPhone = () => panel.run((frame) => document.querySelector<HTMLIFrameElement>(frame)?.contentDocument?.body?.innerText ?? '', PHONE);
+const phoneShows = (text: string, timeout?: number) => until(async () => (await inPhone()).includes(text), `“${text}” on the practice phone`, timeout);
+
+beforeEach(() => {
+  browser.refused.length = 0;
+  ledger = ready();
+});
 
 it('draws an error box only when there is an error to read', async () => {
   const { state, recipient } = await withRegistration(organisation());
   await openPanel(state);
+  expect(await title()).toBe(copy.approveTitle);
   const field = `#ref-${recipient}`;
   expect(await panel.run(drawnByMistake)).toEqual([]);
   await panel.type(field, 'HH-0042');
@@ -107,7 +140,7 @@ it('draws an error box only when there is an error to read', async () => {
   expect(await panel.run(drawnByMistake)).toEqual([]);
 
   await panel.type(field, '');
-  await panel.click({ text: 'Attest' });
+  await panel.click({ text: copy.attest });
   await panel.waitText('Enter the programme number.');
   const box = await panel.run((id) => document.getElementById(id)!.getBoundingClientRect().height, `ref-${recipient}-error`);
   expect(box).toBeGreaterThan(10);
@@ -116,37 +149,42 @@ it('draws an error box only when there is an error to read', async () => {
   expect(browser.refused).toEqual([]);
 });
 
-it('attests one person per decision, not per double click or held key', async () => {
+it('approves one person per decision, not per double click or held key', async () => {
   let state = organisation();
   const people: string[] = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const next = await withRegistration(state);
     ({ state } = next);
     people.push(next.recipient);
   }
-  await openPanel(state);
-  const attested = () => panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).registrations.filter((r) => r.status === 'attested').length, STORAGE_KEY);
-  // Enter held on the guide's button moves the focus to the first card, and no further.
-  await panel.run((id) => document.getElementById(id)!.focus(), 'guide-go');
+  await openPanel(state, 'org.html#register');
+  const approved = () => panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).registrations.filter((r) => r.status === 'attested').length, STORAGE_KEY);
+  const inFront = () => panel.run(() => document.querySelector('.person')!.id);
+  // Enter held on the step's name opens it, and approves nobody.
+  await panel.run((id) => document.getElementById(id)!.focus(), 'step-approve');
   await panel.holdEnter(5);
-  expect(await panel.run(() => document.activeElement!.id)).toBe(`ref-${people[0]}`);
-  expect(await attested()).toBe(0);
+  expect(await panel.run(() => document.activeElement!.id)).toBe('approve-title');
+  expect(await approved()).toBe(0);
 
   await panel.click({ selector: `#attest-${people[0]}` });
-  expect(await attested()).toBe(1);
-  // With the notice on screen the next card's button lands where this one was.
+  expect(await approved()).toBe(1);
+  // The next person comes to the front, and their button lands where this one was.
+  expect(await inFront()).toBe(`card-${people[1]}`);
   await panel.doubleClick({ selector: `#attest-${people[1]}` });
-  expect(await attested()).toBe(2);
+  expect(await approved()).toBe(2);
+  expect(await inFront()).toBe(`card-${people[2]}`);
+  await panel.run((id) => document.getElementById(id)!.focus(), `ref-${people[2]}`);
+  await panel.holdEnter(5);
+  expect(await approved()).toBe(3);
+  expect(await inFront()).toBe(`card-${people[3]}`);
+  expect(await panel.run(() => document.activeElement!.id)).toBe('approve-title');
 });
 
-/** Where an element is in the window, and which element has the focus. */
-const place = (page: Page, id: string) => page.run((name) => {
-  const box = document.getElementById(name)?.getBoundingClientRect();
-  return { top: box?.top, visible: !!box && box.top < innerHeight && box.bottom > 0, focus: document.activeElement?.id };
-}, id);
-
-it('leads one person with two tabs from the guide to the comparison, and the money appears by itself', async () => {
+it('leads one person with two tabs from the registration to the comparison, and the money appears by itself', async () => {
   await openPanel(organisation());
+  expect(await title()).toBe(copy.registerTitle);
+  await pressHere(1, 0, [copy.scan]);
+  await panel.click({ selector: '#register-details > summary' });
   await panel.click({ text: copy.openRecipient });
   const recipient = await browser.page('/recipient.html');
   await recipient.click({ text: words.createKey });
@@ -158,30 +196,29 @@ it('leads one person with two tabs from the guide to the comparison, and the mon
   await recipient.waitText(words.registerAnother);
   await recipient.waitText(words.readyOffline);
   expect(await recipient.run(drawnByMistake)).toEqual([]);
-  const address = await recipient.run(() => (JSON.parse(localStorage.getItem('farfield/v1')!) as { recipient: string }).recipient);
+  const { recipient: address, code } = await recipient.run(() => ({
+    recipient: (JSON.parse(localStorage.getItem('farfield/v1')!) as { recipient: string }).recipient,
+    code: document.querySelector<HTMLElement>('.address-code')?.innerText ?? '',
+  }));
 
+  // The panel went on by itself, to the code that is on their phone.
   await panel.front();
-  await panel.click({ text: copy.goOfficer });
-  const card = await place(panel, `card-${address}`);
-  expect(card).toMatchObject({ visible: true, focus: `ref-${address}` });
-  expect(card.top).toBeGreaterThanOrEqual(0);
-  expect(card.top).toBeLessThan(120);
+  expect(await title()).toBe(copy.approveTitle);
+  expect(await panel.run(() => document.querySelector<HTMLElement>('.ask-code')!.innerText)).toBe(code.match(/\d{4}/)?.[0] ?? code);
   expect(await panel.run((id) => (document.getElementById(id) as HTMLInputElement).value, `ref-${address}`)).toBe('HH-0001');
   expect(await panel.run(drawnByMistake)).toEqual([]);
+  await pressHere(1, 0, [copy.attest]);
   await panel.click({ text: copy.attest });
 
-  expect(await place(panel, 'guide-go')).toMatchObject({ visible: true, focus: 'guide-go' });
-  await panel.click({ text: copy.goCompare });
+  expect(await title()).toBe(copy.payTitle.one);
+  expect(await panel.run(() => document.activeElement!.id)).toBe('pay-title');
+  await pressHere(1, 0, [fill(copy.paySelected, { total: '37.42' })]);
+  await panel.click({ text: copy.compareLink });
   await panel.waitText(copy.todaySend);
-  const scene = await place(panel, 'compare');
-  expect(scene).toMatchObject({ visible: true, focus: 'compare-title' });
-  expect(scene.top).toBeGreaterThanOrEqual(0);
-  expect(scene.top).toBeLessThan(120);
-  const enabled = (id: string) => panel.run((name) => !(document.getElementById(name) as HTMLButtonElement).disabled, id);
-  expect(await enabled('compare-today')).toBe(true);
+  expect(await title()).toBe(copy.compareTitle);
+  const enabled = (id: string) => panel.run((name) => (document.getElementById(name) as HTMLButtonElement | null)?.disabled === false, id);
+  await until(() => enabled('compare-today'), 'the plain payment');
   expect(await enabled('compare-farfield')).toBe(false);
-  await panel.click({ selector: `#sel-${address}` });
-  expect(await enabled('send-selected')).toBe(true);
   expect(await panel.run(drawnByMistake)).toEqual([]);
 
   const focused = () => recipient.run(() => document.activeElement?.textContent);
@@ -213,6 +250,112 @@ it('leads one person with two tabs from the guide to the comparison, and the mon
   expect([...panel.errors, ...recipient.errors, ...browser.refused]).toEqual([]);
 });
 
+it('takes a first visitor from Start to a paid person in one tab, with the practice phone', async () => {
+  let closing = false;
+  ledger = cannedNetwork({ closing: () => closing });
+  await openPanel(null);
+  await pressHere(1, 0, [copy.setupStart]);
+  // Between two of these looks, too, there is never a second pointer.
+  await panel.run((phone) => {
+    const watch = window as unknown as { most: number };
+    watch.most = 0;
+    setInterval(() => {
+      const inside = document.querySelector<HTMLIFrameElement>(phone)?.contentDocument;
+      const seen = [document, inside].flatMap((page) => [...page?.querySelectorAll('.press-pointer.seen') ?? []]).filter((e) => e.getClientRects().length > 0);
+      watch.most = Math.max(watch.most, seen.length);
+    }, 30);
+  }, PHONE);
+  const before = panel.clicks;
+  await panel.click({ text: copy.setupStart });
+
+  // The setup waits for the ledger, and nobody waits for the setup.
+  await until(() => panel.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code');
+  expect(await panel.run(() => document.querySelector<HTMLElement>('#setup .loading')!.innerText)).toMatch(/Setting up… about \d+ s left\./);
+  await pressHere(1, 0, [copy.scan]);
+  await panel.click({ text: copy.practiceOpen });
+
+  // Now the phone is the one thing to press, and it shows where.
+  await phoneShows(words.createKey);
+  await pressHere(0, 1, []);
+  await panel.click({ text: words.createKey, frame: PHONE });
+  await phoneShows(words.backupTitle);
+  await panel.click({ selector: '.confirm-check', frame: PHONE });
+  await panel.click({ text: words.continue, frame: PHONE });
+  await panel.click({ text: words.sendToPanel, frame: PHONE });
+
+  // Their code is on both screens. The signature waits for the contract; the page says how long.
+  await until(async () => await title() === copy.approveTitle, 'the step after registering');
+  const code = await panel.run(() => document.querySelector<HTMLElement>('.ask-code')!.innerText);
+  await phoneShows(code);
+  await pressHere(0, 0, []);
+  expect(await panel.text()).toMatch(/Ready in about \d+ s/);
+  closing = true;
+  await pressHere(1, 0, [copy.attest], 20_000);
+  await panel.click({ text: copy.attest });
+
+  const pay = fill(copy.paySelected, { total: '37.42' });
+  await pressHere(1, 0, [pay], 20_000);
+  await panel.click({ text: pay });
+  await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+  expect(panel.clicks - before, 'presses from the first visit to the first payment').toBe(8);
+  expect(await panel.run(() => document.querySelector<HTMLElement>('.paid-done')!.innerText)).toContain('37.42 USDC');
+  await phoneShows('37.42 USDC', 20_000);
+  await panel.waitText(copy.nextPerson);
+  await pressHere(1, 0, [copy.nextPerson]);
+
+  // The next payment needs nothing from them.
+  const recipient = await panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).registrations[0]!.recipient, STORAGE_KEY);
+  await panel.type(`#tranche-${recipient}`, '5');
+  await panel.click({ selector: `#pay-${recipient}` });
+  await panel.waitText(fill(copy.trancheSent, { tranche: '2', amount: displayUsdc(50_000_000n) }), 20_000);
+  await phoneShows('42.42 USDC', 40_000);
+
+  // And the phone is there for the next person.
+  await panel.click({ text: copy.nextPerson });
+  await phoneShows(words.createKey);
+  expect(await panel.run(() => (window as unknown as { most: number }).most)).toBe(1);
+  expect([...panel.errors, ...browser.refused]).toEqual([]);
+}, 120_000);
+
+it('keeps a press that the page is redrawn under while the setup goes on', async () => {
+  let closing = false;
+  ledger = cannedNetwork({ closing: () => closing });
+  await openPanel(null);
+  await panel.click({ text: copy.setupStart });
+  await until(() => panel.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code');
+  const at = await panel.run((id) => {
+    const box = document.getElementById(id)!.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }, 'practice-open');
+  const mouse = (type: string) => panel.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  const line = () => panel.run(() => document.querySelector<HTMLElement>('#setup .loading')?.innerText);
+  const before = await line();
+  await mouse('mousePressed');
+  closing = true;
+  await until(() => panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).setup.done.length === 7, STORAGE_KEY), 'the end of the setup', 20_000);
+  expect(await line()).toBe(before);
+  await mouse('mouseReleased');
+  await until(() => panel.run((phone) => !!document.querySelector(phone), PHONE), 'the practice phone');
+  // What waited for the finger is drawn now.
+  await panel.waitText(copy.setupDone);
+  expect(panel.errors).toEqual([]);
+});
+
+it('shows on the test ledger why a plain payment fails, and pays the same person in one transaction', async () => {
+  const { state, recipient } = await withRegistration(organisation());
+  await openPanel(state);
+  await panel.click({ text: copy.attest });
+  await panel.click({ text: copy.compareLink });
+  await panel.click({ text: copy.todaySend });
+  await panel.waitText('op_no_destination', 20_000);
+  await pressHere(1, 0, [fill(copy.farfieldSend, { amount: '37.42' })]);
+  await panel.click({ selector: '#compare-farfield' });
+  await panel.waitText(copy.effectSummary, 20_000);
+  expect(await panel.run(drawnByMistake)).toEqual([]);
+  expect(opened.has(recipient)).toBe(true);
+  expect([...panel.errors, ...browser.refused]).toEqual([]);
+});
+
 it('never writes over a key that another tab saved in the meantime', async () => {
   const tab = browser.pages[0]!;
   await tab.goto(`${origin}/blank`);
@@ -233,15 +376,17 @@ it('offers the recorded run when the live network stops a step, and says there t
   await page.goto(`${origin}/blank`);
   await page.run(() => localStorage.clear());
   await page.goto(`${origin}/org.html`);
-  expect(await page.text()).not.toContain(copy.recordedRunLink);
-  // Friendbot has no canned answer, so the first setup step fails.
+  const offered = () => page.run(() => {
+    const a = document.querySelector<HTMLAnchorElement>('.recorded-run a');
+    return a && { href: a.href, tab: a.target };
+  });
+  expect(await offered()).toBeNull();
+  // Friendbot has no canned answer, so the first setup step fails; the first person can scan before that.
   await page.click({ selector: '#setup-start' });
-  await page.waitText(copy.recordedRunLink, 40_000);
+  await until(() => page.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code', 2_000);
+  await page.waitText(copy.recordedRun, 40_000);
   // It opens beside the panel, which keeps its state.
-  const target = await page.run((text) => {
-    const a = [...document.querySelectorAll('a')].find((link) => link.innerText === text)!;
-    return { href: a.href, tab: a.target };
-  }, copy.recordedRunLink);
+  const target = (await offered())!;
   expect(target).toEqual({ href: `${origin}/recorded.html`, tab: '_blank' });
   await page.goto(target.href);
   const label = 'Recorded run, 22 Dec 2026. Real testnet transactions, not live.';
