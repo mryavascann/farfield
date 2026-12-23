@@ -108,20 +108,12 @@ export function setupComplete(state: OrgState | null): boolean {
   return !!state && SETUP_STEPS.every((s) => state.setup.done.includes(s)) && !!state.setup.contractId;
 }
 
-export function guideSteps(state: OrgState | null, setupRunning = false) {
-  const registrations = state?.registrations ?? [];
-  const milestones = [
-    ['setup', setupComplete(state)],
-    ['register', registrations.length > 0],
-    ['attest', registrations.some((r) => r.status !== 'received')],
-    ['pay', registrations.some((r) => r.payments.some((p) => p.kind === 'opening'))],
-  ] as const;
-  const current = milestones.findIndex(([, done]) => !done);
-  return milestones.map(([id, done], index) => ({
-    // A recipient can register while the organisation is still being set up.
-    id, status: done ? 'done' as const
-      : index === current || (setupRunning && id === 'register') ? 'current' as const : 'upcoming' as const,
-  }));
+export type Step = 'register' | 'approve' | 'pay';
+
+/** The step that has work in it: someone to look at, then someone to pay, else the next person to register. */
+export function openStep(state: OrgState | null): Step {
+  const any = (status: RegistrationStatus) => !!state?.registrations.some((r) => r.status === status);
+  return any('received') ? 'approve' : any('attested') || any('paid') ? 'pay' : 'register';
 }
 
 // ---------------------------------------------------------------- persistence
@@ -450,6 +442,28 @@ export interface SelectionCheck {
   total: bigint;
   /** A problem with the selection as a whole. */
   overall?: 'empty' | 'usdc' | 'xlm';
+}
+
+/** What one press would pay, or undefined while an amount is missing or incomplete. */
+export function paymentTotal(amounts: readonly string[]): string | undefined {
+  let total = 0n;
+  for (const text of amounts) {
+    const parsed = parseAmount(text);
+    if (!parsed.ok) return undefined;
+    total += parsed.stroops;
+  }
+  return total > 0n ? displayUsdc(total) : undefined;
+}
+
+/** The newest payment and everyone in it. `together`: the transactions of one press count as one payment. */
+export function latestPayment(state: OrgState, together: readonly string[] = []): { amount: bigint; codes: string[] } | undefined {
+  const paid = byStatus(state, 'paid').flatMap((r) => r.payments.map((p) => ({ ...p, code: r.addressCode })));
+  let last = paid[0];
+  if (!last) return undefined;
+  for (const p of paid) if (p.at > last.at) last = p;
+  const { hash } = last;
+  const same = paid.filter((p) => p.hash === hash || (together.includes(hash) && together.includes(p.hash)));
+  return { amount: same.reduce((sum, p) => sum + toStroops(p.amount), 0n), codes: same.map((p) => p.code) };
 }
 
 /** Openings the contract's XLM still pays for. */

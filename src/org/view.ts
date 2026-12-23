@@ -15,15 +15,18 @@ import {
   canCompare,
   confirmedMissing,
   displayUsdc,
-  guideSteps,
+  latestPayment,
   ledgerTime,
+  openStep,
   openingCapacity,
+  paymentTotal,
   programmeNumbers,
   setupComplete,
   shortAddress,
   shortHash,
   type OrgState,
   type Registration,
+  type Step,
 } from './model';
 import { copy, fill, setupTransactionLabel, setupTransactionsSummary, trancheCount, validUntilLine } from './strings';
 
@@ -41,19 +44,30 @@ export interface ResultBlock {
   checking?: boolean;
 }
 
+export const STEPS: readonly Step[] = ['register', 'approve', 'pay'];
+export type View = Step | 'compare';
+
+/** The step in the address. `#manager` is what Pay was called in links from before. */
+function viewInAddress(): View | undefined {
+  const name = location.hash.slice(1);
+  return name === 'manager' ? 'pay' : ([...STEPS, 'compare'] as View[]).find((view) => view === name);
+}
+
 export interface Ui {
-  view: 'officer' | 'manager';
-  guideHidden: boolean;
+  view: View;
   setupRunning: boolean;
   stepStatus: Partial<Record<SetupStepId, StepStatus>>;
   resetPending: boolean;
   recovery?: Notice & { hash: string };
   /** The live network stopped the last step: point to the recorded run. */
   networkTrouble?: boolean;
-  defaultDraft?: string;
-  defaultError?: string;
+  /** The amount for everyone while it is being typed and is not one yet. */
+  amountDraft?: string;
   accountStatus: Record<string, 'checking' | 'open' | 'missing' | 'error'>;
-  officerNotice?: Notice;
+  notice?: Notice;
+  pasteDraft?: string;
+  /** The person brought forward on Approve; otherwise whoever came first. */
+  front?: string;
   inboxError: boolean;
   camera: { state: 'off' | 'starting' | 'on'; video?: HTMLVideoElement; error?: string };
   refDrafts: Record<string, string>;
@@ -78,10 +92,9 @@ export interface Ui {
   ledgerRef?: LedgerReference;
 }
 
-export function initialUi(): Ui {
+export function initialUi(state: OrgState | null): Ui {
   return {
-    view: location.hash === '#manager' ? 'manager' : 'officer',
-    guideHidden: false,
+    view: viewInAddress() ?? openStep(state),
     setupRunning: false,
     stepStatus: {},
     resetPending: false,
@@ -93,7 +106,8 @@ export function initialUi(): Ui {
     counters: { state: 'idle' },
     amountDrafts: {},
     amountErrors: {},
-    selected: new Set(),
+    // Whoever is approved is there to be paid.
+    selected: new Set(state ? byStatus(state, 'attested').map((r) => r.recipient) : []),
     sending: false,
     submitting: false,
     results: [],
@@ -106,17 +120,17 @@ export function initialUi(): Ui {
   };
 }
 
-/** Where the guide's button leads: the registration card, the comparison, or the row to pay. */
-export type GuideTarget = 'attest' | 'compare' | 'pay';
-
 export interface Handlers {
   startSetup(): void;
   requestReset(): void;
   cancelReset(): void;
   confirmReset(): void;
-  toggleGuide(): void;
-  showView(view: Ui['view']): void;
-  guide(target: GuideTarget): void;
+  showView(view: View): void;
+  openPractice(): void;
+  newPractice(): void;
+  nextPerson(): void;
+  bringForward(recipient: string): void;
+  pasteDraft(text: string): void;
   paste(text: string): void;
   startCamera(): void;
   stopCamera(): void;
@@ -124,8 +138,7 @@ export interface Handlers {
   attest(recipient: string): void;
   remove(recipient: string): void;
   refresh(): void;
-  defaultAmount(value: string): void;
-  applyDefault(): void;
+  sharedAmount(value: string): void;
   amountDraft(recipient: string, value: string): void;
   toggle(recipient: string, on: boolean): void;
   toggleAll(on: boolean): void;
@@ -146,6 +159,8 @@ export interface ViewModel {
   ui: Ui;
   storageOk: boolean;
   storageError?: string;
+  /** The phone beside the panel, and the code of its person once the panel has them. */
+  practice?: { open: boolean; registered?: string };
 }
 
 export function writeBusy(ui: Ui, state: OrgState | null): boolean {
@@ -168,9 +183,35 @@ function btn(text: string, onClick: () => void, opts: { primary?: boolean; disab
   if (opts.danger) b.classList.add('danger');
   if (opts.id) b.id = opts.id;
   b.disabled = !!opts.disabled;
-  b.addEventListener('click', onClick);
+  b.addEventListener('click', (e) => { if (!secondClick(e)) onClick(); });
   return b;
 }
+
+/**
+ * One press, one decision. After it the page changes, and the second click of a double click, or an
+ * Enter key that is still held down, would press whatever comes to lie there.
+ */
+const secondClick = (e: MouseEvent) => e.detail > 1;
+
+function submitOnce(form: HTMLFormElement, onSubmit: () => void): void {
+  form.addEventListener('click', (e) => { if (secondClick(e)) e.preventDefault(); });
+  form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    onSubmit();
+  });
+}
+
+/** A closed part of the page that stays as the person left it when the page is drawn again. */
+function disclosure(id: string, summary: string, content: Array<HTMLElement | null>, open = false): HTMLDetailsElement {
+  const box = el('details');
+  box.id = id;
+  box.open = open || ((document.getElementById(id) as HTMLDetailsElement | null)?.open ?? false);
+  box.append(el('summary', summary), ...content.filter((node): node is HTMLElement => !!node));
+  return box;
+}
+
+const hidden = (text: string) => el('span', text, 'visually-hidden');
 
 function para(text: string, role?: 'status' | 'alert', className?: string): HTMLParagraphElement {
   const p = el('p', text, className);
@@ -272,51 +313,53 @@ function estimateDate(ledger: number, ref: LedgerReference | undefined): string 
 
 // ---------------------------------------------------------------- page
 
-export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
+const siteUrl = (config: PanelConfig, page: string) => (config.served === 'hosted' ? page : `${SITE_URL}/${page}`);
+
+/** Nothing else is asked for while the setup has stopped or a reset waits for its answer. */
+const stopped = ({ state, ui }: ViewModel) => ui.resetPending || (!!state?.setup.error && !ui.setupRunning && !setupComplete(state));
+
+const heading = (view: View | 'start', text: string) => {
+  const h2 = el('h2', text);
+  h2.id = `${view}-title`;
+  h2.tabIndex = -1;
+  return h2;
+};
+
+/** Draws the page and returns the one thing to press on it, if there is one. */
+export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): HTMLElement | null {
   const active = document.activeElement as HTMLInputElement | null;
   const focusId = active?.id;
   const selection = active && 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null;
 
-  const header = el('header', undefined, 'panel-header');
-  const title = el('h1');
-  title.append(el('b', PRODUCT_NAME), ' ', el('span', copy.heading), ' ', el('span', copy.testnet, 'badge'));
-  header.append(title, para(copy.keysNote, undefined, 'keys-note'));
-
-  const body = el('div', undefined, 'panel-body');
+  const { state, ui } = vm;
   const sheet = el('div', undefined, 'panel-sheet');
   if (!vm.storageOk) {
     sheet.append(para(vm.storageError ?? copy.storageError, 'alert', 'notice error'));
-    body.append(sheet);
-    root.replaceChildren(header, body);
-    return;
+    root.replaceChildren(drawHeader(vm, h), sheet);
+    return null;
   }
-  const pending = vm.ui.submitting ? undefined : vm.state?.pending;
+  const pending = ui.submitting ? undefined : state?.pending;
   const result = pending ? {
-    text: fill(copy.pendingCodes, { codes: pending.items.map((it) => vm.state?.registrations.find((r) => r.recipient === it.recipient)?.addressCode).join(', ') }),
+    text: fill(copy.pendingCodes, { codes: pending.items.map((it) => state?.registrations.find((r) => r.recipient === it.recipient)?.addressCode).join(', ') }),
     kind: 'status' as const, hash: pending.hash,
-  } : vm.ui.recovery;
+  } : ui.recovery;
   if (result) {
     const p = notice(result)!;
     p.append(' ', txLink(vm.config, result.hash));
     sheet.append(p);
   }
-  if (vm.ui.networkTrouble) {
+  if (ui.networkTrouble) {
     const p = para(`${copy.recordedRun} `, 'status', 'notice recorded-run');
-    p.append(link(copy.recordedRunLink, vm.config.served === 'hosted' ? RECORDED_PAGE : `${SITE_URL}/${RECORDED_PAGE}`));
+    p.append(link(copy.recordedRunLink, siteUrl(vm.config, RECORDED_PAGE)));
     sheet.append(p);
   }
-  const side = el('div', undefined, 'panel-side');
-  side.append(drawGuide(vm, h));
-  body.append(side, sheet);
-  if (setupComplete(vm.state)) {
-    const foot = el('div', undefined, 'panel-foot');
-    foot.append(drawSetup(vm, h), para(copy.sharedNote, undefined, 'shared-note'));
-    sheet.append(drawViews(vm, h));
-    body.append(foot);
-  } else {
-    sheet.append(drawSetup(vm, h));
-  }
-  root.replaceChildren(header, body);
+  const reset = drawResetConfirm(vm, h);
+  if (reset) sheet.append(reset);
+  const said = notice(ui.notice);
+  if (said) sheet.append(said);
+  sheet.append(!state ? drawStart(vm, h) : { register: drawRegister, approve: drawApprove, pay: drawPay, compare: drawCompare }[ui.view](vm, h));
+  const setup = drawSetup(vm, h);
+  root.replaceChildren(drawHeader(vm, h), ...(setup ? [setup] : []), sheet);
 
   if (focusId) {
     const again = document.getElementById(focusId) as HTMLInputElement | null;
@@ -331,299 +374,290 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): void {
       }
     }
   }
+  return root.querySelector<HTMLElement>('.primary:not(:disabled)');
 }
 
-function drawSetup(vm: ViewModel, h: Handlers): HTMLElement {
+function drawHeader(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui, config } = vm;
-  const complete = setupComplete(state);
-  const section = el('section', undefined, complete ? 'setup setup-complete' : 'setup');
-  section.setAttribute('aria-labelledby', 'setup-title');
-  const heading = el('h2', complete ? copy.contract : copy.setupTitle);
-  heading.id = 'setup-title';
-  heading.tabIndex = -1;
-  section.append(heading);
-
-  if (!complete) section.append(para(copy.setupIntro, undefined, 'setup-intro'));
-  else if (state?.setup.contractId) {
-    const c = state.setup.contractId;
-    const p = el('p', undefined, 'contract-id');
-    p.append(el('code', c), ' ', link(copy.contractLink, explorerContractUrl(config, c)));
-    section.append(para(copy.setupDone, 'status', 'setup-done'), p);
-  }
-
-  const done = state?.setup.done ?? [];
-  const started = !!state;
-  if (started && !complete) {
-    const list = el('ol', undefined, 'steps');
-    let finished = 0;
-    for (const step of SETUP_STEPS) {
-      const status: StepStatus = ui.stepStatus[step] ?? (done.includes(step) ? 'done' : state?.setup.error?.step === step ? 'failed' : 'pending');
-      if (status === 'done' || status === 'skipped') finished++;
-      const li = el('li', undefined, `step step-${status}`);
-      li.append(el('span', copy.steps[step], 'step-label'), ' ');
-      const statusText = {
-        pending: copy.stepPending, running: copy.stepRunning, done: copy.stepDone, failed: copy.stepFailed, skipped: copy.stepSkipped,
-      }[status];
-      li.append(el('span', `${statusText}${status === 'pending' || status === 'running' ? ` · ${fill(copy.stepSeconds, { seconds: SETUP_STEP_SECONDS[step] })}` : ''}`, 'step-status'));
-      list.append(li);
-    }
-    const bar = el('div', undefined, 'setup-progress');
-    bar.setAttribute('aria-hidden', 'true');
-    const fillBar = el('span');
-    fillBar.style.width = `${Math.round((finished / SETUP_STEPS.length) * 100)}%`;
-    bar.append(fillBar);
-    section.append(bar, list);
-    const live = para(ui.setupRunning ? fill(copy.setupRunning, { seconds: remainingSetupSeconds(done) }) : '', 'status', ui.setupRunning ? 'loading' : undefined);
-    section.append(live);
-  }
-  if (state) {
-    const txs = Object.entries(state.setup.txs);
-    if (txs.length) {
-      const list = el('ul', undefined, 'tx-list');
-      for (const [id, hash] of txs) {
-        const li = el('li', `${setupTransactionLabel(id)}: `);
-        li.append(txLink(config, hash));
-        list.append(li);
-      }
-      const details = el('details');
-      details.open = !complete;
-      details.append(el('summary', setupTransactionsSummary(txs.length)), list);
-      section.append(details);
-    }
-  }
-  if (state?.setup.error && !ui.setupRunning) {
-    section.append(
-      para(fill(copy.setupFailed, { step: copy.steps[state.setup.error.step], message: state.setup.error.message }), 'alert', 'notice error'),
-      btn(copy.setupRetry, h.startSetup, { primary: true, id: 'setup-retry' }),
-      para(copy.setupRetryNote, undefined, 'hint'),
-    );
-  } else if (!started) {
-    section.append(btn(copy.setupStart, h.startSetup, { primary: true, id: 'setup-start', disabled: ui.setupRunning }));
-  }
-
-  if (state && !ui.setupRunning) {
-    const disabled = writeBusy(ui, state);
-    if (ui.resetPending) {
-      const box = el('div', undefined, 'confirm');
-      box.setAttribute('role', 'group');
-      box.setAttribute('aria-label', copy.reset);
-      box.append(para(copy.resetWarning), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm', disabled }), btn(copy.cancel, h.cancelReset, { id: 'reset-cancel' }));
-      section.append(box);
-    } else {
-      section.append(btn(copy.reset, h.requestReset, { id: 'reset', disabled }));
-    }
-  }
-  return section;
-}
-
-function drawGuide(vm: ViewModel, h: Handlers): HTMLElement {
-  const section = el('section', undefined, vm.ui.guideHidden ? undefined : 'setup demo-guide');
-  section.setAttribute('aria-label', copy.guideTitle);
-  const toggle = btn(vm.ui.guideHidden ? copy.guideShow : copy.guideHide, h.toggleGuide, { id: 'guide-toggle' });
-  toggle.setAttribute('aria-expanded', String(!vm.ui.guideHidden));
-  if (vm.ui.guideHidden) {
-    section.append(toggle);
-    return section;
-  }
-
-  const { state, ui, config } = vm;
-  const recipientLink = () => {
-    const a = link(copy.openRecipient, config.served === 'hosted' ? config.recipientUrl ?? 'recipient.html' : '/');
-    a.id = 'guide-recipient';
-    return a;
-  };
-  const go = (target: GuideTarget) => btn({ attest: copy.goOfficer, compare: copy.goCompare, pay: copy.goManager }[target],
-    () => h.guide(target), { id: 'guide-go' });
-  const attested = state ? byStatus(state, 'attested') : [];
-  const comparable = attested.some((r) => canCompare(r, ui.accountStatus[r.recipient]));
-  const steps = guideSteps(state, ui.setupRunning);
-  if (state && steps.every((step) => step.status === 'done')) {
-    const received = byStatus(state, 'received').length > 0;
-    const compared = state.registrations.some((r) => confirmedMissing(r.comparison) && r.payments.length > 0);
-    section.classList.add('guide-complete');
-    section.append(para(compared ? copy.guideCompared
-      : comparable || received ? copy.guidePaid : `${copy.guidePaid} ${copy.guideAnother[config.served]}`));
-    if (comparable || received) section.append(go(comparable ? 'compare' : 'attest'));
-    section.append(toggle);
-    return section;
-  }
-
-  const list = el('ol', undefined, 'guide-steps');
-  for (const { id, status } of steps) {
-    const step = id === 'pay' && (comparable || !attested.length) ? copy.guideCompare : copy.guide[id];
-    const waiting = id === 'register' && ui.setupRunning && state?.registrations.at(-1);
-    const item = el('li', undefined, `guide-step guide-${status}`);
-    item.append(el('strong', step.title, 'guide-title'), el('span', copy.guideStatus[status], 'guide-status'), para(waiting ? fill(copy.guideWaiting, { code: waiting.addressCode })
-      : id === 'register' && ui.setupRunning ? copy.guideWhileRunning : step.description));
-    if (status === 'current') {
-      item.setAttribute('aria-current', 'step');
-      if (id === 'setup') {
-        if (!ui.setupRunning) item.append(btn(copy.goSetup, () => document.getElementById('setup-title')?.focus(), { id: 'guide-go' }));
-      } else if (id === 'register') {
-        item.append(config.served === 'kiosk' && !ui.setupRunning
-          ? btn(copy.goOfficer, () => h.showView('officer'), { id: 'guide-go' }) : recipientLink());
-      } else item.append(go(id === 'attest' ? 'attest' : comparable ? 'compare' : 'pay'));
-    }
-    list.append(item);
-  }
-  section.append(list, toggle);
-  return section;
-}
-
-function drawViews(vm: ViewModel, h: Handlers): HTMLElement {
-  const wrap = el('div', undefined, 'views');
-  const nav = el('nav');
-  nav.setAttribute('aria-label', copy.viewsLabel);
-  const officer = btn(copy.officerTab, () => h.showView('officer'), { id: 'tab-officer' });
-  const manager = btn(copy.managerTab, () => h.showView('manager'), { id: 'tab-manager' });
-  officer.setAttribute('aria-pressed', String(vm.ui.view === 'officer'));
-  manager.setAttribute('aria-pressed', String(vm.ui.view === 'manager'));
-  nav.append(officer, manager);
-  wrap.append(nav, vm.ui.view === 'officer' ? drawOfficer(vm, h) : drawManager(vm, h));
-  return wrap;
-}
-
-// ---------------------------------------------------------------- officer
-
-function phoneQr(url: string): HTMLElement {
-  const qr = qrcode(0, 'M');
-  qr.addData(url, 'Byte');
-  qr.make();
-  const cell = 6;
-  const image = el('img');
-  image.src = qr.createDataURL(cell, 4 * cell);
-  image.alt = fill(copy.phoneQr, { url });
-  image.className = 'phone-qr';
-  const figure = el('figure');
-  figure.append(image, el('figcaption', url));
-  return figure;
-}
-
-function drawPhone(config: PanelConfig): HTMLElement {
-  const box = el('div', undefined, 'phone-registration');
+  const header = el('header', undefined, 'panel-header');
+  const title = el('h1');
+  const brand = el('b', PRODUCT_NAME);
   if (config.served === 'hosted') {
-    box.append(link(copy.phoneHosted, config.recipientUrl ?? 'recipient.html'));
-    return box;
-  }
-
-  const [first, ...other] = config.recipientUrls;
-  box.append(el('h3', copy.phoneTitle));
-  if (first) {
-    box.append(para(copy.phoneIntro), phoneQr(first));
-    if (other.length) {
-      const details = el('details');
-      details.id = 'phone-other-addresses';
-      details.open = (document.getElementById(details.id) as HTMLDetailsElement | null)?.open ?? false;
-      details.append(el('summary', copy.phoneOther), ...other.map(phoneQr));
-      box.append(details);
+    const home = el('a');
+    home.href = './';
+    home.append(brand);
+    title.append(home);
+  } else title.append(brand);
+  title.append(' ', el('span', copy.testnet, 'badge'));
+  header.append(title);
+  if (state && vm.storageOk) {
+    const nav = el('nav', undefined, 'panel-steps');
+    nav.setAttribute('aria-label', copy.stepsLabel);
+    const waiting: Partial<Record<Step, number>> = { approve: byStatus(state, 'received').length, pay: byStatus(state, 'attested').length };
+    for (const [i, step] of STEPS.entries()) {
+      const b = btn('', () => h.showView(step), { id: `step-${step}` });
+      b.append(el('span', String(i + 1), 'step-number'), el('span', copy.stepNames[step], 'step-name'));
+      const count = waiting[step];
+      if (count) {
+        const mark = el('span', String(count), 'step-count');
+        mark.setAttribute('aria-hidden', 'true');
+        b.append(mark, hidden(`, ${fill(copy.waitingCount, { count })}`));
+      }
+      if (ui.view === step) b.setAttribute('aria-current', 'step');
+      nav.append(b);
     }
-  } else {
-    box.append(para(copy.phoneNoAddress));
+    header.append(nav);
   }
-  box.append(link(copy.phoneSameDevice, '/'));
+  header.append(drawMenu(vm, h));
+  return header;
+}
+
+function drawMenu(vm: ViewModel, h: Handlers): HTMLElement {
+  const { state, ui, config } = vm;
+  const list = el('div', undefined, 'menu-list');
+  list.append(link(copy.howItWorks, siteUrl(config, 'details.html')), link(copy.recordedRunLink, siteUrl(config, RECORDED_PAGE)));
+  if (state && vm.storageOk) {
+    list.append(btn(copy.compareLink, () => h.showView('compare'), { id: 'open-compare' }));
+    if (state.setup.contractId) list.append(link(copy.contractLink, explorerContractUrl(config, state.setup.contractId)));
+    if (setupComplete(state) && Object.keys(state.setup.txs).length) list.append(setupTransactions(vm));
+    if (!ui.setupRunning) list.append(btn(copy.reset, h.requestReset, { id: 'reset', disabled: writeBusy(ui, state) || ui.resetPending }));
+  }
+  list.append(para(copy.keysNote, undefined, 'keys-note'));
+  const menu = disclosure('menu', copy.menu, [list]);
+  menu.className = 'menu';
+  return menu;
+}
+
+function setupTransactions({ state, config }: ViewModel): HTMLElement {
+  const txs = Object.entries(state!.setup.txs);
+  const list = el('ul', undefined, 'tx-list');
+  for (const [id, hash] of txs) {
+    const li = el('li', `${setupTransactionLabel(id)}: `);
+    li.append(txLink(config, hash));
+    list.append(li);
+  }
+  return disclosure('setup-transactions', setupTransactionsSummary(txs.length), [list]);
+}
+
+function drawResetConfirm({ state, ui }: ViewModel, h: Handlers): HTMLElement | null {
+  if (!state || !ui.resetPending || ui.setupRunning) return null;
+  const box = el('div', undefined, 'confirm');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', copy.reset);
+  box.append(para(copy.resetWarning), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm', disabled: writeBusy(ui, state) }),
+    btn(copy.cancel, h.cancelReset, { id: 'reset-cancel' }));
   return box;
 }
 
-function drawOfficer(vm: ViewModel, h: Handlers): HTMLElement {
-  const { state, ui, config } = vm;
-  const s = state!;
-  const section = el('section', undefined, 'officer');
-  section.setAttribute('aria-labelledby', 'officer-title');
-  const heading = el('h2', copy.officerTitle);
-  heading.id = 'officer-title';
-  heading.tabIndex = -1;
-  section.append(heading);
+// ---------------------------------------------------------------- first visit and setup
 
-  // new registrations
-  const received = byStatus(s, 'received');
-  section.append(el('h3', `${copy.newTitle} (${received.length})`));
-  if (!received.length) section.append(para(copy.noNew, undefined, 'empty'));
-  const list = el('ul', undefined, 'cards');
-  const numbers = programmeNumbers(s, ui.refDrafts, vm.config.served === 'hosted');
-  for (const r of received) list.append(drawReceived(r, numbers[r.recipient]!, vm, h));
-  if (received.length) section.append(list);
+function drawStart(vm: ViewModel, h: Handlers): HTMLElement {
+  const section = el('section', undefined, 'start');
+  section.setAttribute('aria-labelledby', 'start-title');
+  const title = heading('start', '');
+  copy.startTitle.forEach((line, i) => title.append(...(i ? [' '] : []), el('span', line)));
+  section.append(title, para(copy.startText, undefined, 'lead'),
+    btn(copy.setupStart, h.startSetup, { primary: true, id: 'setup-start', disabled: vm.ui.setupRunning }),
+    para(copy.startNote, undefined, 'small'), disclosure('start-details', copy.details, [para(copy.setupIntro, undefined, 'hint')]));
+  return section;
+}
 
-  // intake
-  const arrivals = el('div', undefined, 'arrivals');
-  arrivals.append(drawPhone(config), para(config.served === 'kiosk' ? copy.inboxKiosk : copy.inboxHosted, undefined, 'hint'));
-  if (ui.inboxError) arrivals.append(para(copy.inboxKioskError, 'status', 'notice'));
-  const intake = el('div', undefined, 'intake');
-  const form = el('form');
-  const area = el('textarea');
-  area.rows = 3;
-  area.spellcheck = false;
-  area.autocomplete = 'off';
-  area.setAttribute('autocapitalize', 'none');
-  const submit = el('button', copy.pasteAdd);
-  submit.type = 'submit';
-  form.append(field('paste-token', copy.pasteLabel, area), submit);
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    h.paste(area.value);
+/** The setup runs behind the first steps: a line and the time left, and only an error asks for attention. */
+function drawSetup(vm: ViewModel, h: Handlers): HTMLElement | null {
+  const { state, ui } = vm;
+  if (!state) return null;
+  if (setupComplete(state)) return para(copy.setupDone, 'status', 'visually-hidden');
+  const { done, error } = state.setup;
+  const section = el('section', undefined, 'setup');
+  section.id = 'setup';
+  section.setAttribute('aria-label', copy.setupTitle);
+  const list = el('ol', undefined, 'steps');
+  let finished = 0;
+  for (const step of SETUP_STEPS) {
+    const status: StepStatus = ui.stepStatus[step] ?? (done.includes(step) ? 'done' : error?.step === step ? 'failed' : 'pending');
+    if (status === 'done' || status === 'skipped') finished++;
+    const li = el('li', undefined, `step step-${status}`);
+    li.append(el('span', copy.steps[step], 'step-label'), ' ');
+    const statusText = {
+      pending: copy.stepPending, running: copy.stepRunning, done: copy.stepDone, failed: copy.stepFailed, skipped: copy.stepSkipped,
+    }[status];
+    li.append(el('span', `${statusText}${status === 'pending' || status === 'running' ? ` · ${fill(copy.stepSeconds, { seconds: SETUP_STEP_SECONDS[step] })}` : ''}`, 'step-status'));
+    list.append(li);
+  }
+  const bar = el('div', undefined, 'setup-progress');
+  bar.setAttribute('aria-hidden', 'true');
+  const fillBar = el('span');
+  fillBar.style.width = `${Math.round((finished / SETUP_STEPS.length) * 100)}%`;
+  bar.append(fillBar);
+  section.append(bar);
+  if (error && !ui.setupRunning) {
+    section.classList.add('setup-stopped');
+    section.append(para(fill(copy.setupFailed, { step: copy.steps[error.step], message: error.message }), 'alert', 'notice error'),
+      btn(copy.setupRetry, h.startSetup, { primary: !ui.resetPending, id: 'setup-retry' }), para(copy.setupRetryNote, undefined, 'hint'));
+  } else section.append(para(fill(copy.setupRunning, { seconds: remainingSetupSeconds(done) }), 'status', 'loading'));
+  section.append(disclosure('setup-details', copy.details, [list, ...(Object.keys(state.setup.txs).length ? [setupTransactions(vm)] : [])]));
+  return section;
+}
+
+/** Seconds until `step` of the setup is done, as the setup's own estimates go. */
+function readyIn({ state }: ViewModel, step?: SetupStepId): HTMLElement {
+  const until = step ? SETUP_STEPS.slice(0, SETUP_STEPS.indexOf(step) + 1) : SETUP_STEPS;
+  const seconds = until.filter((s) => !state!.setup.done.includes(s)).reduce((sum, s) => sum + SETUP_STEP_SECONDS[s], 0);
+  return para(fill(copy.readyIn, { seconds }), undefined, 'hint ready-in');
+}
+
+// ---------------------------------------------------------------- register
+
+const qrImages = new Map<string, string>();
+
+function phoneQr(url: string): HTMLElement {
+  let source = qrImages.get(url);
+  if (!source) {
+    const qr = qrcode(0, 'M');
+    qr.addData(url, 'Byte');
+    qr.make();
+    const cell = 12;
+    source = qr.createDataURL(cell, 4 * cell);
+    qrImages.set(url, source);
+  }
+  const image = el('img');
+  image.src = source;
+  image.alt = fill(copy.phoneQr, { url });
+  image.className = 'phone-qr';
+  const figure = el('figure', undefined, 'phone-address');
+  figure.append(image, el('figcaption', url.replace(/^https:\/\//, '')));
+  return figure;
+}
+
+/** What happens on their phone, in three small drawings. */
+const PHONE_DRAWINGS = {
+  page: '<path class="ink" d="M15 21h26M15 29h26M15 37h16"/><rect class="sun" x="14" y="66" width="28" height="12" rx="3"/>',
+  wifi: '<path class="ink" d="M13 46a21 21 0 0 1 30 0M18.500 52.500a13.500 13.500 0 0 1 19 0"/><circle class="dot" cx="28" cy="60" r="3.500"/>',
+  plane: '<path class="dot" d="M28 29c2 0 3 2.500 3 5.500V43l15 9v4.500l-15-4.500v9l4.500 3.500V68L28 66l-7.500 2v-3.500L25 61v-9l-15 4.500V52l15-9v-8.500c0-3 1-5.500 3-5.500z"/>',
+  code: '<rect class="sun" x="12" y="27" width="32" height="32" rx="2"/><path class="dot" d="M16 31h8v8h-8zM32 31h8v8h-8zM16 47h8v8h-8zM28 43h4v4h-4zM34 45h6v4h-6zM30 51h4v4h-4zM36 52h4v3h-4zM26 31h3v6h-3z"/><path class="ink" d="M16 68h24"/>',
+};
+const PICTURES = { hosted: ['page', 'plane', 'code'], kiosk: ['wifi', 'page', 'code'] } as const;
+
+function pictures(served: PanelConfig['served']): HTMLElement {
+  const list = el('ol', undefined, 'phone-pictures');
+  PICTURES[served].forEach((drawing, i) => {
+    const li = el('li');
+    const picture = el('span', undefined, 'phone-picture');
+    picture.setAttribute('aria-hidden', 'true');
+    picture.innerHTML = `<svg viewBox="0 0 56 92"><rect class="phone" x="4" y="3" width="48" height="86" rx="8"/>${PHONE_DRAWINGS[drawing]}</svg>`;
+    li.append(picture, el('span', copy.pictures[served][i]));
+    list.append(li);
   });
-  intake.append(form);
-  const cam = el('div', undefined, ui.camera.state === 'off' && !ui.camera.error ? 'camera' : 'camera camera-open');
-  if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start' }));
+  return list;
+}
+
+function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
+  const { ui, config, practice } = vm;
+  const section = el('section', undefined, 'register');
+  section.setAttribute('aria-labelledby', 'register-title');
+  if (practice?.open) {
+    // The phone beside it is the one thing to use now.
+    section.classList.add('at-the-phone');
+    section.append(heading('register', practice.registered ? copy.practiceDone : copy.practiceTitle));
+    if (practice.registered) section.append(btn(copy.practiceNew, h.newPractice, { primary: !stopped(vm), id: 'practice-new' }));
+    else section.append(para(copy.practiceText, undefined, 'lead'));
+    return section;
+  }
+
+  const recipientPage = config.served === 'hosted' ? config.recipientUrl ?? 'recipient.html' : '/';
+  const [first, ...other] = config.served === 'hosted' ? [new URL(recipientPage, location.href).href] : config.recipientUrls;
+  if (first) section.append(phoneQr(first));
+  else section.append(para(copy.phoneNoAddress, undefined, 'phone-address empty'));
+
+  const side = el('div', undefined, 'register-side');
+  side.append(heading('register', copy.registerTitle), pictures(config.served));
+  if (config.served === 'kiosk') side.append(para(copy.inboxKiosk, undefined, 'arrives'));
+  if (ui.inboxError) side.append(para(copy.inboxKioskError, 'status', 'notice'));
+  const cam = el('div', undefined, ui.camera.state === 'off' ? 'camera' : 'camera camera-open');
+  // Phones on the kiosk's own network hand their code over by themselves; elsewhere the camera reads it.
+  if (ui.camera.state === 'off') cam.append(btn(copy.scan, h.startCamera, { id: 'scan-start', primary: config.served === 'hosted' && !stopped(vm) }));
   else {
     if (ui.camera.video) cam.append(ui.camera.video);
     cam.append(para(ui.camera.state === 'starting' ? copy.scanStarting : copy.scanHint, 'status', ui.camera.state === 'starting' ? 'loading' : 'hint'), btn(copy.scanStop, h.stopCamera, { id: 'scan-stop' }));
   }
   if (ui.camera.error) cam.append(para(ui.camera.error, 'alert', 'notice error'));
-  intake.append(cam);
-  arrivals.append(intake);
-  const live = notice(ui.officerNotice);
-  if (live) arrivals.append(live);
-  section.append(arrivals);
+  side.append(cam, btn(copy.practiceOpen, h.openPractice, { id: 'practice-open' }));
+
+  const form = el('form', undefined, 'paste');
+  const area = el('textarea');
+  area.rows = 3;
+  area.spellcheck = false;
+  area.autocomplete = 'off';
+  area.setAttribute('autocapitalize', 'none');
+  area.value = ui.pasteDraft ?? '';
+  area.addEventListener('input', () => h.pasteDraft(area.value));
+  const submit = el('button', copy.pasteAdd);
+  submit.type = 'submit';
+  form.append(field('paste-token', copy.pasteLabel, area), submit);
+  submitOnce(form, () => h.paste(area.value));
+  const open = link(copy.openRecipient, recipientPage);
+  open.id = 'open-recipient';
+  side.append(disclosure('register-details', copy.details, [form, open,
+    para(config.served === 'kiosk' ? copy.phoneWifi : copy.inboxHosted, undefined, 'hint'),
+    other.length ? disclosure('phone-other-addresses', copy.phoneOther, other.map(phoneQr)) : null]));
+  section.append(side);
+  return section;
+}
+
+// ---------------------------------------------------------------- approve
+
+function drawApprove(vm: ViewModel, h: Handlers): HTMLElement {
+  const { ui } = vm;
+  const s = vm.state!;
+  const section = el('section', undefined, 'approve');
+  section.setAttribute('aria-labelledby', 'approve-title');
+  const received = byStatus(s, 'received');
+  const front = received.find((r) => r.recipient === ui.front) ?? received[0];
+  if (front) {
+    const numbers = programmeNumbers(s, ui.refDrafts, vm.config.served === 'hosted');
+    section.append(heading('approve', copy.approveTitle), drawReceived(front, numbers[front.recipient]!, vm, h));
+    if (received.length > 1) {
+      const others = el('div', undefined, 'also-waiting');
+      others.append(el('span', copy.alsoWaiting));
+      for (const r of received) {
+        if (r === front) continue;
+        const b = btn(r.addressCode, () => h.bringForward(r.recipient), { id: idFor('front', r.recipient) });
+        b.classList.add('code');
+        b.setAttribute('aria-label', fill(copy.showWaiting, { code: r.addressCode }));
+        others.append(b);
+      }
+      section.append(others);
+    }
+  } else {
+    const pay = byStatus(s, 'attested').length > 0;
+    section.classList.add('nobody');
+    section.append(heading('approve', copy.noneWaiting), btn(pay ? copy.goPay : copy.registerSomeone,
+      () => h.showView(pay ? 'pay' : 'register'), { primary: !stopped(vm), id: pay ? 'go-pay' : 'go-register' }));
+  }
 
   const attested = byStatus(s, 'attested');
-  section.append(el('h3', `${copy.attestedTitle} (${attested.length})`));
-  if (!attested.length) section.append(para(copy.noAttested, undefined, 'empty'));
-  else {
-    const ul = el('ul', undefined, 'plain');
+  if (attested.length) {
+    const ul = el('ul', undefined, 'plain approved');
     for (const r of attested) {
-      const li = el('li', fill(copy.attestedLine, { code: r.addressCode, ref: r.ref ?? '' }));
-      li.append(' ', btn(copy.removeApproval, () => h.remove(r.recipient), { id: idFor('remove', r.recipient), disabled: writeBusy(ui, s) }));
+      const li = el('li');
+      withCode(li, fill(copy.attestedLine, { code: r.addressCode, ref: r.ref ?? '' }), r.addressCode);
+      const remove = btn(copy.removeApproval, () => h.remove(r.recipient), { id: idFor('remove', r.recipient), disabled: writeBusy(ui, s) });
+      remove.append(hidden(` ${r.addressCode}`));
+      li.append(' ', remove);
       ul.append(li);
     }
-    section.append(ul);
+    section.append(disclosure('approved', `${copy.attestedTitle} (${attested.length})`, [ul]));
   }
   return section;
 }
 
-function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handlers): HTMLLIElement {
+function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handlers): HTMLElement {
   const { ui } = vm;
-  const li = el('li', undefined, 'card');
-  li.id = idFor('card', r.recipient);
+  const card = el('div', undefined, 'person');
+  card.id = idFor('card', r.recipient);
   const ask = el('p', undefined, 'ask-code');
-  const text = fill(copy.askCode, { code: r.addressCode });
-  const at = text.indexOf(r.addressCode);
-  // The question mark stays with the digits, on their line and in their size.
-  const asked = el('span', undefined, 'asked');
-  asked.append(el('strong', r.addressCode, 'code'), text.slice(at + r.addressCode.length));
-  ask.append(text.slice(0, at), asked);
-  const person = el('div', undefined, 'person');
-  person.append(ask);
-  const meta = el('p', undefined, 'meta');
-  meta.append(fill(copy.address, { address: shortAddress(r.recipient) }), ' · ', copy.source[r.source]);
-  meta.title = r.recipient;
-  person.append(meta, para(validUntilLine(r.validUntilLedger, estimateDate(r.validUntilLedger, ui.ledgerRef)), undefined, 'meta'));
-  li.append(person);
-
-  const inspector = el('div', undefined, 'inspector');
-  inspector.append(el('h4', copy.inspectorTitle));
-  const lines = el('ul', undefined, 'plain');
-  for (const t of [copy.signedTrust, copy.signedAmount, copy.signedSender, copy.signedOrg]) {
-    const line = el('li', undefined, t === copy.signedTrust ? 'signed-yes' : undefined);
-    const at = t.indexOf(': ') + 2;
-    line.append(t.slice(0, at), el('b', t.slice(at)));
-    lines.append(line);
-  }
-  inspector.append(lines);
-  const raw = el('details');
-  const token = el('p', r.token, 'token');
-  raw.append(el('summary', copy.rawToken), token);
-  inspector.append(raw);
-  li.append(inspector);
+  ask.append(el('strong', r.addressCode, 'code'));
+  card.append(ask);
 
   const form = el('form', undefined, 'attest');
   const id = idFor('ref', r.recipient);
@@ -635,23 +669,37 @@ function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handler
   err.setAttribute('aria-live', 'polite');
   input.setAttribute('aria-describedby', `${id}-hint ${err.id}`);
   f.append(err);
+  const submit = el('button', copy.attest);
+  submit.type = 'submit';
+  if (!stopped(vm)) submit.className = 'primary';
+  submit.id = idFor('attest', r.recipient);
+  // The field officer's signature names the contract, which the setup may still be putting on the ledger.
+  submit.disabled = !vm.state!.setup.contractId;
+  form.append(f, submit);
+  if (submit.disabled && ui.setupRunning) form.append(readyIn(vm, 'deploy'));
+  submitOnce(form, () => h.attest(r.recipient));
+  card.append(form);
+
+  const lines = el('ul', undefined, 'plain');
+  for (const t of [copy.signedTrust, copy.signedAmount, copy.signedSender, copy.signedOrg]) {
+    const line = el('li', undefined, t === copy.signedTrust ? 'signed-yes' : undefined);
+    const at = t.indexOf(': ') + 2;
+    line.append(t.slice(0, at), el('b', t.slice(at)));
+    lines.append(line);
+  }
+  const meta = el('p', undefined, 'meta');
+  meta.append(fill(copy.address, { address: shortAddress(r.recipient) }), ' · ', copy.source[r.source]);
+  meta.title = r.recipient;
   const hashLine = el('p', undefined, 'claim-hash');
   hashLine.id = idFor('hash', r.recipient);
   hashLine.setAttribute('aria-live', 'polite');
-  const submit = el('button', copy.attest);
-  submit.type = 'submit';
-  submit.className = 'primary';
-  submit.id = idFor('attest', r.recipient);
-  form.append(f, hashLine, submit);
-  // One decision per press: after the first, the next person's button may sit under the same pointer or key.
-  submit.addEventListener('click', (e) => { if (e.detail > 1) e.preventDefault(); });
-  form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); });
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    h.attest(r.recipient);
-  });
-  li.append(form);
-  return li;
+  const signed = el('div', undefined, 'inspector');
+  signed.append(para(copy.signedShort, undefined, 'signed-short'),
+    disclosure('approve-details', copy.details, [el('h3', copy.inspectorTitle), lines, meta,
+      para(validUntilLine(r.validUntilLedger, estimateDate(r.validUntilLedger, ui.ledgerRef)), undefined, 'meta'), hashLine,
+      disclosure('raw-token', copy.rawToken, [el('p', r.token, 'token')])]));
+  card.append(signed);
+  return card;
 }
 
 /** Fill the claim-hash line of a card without a redraw (called while typing). */
@@ -670,15 +718,209 @@ export function showClaimHash(recipient: string, hash: string | null, error?: st
   line.append(el('b', fill(copy.claimHash, { hash: shortHash(hash) })), ' ', el('span', copy.hashNote, 'hint'));
 }
 
-// ---------------------------------------------------------------- manager
+// ---------------------------------------------------------------- pay
+
+/** What a person is paid unless a different amount was typed for them. */
+export const sharedAmount = (ui: Ui, state: OrgState): string => ui.amountDraft ?? state.defaultAmount;
+
+/** What the button pays: everyone who is selected, each their amount. */
+function selectedTotal(ui: Ui, state: OrgState): string | undefined {
+  return paymentTotal(byStatus(state, 'attested').filter((r) => ui.selected.has(r.recipient))
+    .map((r) => ui.amountDrafts[r.recipient] ?? sharedAmount(ui, state)));
+}
+const payLabel = (total: string | undefined) => (total ? fill(copy.paySelected, { total }) : copy.payIncomplete);
+
+/** Carry a typed amount to the button and to the people who get it, without a redraw. */
+export function showAmounts(ui: Ui, state: OrgState): void {
+  const button = document.getElementById('send-selected');
+  if (button) button.textContent = payLabel(selectedTotal(ui, state));
+  const shared = sharedAmount(ui, state);
+  for (const r of state.registrations) {
+    for (const [kind, drafts] of [['amt', ui.amountDrafts], ['tranche', ui.trancheDrafts]] as const) {
+      const input = document.getElementById(idFor(kind, r.recipient)) as HTMLInputElement | null;
+      if (input && drafts[r.recipient] === undefined) input.value = shared;
+    }
+  }
+}
+
+function drawPay(vm: ViewModel, h: Handlers): HTMLElement {
+  const s = vm.state!;
+  const ready = byStatus(s, 'attested');
+  const paid = byStatus(s, 'paid');
+  const section = el('section', undefined, 'pay');
+  section.setAttribute('aria-labelledby', 'pay-title');
+  if (ready.length) section.append(...drawReady(ready, vm, h));
+  else if (paid.length) section.append(...drawPaidNow(vm, h));
+  else {
+    const waiting = byStatus(s, 'received').length > 0;
+    section.classList.add('nobody');
+    section.append(heading('pay', copy.noReady), btn(waiting ? copy.goApprove : copy.registerSomeone,
+      () => h.showView(waiting ? 'approve' : 'register'), { primary: !stopped(vm), id: waiting ? 'go-approve' : 'go-register' }));
+  }
+  const results = drawResults(vm);
+  if (results) section.append(results);
+  const again = drawPaid(vm, h, !ready.length);
+  if (again) section.append(again);
+  const foot = el('div', undefined, 'pay-foot');
+  foot.append(btn(copy.compareLink, () => h.showView('compare'), { id: 'see-compare' }), para(copy.rolesNote, undefined, 'small'));
+  section.append(drawPayDetails(ready, vm, h), foot);
+  return section;
+}
+
+const payBlocked = ({ state, ui }: ViewModel) => ui.sending || !!ui.compareBusy || (!!state!.pending && !ui.submitting);
+
+/** The people to pay, one amount, one button. */
+function drawReady(ready: readonly Registration[], vm: ViewModel, h: Handlers): HTMLElement[] {
+  const { ui } = vm;
+  const s = vm.state!;
+  const blocked = payBlocked(vm);
+  const people = el('div', undefined, 'people');
+  if (ready.length > 1) {
+    const all = el('input');
+    all.type = 'checkbox';
+    all.id = 'select-all';
+    all.checked = ready.every((r) => ui.selected.has(r.recipient));
+    all.disabled = ui.sending;
+    all.addEventListener('change', () => h.toggleAll(all.checked));
+    const label = el('label', undefined, 'check');
+    label.append(all, el('span', copy.selectAll));
+    people.append(label);
+  }
+  for (const r of ready) {
+    const box = el('input');
+    box.type = 'checkbox';
+    box.id = idFor('sel', r.recipient);
+    box.checked = ui.selected.has(r.recipient);
+    box.disabled = ui.sending;
+    box.setAttribute('aria-label', fill(copy.select, { code: r.addressCode }));
+    box.addEventListener('change', () => h.toggle(r.recipient, box.checked));
+    const label = el('label', undefined, 'check person-chip');
+    label.append(box, el('strong', r.addressCode, 'code'), el('span', r.ref ?? ''));
+    people.append(label);
+  }
+
+  const form = el('form', undefined, 'pay-form');
+  // An amount typed for one person is corrected in their own row.
+  const wrong = ready.find((r) => ui.amountErrors[r.recipient] && ui.amountDrafts[r.recipient] === undefined);
+  const amount = amountInput(sharedAmount(ui, s), h.sharedAmount, !!wrong);
+  amount.disabled = blocked;
+  const place = field('default-amount', copy.amountLabel, amount);
+  place.classList.add('pay-amount');
+  const error = errorFor(amount, amount.id, wrong && ui.amountErrors[wrong.recipient]);
+  if (error) place.append(error);
+  const none = ui.selected.size === 0;
+  const submit = el('button', payLabel(selectedTotal(ui, s)));
+  submit.type = 'submit';
+  submit.id = 'send-selected';
+  if (!stopped(vm)) submit.className = 'primary';
+  submit.disabled = blocked || none || !setupComplete(s);
+  form.append(place, submit);
+  submitOnce(form, h.sendSelected);
+  if (ui.sending) form.append(para(copy.sending, 'status', 'loading'));
+  else if (none) form.append(para(copy.selectionEmpty, 'status', 'hint'));
+  else if (!setupComplete(s) && ui.setupRunning) form.append(readyIn(vm));
+  if (ui.selectionError) form.append(para(ui.selectionError, 'alert', 'notice error'));
+  return [heading('pay', ready.length > 1 ? copy.payTitle.other : copy.payTitle.one), people, form];
+}
+
+/** Everyone approved is paid: what just happened, what their phone shows, and the next person. */
+function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
+  const s = vm.state!;
+  const last = latestPayment(s, vm.ui.results.flatMap((r) => r.hash ?? []))!;
+  const title = heading('pay', copy.paidTitle);
+  title.className = 'paid-now';
+  const onPhone = para('', 'status', 'paid-on-phone');
+  if (last.codes.length === 1) withCode(onPhone, fill(copy.paidOnPhone.one, { code: last.codes[0]! }), last.codes[0]!);
+  else onPhone.textContent = fill(copy.paidOnPhone.other, { count: last.codes.length });
+  const waiting = byStatus(s, 'received').length > 0;
+  const done = el('div', undefined, 'paid-done');
+  done.append(el('p', `${displayUsdc(last.amount)} USDC`, 'paid-sum'), onPhone,
+    btn(waiting ? copy.goApprove : copy.nextPerson, waiting ? () => h.showView('approve') : h.nextPerson, { primary: !stopped(vm), id: 'next-person' }));
+  return [title, done];
+}
+
+/** What the last press did. A batch on its way, an error and a missing effect are in sight; the rest is a click away. */
+function drawResults({ ui, config }: ViewModel): HTMLElement | null {
+  if (!ui.results.length) return null;
+  const list = el('div', undefined, 'results');
+  list.setAttribute('aria-live', 'polite');
+  let calm = true;
+  for (const b of ui.results) {
+    const block = el('div', undefined, 'result');
+    const t = el('p', b.title, b.error ? 'notice error' : undefined);
+    if (b.hash && !b.rows.length) t.append(' · ', txLink(config, b.hash, copy.viewTransaction));
+    block.append(t);
+    if (b.error) block.append(para(b.error, 'alert', 'notice error'));
+    if (b.checking) block.append(para(copy.effectsChecking, 'status', 'hint loading'));
+    if (b.hash && b.rows.length) {
+      const ul = el('ul', undefined, 'plain');
+      for (const row of b.rows) {
+        const li = el('li', undefined, 'warning' in row ? 'warn' : 'ok');
+        li.append(el('span', row.code, 'code'));
+        appendOpeningEffects(li, row, config, b.hash);
+        ul.append(li);
+      }
+      block.append(ul);
+    }
+    if (b.error || !b.rows.length || b.rows.some((row) => 'warning' in row)) calm = false;
+    list.append(block);
+  }
+  return calm ? disclosure('results', copy.resultsTitle, [list]) : list;
+}
+
+/** The amounts one by one and what the contract holds. */
+function drawPayDetails(ready: readonly Registration[], vm: ViewModel, h: Handlers): HTMLElement {
+  const { ui } = vm;
+  const s = vm.state!;
+  const parts: HTMLElement[] = [];
+  let wrong = false;
+  if (ready.length) {
+    const table = el('table', undefined, 'ready-table');
+    const head = el('thead');
+    const hr = el('tr');
+    for (const t of copy.columns) {
+      const th = el('th', t);
+      th.scope = 'col';
+      hr.append(th);
+    }
+    head.append(hr);
+    const body = el('tbody');
+    for (const r of ready) {
+      const tr = el('tr');
+      const error = ui.amountDrafts[r.recipient] === undefined ? undefined : ui.amountErrors[r.recipient];
+      wrong ||= !!error;
+      const amount = amountInput(ui.amountDrafts[r.recipient] ?? sharedAmount(ui, s), (v) => h.amountDraft(r.recipient, v), !!error);
+      amount.id = idFor('amt', r.recipient);
+      amount.disabled = payBlocked(vm);
+      amount.setAttribute('aria-label', fill(copy.amountFor, { code: r.addressCode }));
+      const last = el('td');
+      last.append(amount);
+      const e = errorFor(amount, amount.id, error);
+      if (e) last.append(e);
+      const addr = el('td', shortAddress(r.recipient));
+      addr.title = r.recipient;
+      const codeCell = el('td', undefined, 'code-cell');
+      codeCell.append(el('span', r.addressCode, 'code'));
+      tr.append(codeCell, el('td', r.ref ?? ''), addr, last);
+      body.append(tr);
+    }
+    table.append(head, body);
+    const scroll = el('div', undefined, 'table-scroll');
+    scroll.append(table);
+    const cap = ui.counters.data?.config.firstTrancheCap;
+    parts.push(el('h3', copy.amountsTitle), scroll, para(`${cap !== undefined ? `${fill(copy.capNote, { cap: displayUsdc(cap) })} ` : ''}${fill(copy.batchNote, { max: MAX_OPENINGS_PER_TX })}`, undefined, 'hint'));
+  }
+  // With nobody to pay, all that is left in it is the contract.
+  return disclosure('pay-details', ready.length ? copy.details : copy.countersTitle, [...parts, drawCounters(vm, h), para(copy.sharedNote, undefined, 'hint shared-note')], wrong);
+}
 
 function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
   const { ui } = vm;
   const section = el('section', undefined, 'counters');
   section.setAttribute('aria-labelledby', 'counters-title');
-  const heading = el('h3', copy.countersTitle);
-  heading.id = 'counters-title';
-  section.append(heading);
+  const title = el('h3', copy.countersTitle);
+  title.id = 'counters-title';
+  section.append(title);
   const data = ui.counters.data;
   const dl = el('dl', undefined, 'stats');
   const add = (label: string, value: string) => {
@@ -697,131 +939,103 @@ function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
     ui.counters.state === 'error' ? 'alert' : 'status',
     ui.counters.state === 'loading' ? 'hint loading' : 'hint',
   );
-  section.append(status, btn(copy.refresh, h.refresh, { id: 'refresh', disabled: ui.counters.state === 'loading' }));
+  section.append(status, btn(copy.refresh, h.refresh, { id: 'refresh', disabled: ui.counters.state === 'loading' || !setupComplete(vm.state) }));
   return section;
 }
 
-function drawManager(vm: ViewModel, h: Handlers): HTMLElement {
-  const { state, ui } = vm;
-  const s = state!;
-  const section = el('section', undefined, 'manager');
-  section.setAttribute('aria-labelledby', 'manager-title');
-  const heading = el('h2', copy.managerTitle);
-  heading.id = 'manager-title';
-  heading.tabIndex = -1;
-  section.append(heading);
-
-  const cap = ui.counters.data?.config.firstTrancheCap;
-  const defaults = el('div', undefined, 'defaults');
-  const def = amountInput(ui.defaultDraft ?? s.defaultAmount, h.defaultAmount, !!ui.defaultError);
-  defaults.append(field('default-amount', copy.defaultAmount, def, cap !== undefined ? fill(copy.capNote, { cap: displayUsdc(cap) }) : undefined));
-  if (ui.defaultError) defaults.append(para(ui.defaultError, 'alert', 'field-error'));
-  defaults.append(btn(copy.applyDefault, h.applyDefault, { id: 'apply-default', disabled: writeBusy(ui, s) }));
-  section.append(defaults, drawCounters(vm, h));
-
-  section.append(drawReady(vm, h), drawCompare(vm, h), drawPaid(vm, h));
-  return section;
-}
-
-function drawReady(vm: ViewModel, h: Handlers): HTMLElement {
-  const { state, ui } = vm;
-  const s = state!;
-  const section = el('section', undefined, 'ready');
-  section.id = 'ready';
-  section.setAttribute('aria-labelledby', 'ready-title');
-  const ready = byStatus(s, 'attested');
-  const blocked = ui.sending || !!ui.compareBusy || (!!s.pending && !ui.submitting);
-  const heading = el('h3', `${copy.readyTitle} (${ready.length})`);
-  heading.id = 'ready-title';
-  section.append(heading);
-  if (!ready.length) section.append(para(copy.noReady, undefined, 'empty'));
-  else {
-    section.append(para(fill(copy.batchNote, { max: MAX_OPENINGS_PER_TX }), undefined, 'hint'));
-    const all = el('input');
-    all.type = 'checkbox';
-    all.id = 'select-all';
-    all.checked = ready.every((r) => ui.selected.has(r.recipient));
-    all.disabled = ui.sending;
-    all.addEventListener('change', () => h.toggleAll(all.checked));
-    const allLabel = el('label', undefined, 'check');
-    allLabel.append(all, ` ${copy.selectAll}`);
-    section.append(allLabel);
-
-    const table = el('table', undefined, 'ready-table');
-    const head = el('thead');
-    const hr = el('tr');
-    for (const t of ['', ...copy.columns]) {
-      const th = el('th', t);
-      th.scope = 'col';
-      if (!t) th.append(el('span', copy.selectAll, 'visually-hidden'));
-      hr.append(th);
+/** Everyone who was paid, each with the next payment one press away. */
+function drawPaid(vm: ViewModel, h: Handlers, shown: boolean): HTMLElement | null {
+  const { ui, config } = vm;
+  const s = vm.state!;
+  const paid = byStatus(s, 'paid');
+  const unbound = byStatus(s, 'unbound');
+  if (!paid.length && !unbound.length) return null;
+  const parts: HTMLElement[] = [];
+  let news = false;
+  const list = el('ul', undefined, 'paid-people');
+  for (const r of paid) {
+    const li = el('li');
+    const line = el('p', undefined, 'paid-line');
+    line.append(el('strong', r.addressCode, 'code'), ' ', el('span', r.ref ?? ''));
+    line.title = r.recipient;
+    const busy = !!ui.rowBusy[r.recipient] || (!!s.pending && !ui.submitting);
+    const form = el('form', undefined, 'tranche');
+    const id = idFor('tranche', r.recipient);
+    const input = amountInput(ui.trancheDrafts[r.recipient] ?? sharedAmount(ui, s), (v) => h.trancheDraft(r.recipient, v));
+    input.id = id;
+    input.disabled = busy;
+    input.setAttribute('aria-label', fill(copy.nextAmount, { code: r.addressCode }));
+    const submit = el('button', copy.nextTranche);
+    submit.type = 'submit';
+    submit.id = idFor('pay', r.recipient);
+    submit.disabled = busy;
+    submit.append(hidden(` ${r.addressCode}`));
+    form.append(input, el('span', 'USDC', 'unit'), submit);
+    submitOnce(form, () => h.payTranche(r.recipient));
+    li.append(line, form);
+    const msg = ui.rowMessages[r.recipient];
+    if (msg) {
+      const p = para(msg.text, msg.kind, msg.kind === 'alert' ? 'notice error' : 'notice');
+      if (msg.hash) p.append(' ', txLink(config, msg.hash));
+      li.append(p);
     }
-    head.append(hr);
-    const body = el('tbody');
-    for (const r of ready) {
-      const tr = el('tr');
-      const box = el('input');
-      box.type = 'checkbox';
-      box.id = idFor('sel', r.recipient);
-      box.checked = ui.selected.has(r.recipient);
-      box.disabled = ui.sending;
-      box.setAttribute('aria-label', fill(copy.select, { code: r.addressCode }));
-      box.addEventListener('change', () => h.toggle(r.recipient, box.checked));
-      const c1 = el('td');
-      const tick = el('label', undefined, 'tick');
-      tick.append(box);
-      c1.append(tick);
-      const amount = amountInput(ui.amountDrafts[r.recipient] ?? s.defaultAmount, (v) => h.amountDraft(r.recipient, v), !!ui.amountErrors[r.recipient]);
-      amount.id = idFor('amt', r.recipient);
-      amount.disabled = blocked;
-      amount.setAttribute('aria-label', fill(copy.amountFor, { code: r.addressCode }));
-      const c5 = el('td');
-      c5.append(amount);
-      const e = errorFor(amount, amount.id, ui.amountErrors[r.recipient]);
-      if (e) c5.append(e);
-      const addr = el('td', shortAddress(r.recipient));
-      addr.title = r.recipient;
-      const codeCell = el('td', undefined, 'code-cell');
-      codeCell.append(el('span', r.addressCode, 'code'));
-      tr.append(c1, codeCell, el('td', r.ref ?? ''), addr, c5);
-      body.append(tr);
+
+    const live = ui.claims[r.recipient];
+    const claim = live?.bound && live.recipient === r.recipient ? live : undefined;
+    const more: HTMLElement[] = [para(`${copy.noRecipientSignature} ${fill(copy.address, { address: shortAddress(r.recipient) })}`, undefined, 'meta'),
+      para(claim ? fill(copy.paidTotals, { tranches: trancheCount(claim.tranchesPaid), total: displayUsdc(claim.totalPaid) })
+        : trancheCount(r.payments.length), undefined, 'meta')];
+    const last = r.payments.at(-1);
+    if (last) {
+      const lp = el('p', undefined, 'meta');
+      lp.append(last.kind === 'opening' ? copy.lastOpening : fill(copy.lastTranche, { tranche: last.tranche }), txLink(config, last.hash));
+      more.push(lp);
     }
-    table.append(head, body);
-    const scroll = el('div', undefined, 'table-scroll');
-    scroll.append(table);
-    section.append(scroll);
-    section.append(btn(copy.sendSelected, h.sendSelected, { primary: true, id: 'send-selected', disabled: blocked || ui.selected.size === 0 }));
-    if (ui.selectionError) section.append(para(ui.selectionError, 'alert', 'notice error'));
-    if (ui.sending) section.append(para(copy.sending, 'status', 'loading'));
+    const unbinding = ui.unbindPending.has(r.recipient);
+    if (unbinding) {
+      const box = el('div', undefined, 'confirm');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', copy.unbind);
+      box.append(
+        para(copy.unbindWarning),
+        btn(copy.unbindConfirm, () => h.confirmUnbind(r.recipient), { danger: true, id: idFor('unbind-confirm', r.recipient), disabled: busy }),
+        btn(copy.cancel, () => h.cancelUnbind(r.recipient), { id: idFor('unbind-cancel', r.recipient), disabled: busy }),
+      );
+      more.push(box);
+    } else more.push(btn(copy.unbind, () => h.requestUnbind(r.recipient), { id: idFor('unbind', r.recipient), disabled: busy }));
+    li.append(disclosure(idFor('paid-details', r.recipient), copy.details, more, unbinding));
+    news ||= !!msg || busy || unbinding;
+    list.append(li);
   }
-
-  if (ui.results.length) {
-    const res = el('div', undefined, 'results');
-    res.setAttribute('aria-live', 'polite');
-    res.append(el('h4', copy.resultsTitle));
-    for (const b of ui.results) {
-      const block = el('div', undefined, 'result');
-      const t = el('p', b.title, b.error ? 'notice error' : undefined);
-      if (b.hash && !b.rows.length) t.append(' · ', txLink(vm.config, b.hash, copy.viewTransaction));
-      block.append(t);
-      if (b.error) block.append(para(b.error, 'alert', 'notice error'));
-      if (b.checking) block.append(para(copy.effectsChecking, 'status', 'hint loading'));
-      if (b.hash && b.rows.length) {
-        const ul = el('ul', undefined, 'plain');
-        for (const row of b.rows) {
-          const li = el('li', undefined, 'warning' in row ? 'warn' : 'ok');
-          li.append(el('span', row.code, 'code'));
-          appendOpeningEffects(li, row, vm.config, b.hash);
-          ul.append(li);
-        }
-        block.append(ul);
-      }
-      res.append(block);
+  if (paid.length) parts.push(list);
+  if (unbound.length) {
+    const ul = el('ul', undefined, 'plain');
+    for (const r of unbound) {
+      const li = el('li', `${r.addressCode} · ${r.ref ?? ''} · ${shortAddress(r.recipient)}`);
+      const hash = ui.rowMessages[r.recipient]?.hash;
+      if (hash) li.append(' · ', txLink(config, hash));
+      ul.append(li);
     }
-    section.append(res);
+    parts.push(disclosure('unbound', `${copy.unboundTitle} (${unbound.length})`, [ul]));
   }
+  // While someone waits for a first payment, the paid ones stay folded away unless something happens there.
+  if (!shown && paid.length) {
+    const folded = disclosure('paid-list', `${copy.paidTitle} (${paid.length})`, parts, news);
+    folded.className = 'paid';
+    return folded;
+  }
+  const section = el('section', undefined, 'paid');
+  if (paid.length) {
+    const title = el('h3', copy.payAgainTitle);
+    title.id = 'paid-title';
+    section.setAttribute('aria-labelledby', title.id);
+    section.append(title);
+  }
+  section.append(...parts);
   return section;
 }
+
+// ---------------------------------------------------------------- comparison
 
 function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui, config } = vm;
@@ -829,16 +1043,17 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   const section = el('section', undefined, 'compare');
   section.id = 'compare';
   section.setAttribute('aria-labelledby', 'compare-title');
-  const heading = el('h3', copy.compareTitle);
-  heading.id = 'compare-title';
-  heading.tabIndex = -1;
-  section.append(heading, para(copy.compareIntro, undefined, 'hint'));
+  section.append(heading('compare', copy.compareTitle));
+  const back = (primary: boolean) => btn(copy.backToPay, () => h.showView('pay'), { primary: primary && !stopped(vm), id: 'compare-back' });
   const candidates = s.registrations.filter((r) => r.status === 'attested' || r.recipient === ui.compareTarget);
   if (!candidates.length) {
-    section.append(para(copy.compareNone, undefined, 'empty'));
+    const waiting = byStatus(s, 'received').length > 0;
+    section.append(para(copy.compareNone, undefined, 'empty'), btn(waiting ? copy.goApprove : copy.registerSomeone,
+      () => h.showView(waiting ? 'approve' : 'register'), { primary: !stopped(vm), id: waiting ? 'go-approve' : 'go-register' }));
     return section;
   }
   const target = candidates.find((r) => r.recipient === ui.compareTarget) ?? candidates[0]!;
+  section.append(para(`${copy.compareIntro} ${fill(copy.compareCode, { code: target.addressCode })}`, undefined, 'hint'));
   const select = el('select');
   select.id = 'compare-target';
   select.disabled = ui.compareBusy !== null;
@@ -853,7 +1068,7 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   const label = el('label', copy.compareChoose);
   label.htmlFor = select.id;
   wrap.append(label, select);
-  section.append(wrap);
+  if (candidates.length > 1) section.append(wrap);
 
   const cards = el('div', undefined, 'compare-cards');
   const left = el('article', undefined, 'compare-card compare-today');
@@ -872,10 +1087,12 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
     lp.append(txLink(config, c.classicHash, `${copy.txLink} ${shortHash(c.classicHash)}`));
     left.append(lp);
   } else if (target.status === 'attested' && account !== 'missing') {
-    section.append(para(account === 'open' ? copy.alreadyOpen : account === 'error' ? copy.accountUnknown : copy.checkingAccount, 'status', 'hint'));
+    section.append(para(account === 'open' ? copy.alreadyOpen : account === 'error' ? copy.accountUnknown : copy.checkingAccount, 'status', account === 'error' || account === 'open' ? 'notice' : 'hint loading'));
+    if (account === 'error') section.append(btn(copy.refresh, h.refresh, { id: 'refresh', primary: !stopped(vm) }));
+    section.append(back(account === 'open'));
     return section;
   } else {
-    left.append(btn(copy.todaySend, h.compareToday, { id: 'compare-today', disabled: blocked || target.status !== 'attested' }));
+    left.append(btn(copy.todaySend, h.compareToday, { id: 'compare-today', primary: !stopped(vm), disabled: blocked || !setupComplete(s) || target.status !== 'attested' }));
   }
   if (ui.compareBusy === 'today') left.append(para(copy.working, 'status', 'loading'));
   left.append(para(copy.todayNote, undefined, 'hint'));
@@ -893,101 +1110,14 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
       appendOpeningEffects(right, effects, config, opened.hash);
     }
   } else {
-    right.append(
-      btn(copy.farfieldSend, h.compareFarfield, { primary: true, id: 'compare-farfield', disabled: !confirmed || blocked }),
-    );
+    const amount = ui.amountDrafts[target.recipient] ?? sharedAmount(ui, s);
+    right.append(btn(fill(copy.farfieldSend, { amount: amount.trim() || '?' }), h.compareFarfield, { primary: confirmed && !stopped(vm), id: 'compare-farfield', disabled: !confirmed || blocked }));
     if (!c) right.append(para(copy.farfieldFirst, undefined, 'hint'));
   }
   if (ui.compareBusy === 'farfield') right.append(para(copy.working, 'status', 'loading'));
   cards.append(left, right);
   section.append(cards);
   if (ui.compareError) section.append(para(ui.compareError, 'alert', 'notice error'));
-  return section;
-}
-
-function drawPaid(vm: ViewModel, h: Handlers): HTMLElement {
-  const { state, ui, config } = vm;
-  const s = state!;
-  const section = el('section', undefined, 'paid');
-  section.setAttribute('aria-labelledby', 'paid-title');
-  const paid = byStatus(s, 'paid');
-  const heading = el('h3', `${copy.paidTitle} (${paid.length})`);
-  heading.id = 'paid-title';
-  section.append(heading);
-  if (!paid.length) section.append(para(copy.noPaid, undefined, 'empty'));
-  const list = el('ul', undefined, 'cards');
-  for (const r of paid) {
-    const li = el('li', undefined, 'card');
-    const line = el('p', undefined, 'paid-line');
-    withCode(line, fill(copy.paidRow, { code: r.addressCode, ref: r.ref ?? '', address: shortAddress(r.recipient) }), r.addressCode);
-    line.title = r.recipient;
-    li.append(line);
-    const live = ui.claims[r.recipient];
-    const claim = live?.bound && live.recipient === r.recipient ? live : undefined;
-    li.append(
-      para(
-        claim ? fill(copy.paidTotals, { tranches: trancheCount(claim.tranchesPaid), total: displayUsdc(claim.totalPaid) })
-          : fill(copy.paidTotalsLocal, { tranches: trancheCount(r.payments.length) }),
-        undefined,
-        'meta',
-      ),
-    );
-    const last = r.payments[r.payments.length - 1];
-    if (last) {
-      const lp = el('p', undefined, 'meta');
-      lp.append(last.kind === 'opening' ? copy.lastOpening : fill(copy.lastTranche, { tranche: last.tranche }), txLink(config, last.hash));
-      li.append(lp);
-    }
-    const busy = !!ui.rowBusy[r.recipient] || (!!s.pending && !ui.submitting);
-    const form = el('form', undefined, 'tranche');
-    const id = idFor('tranche', r.recipient);
-    const input = amountInput(ui.trancheDrafts[r.recipient] ?? s.defaultAmount, (v) => h.trancheDraft(r.recipient, v));
-    input.disabled = busy;
-    const f = field(id, fill(copy.nextAmount, { code: r.addressCode }), input, copy.noRecipientSignature);
-    const submit = el('button', copy.nextTranche);
-    submit.type = 'submit';
-    submit.id = idFor('pay', r.recipient);
-    submit.disabled = busy;
-    form.append(f, submit);
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      h.payTranche(r.recipient);
-    });
-    li.append(form);
-    const msg = ui.rowMessages[r.recipient];
-    if (msg) {
-      const p = para(msg.text, msg.kind, msg.kind === 'alert' ? 'notice error' : 'notice');
-      if (msg.hash) p.append(' ', txLink(config, msg.hash));
-      li.append(p);
-    }
-    if (ui.unbindPending.has(r.recipient)) {
-      const box = el('div', undefined, 'confirm');
-      box.setAttribute('role', 'group');
-      box.setAttribute('aria-label', copy.unbind);
-      box.append(
-        para(copy.unbindWarning),
-        btn(copy.unbindConfirm, () => h.confirmUnbind(r.recipient), { danger: true, id: idFor('unbind-confirm', r.recipient), disabled: busy }),
-        btn(copy.cancel, () => h.cancelUnbind(r.recipient), { id: idFor('unbind-cancel', r.recipient), disabled: busy }),
-      );
-      li.append(box);
-    } else {
-      li.append(btn(copy.unbind, () => h.requestUnbind(r.recipient), { id: idFor('unbind', r.recipient), disabled: busy }));
-    }
-    list.append(li);
-  }
-  if (paid.length) section.append(list);
-
-  const unbound = byStatus(s, 'unbound');
-  if (unbound.length) {
-    section.append(el('h4', `${copy.unboundTitle} (${unbound.length})`));
-    const ul = el('ul', undefined, 'plain');
-    for (const r of unbound) {
-      const li = el('li', `${r.addressCode} · ${r.ref ?? ''} · ${shortAddress(r.recipient)}`);
-      const hash = ui.rowMessages[r.recipient]?.hash;
-      if (hash) li.append(' · ', txLink(config, hash));
-      ul.append(li);
-    }
-    section.append(ul);
-  }
+  section.append(back(!!opened || (!!c && !confirmed)));
   return section;
 }

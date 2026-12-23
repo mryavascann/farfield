@@ -12,7 +12,7 @@ import type { Handlers, ViewModel } from '../src/org/view';
 const fake = vi.hoisted(() => ({
   claim: vi.fn(), prepare: vi.fn(), submit: vi.fn(), lookup: vi.fn(), classic: vi.fn(), exists: vi.fn(),
   post: vi.fn(), receive: (_m: HandoffMessage) => {}, draw: vi.fn(), poll: vi.fn(), horizon: vi.fn(), codes: vi.fn(), setup: vi.fn(),
-  counters: vi.fn(), focused: vi.fn(), scrolled: vi.fn(), top: (_id: string): number => 0, scrollBy: vi.fn(),
+  counters: vi.fn(), focused: vi.fn(), point: vi.fn(), still: vi.fn(), scrollTo: vi.fn(),
 }));
 vi.mock('../src/core/handoff', async (load) => ({
   ...await load<typeof import('../src/core/handoff')>(),
@@ -39,8 +39,9 @@ vi.mock('../src/org/chain', async (load) => ({
 }));
 vi.mock('../src/org/view', async (load) => {
   const view = await load<typeof import('../src/org/view')>();
-  return { ...view, drawPanel: (...args: Parameters<typeof view.drawPanel>) => { fake.draw(...args); view.drawPanel(...args); } };
+  return { ...view, drawPanel: (...args: Parameters<typeof view.drawPanel>) => { fake.draw(...args); return view.drawPanel(...args); } };
 });
+vi.mock('../src/shared/pointer', () => ({ pointAt: fake.point, stopPointing: fake.still }));
 
 // Minimal DOM for the real view and event handlers. All network calls are stubbed.
 class ElementStub extends EventTarget {
@@ -48,7 +49,12 @@ class ElementStub extends EventTarget {
   textContent = '';
   value = '';
   disabled = false;
-  classList = { add() {} };
+  className = '';
+  classList = {
+    add: (name: string) => { this.className += ` ${name}`; },
+    remove: (name: string) => { this.className = this.className.split(' ').filter((c) => c !== name).join(' '); },
+    toggle() {},
+  };
   style = {};
   children: ElementStub[] = [];
   append(...items: ElementStub[]) { this.children.push(...items.filter((v) => v instanceof ElementStub)); }
@@ -56,8 +62,10 @@ class ElementStub extends EventTarget {
   getAttribute() { return null; }
   setAttribute() {}
   focus() { fake.focused(this.id); }
-  scrollIntoView() { fake.scrolled(this.id); }
-  getBoundingClientRect() { return { top: fake.top(this.id) }; }
+  remove() { this.id = ''; }
+  replaceWith() {}
+  /** The view asks for one thing only: the main button. */
+  querySelector(): ElementStub | null { return this.all().find((e) => e.className.split(' ').includes('primary') && !e.disabled) ?? null; }
   async play() {}
   all(): ElementStub[] { return [this, ...this.children.flatMap((child) => child.all())]; }
 }
@@ -86,7 +94,7 @@ async function org(paid = false) {
   return register(state, key, paid, id);
 }
 const bound = { recipient: who, tranchesPaid: 1, bound: true, totalPaid: 1n };
-async function boot(initial: OrgState | string | null, unavailable = false, served: 'hosted' | 'kiosk' = 'hosted', unreadable = false) {
+async function boot(initial: OrgState | string | null, unavailable = false, served: 'hosted' | 'kiosk' = 'hosted', unreadable = false, address = '#manager') {
   vi.resetModules();
   const data = new Map<string, string>();
   if (initial !== null) data.set(STORAGE_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial));
@@ -94,6 +102,7 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
     getItem(k: string) { if (unavailable) throw Error('blocked'); return data.get(k) ?? null; },
     setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k),
   };
+  const session = new Map<string, string>();
   const root = new ElementStub();
   const config = { textContent: JSON.stringify(testnetPanelConfig(served, 'a'.repeat(64))) };
   const field = (name: string) => root.all().find((e) => e.id === name);
@@ -102,8 +111,13 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
     getElementById: (name: string) => name === 'org' ? root : name === 'farfield-config' ? config : field(name),
   });
   vi.stubGlobal('document', doc);
-  vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage, setInterval: fake.poll, clearInterval() {}, scrollBy: fake.scrollBy }));
-  vi.stubGlobal('location', { hash: '#manager' });
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage, setInterval: fake.poll, clearInterval() {}, scrollTo: fake.scrollTo }));
+  vi.stubGlobal('localStorage', localStorage);
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => session.get(k) ?? null, setItem: (k: string, v: string) => session.set(k, v), removeItem: (k: string) => session.delete(k),
+  });
+  // A link from before, when Pay was called the manager.
+  vi.stubGlobal('location', { hash: address, href: `https://demo.example/org.html${address}`, pathname: '/org.html' });
   vi.stubGlobal('history', { replaceState() {} });
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn() } });
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(Error('offline')));
@@ -122,7 +136,7 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
   await tick();
   const vm = () => fake.draw.mock.lastCall![1] as ViewModel;
   const h = fake.draw.mock.lastCall![2] as Handlers;
-  return { data, localStorage, vm, h, doc, field, order: () => root.all().map((e) => e.id), text: () => root.all().map((e) => e.textContent).join(' '),
+  return { data, localStorage, vm, h, doc, field, main: () => root.querySelector()?.id, text: () => root.all().map((e) => e.textContent).join(' '),
     saved: () => JSON.parse(data.get(STORAGE_KEY)!) as OrgState };
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
@@ -136,7 +150,7 @@ it('rejects claim control characters before normalizing the programme number', a
 
 it('clears the previous claim preview and warns at the programme number until corrected', async () => {
   const p = await boot({ ...await org(), registrations: [] });
-  p.h.showView('officer');
+  p.h.showView('approve');
   p.h.paste(await token(key, 200));
   p.h.refDraft(who, 'HH-1');
   expect(p.field('hash-' + who)?.children.length).toBeGreaterThan(0);
@@ -162,10 +176,12 @@ async function waiting(...keys: Keypair[]): Promise<OrgState> {
 it('signs the number written on the card, also after another card was typed in', async () => {
   const [a, b] = [Keypair.random(), Keypair.random()];
   const p = await boot(await waiting(a, b));
-  p.h.showView('officer');
-  const shown = (k: Keypair) => p.field(`ref-${k.publicKey()}`)!.value;
-  expect([shown(a), shown(b)]).toEqual(['HH-0001', 'HH-0002']);
-  p.h.refDraft(a.publicKey(), 'HH-0042'); // frees HH-0001; the other card still shows HH-0002
+  p.h.showView('approve');
+  const shown = (k: Keypair) => p.field(`ref-${k.publicKey()}`)?.value;
+  expect([shown(a), shown(b)]).toEqual(['HH-0001', undefined]);
+  p.h.bringForward(b.publicKey());
+  expect([shown(a), shown(b)]).toEqual([undefined, 'HH-0002']);
+  p.h.refDraft(a.publicKey(), 'HH-0042'); // frees HH-0001; the card in front still shows HH-0002
   const read = shown(b);
   p.h.attest(b.publicKey());
   expect(p.saved().registrations[1]).toMatchObject({ status: 'attested', ref: read });
@@ -173,7 +189,7 @@ it('signs the number written on the card, also after another card was typed in',
 
 it('leaves the programme number to the officer on the field panel', async () => {
   const p = await boot(await waiting(key), false, 'kiosk');
-  p.h.showView('officer');
+  p.h.showView('approve');
   expect(p.field('ref-' + who)?.value).toBe('');
   expect(p.field('ref-' + who + '-error')?.textContent).toBe('');
   p.h.attest(who);
@@ -186,7 +202,7 @@ it('leaves the programme number to the officer on the field panel', async () => 
 
 it('reports a failed claim derivation at the field on preview and attestation', async () => {
   const p = await boot({ ...await org(), registrations: [], programSalt: 'bad\x1fsalt' });
-  p.h.showView('officer');
+  p.h.showView('approve');
   p.h.paste(await token(key, 200));
   expect(() => p.h.refDraft(who, 'HH-1')).not.toThrow();
   expect(p.field('ref-' + who + '-error')?.textContent).toMatch(/claim/i);
@@ -305,16 +321,21 @@ it('blocks an inconsistent pending batch instead of dropping the journal', async
   expect(fake.lookup).not.toHaveBeenCalled();
 });
 
-it('applies only a complete default and submits the displayed row amount', async () => {
+it('keeps an amount only when it is complete and submits the one on the screen', async () => {
   const p = await boot(await org(true));
-  p.h.defaultAmount('1');
-  p.h.defaultAmount('1,5');
+  p.h.sharedAmount('1,5');
   expect(p.saved().defaultAmount).toBe('37.42');
-  p.field('apply-default')!.dispatchEvent(new Event('click'));
-  expect(p.saved().defaultAmount).toBe('37.42');
-  p.h.defaultAmount('2.5');
-  p.field('apply-default')!.dispatchEvent(new Event('click'));
-  expect(p.field('tranche-' + who)?.value).toBe('2.5');
+  // What is on the screen counts: half an amount is refused and not replaced by the last one.
+  expect(p.field('tranche-' + who)?.value).toBe('1,5');
+  p.h.payTranche(who);
+  await tick();
+  expect(fake.prepare).not.toHaveBeenCalled();
+  expect(p.text()).toMatch(/Enter an amount like 4.5/);
+  p.h.sharedAmount('2.5');
+  expect(p.saved().defaultAmount).toBe('2.5');
+  p.h.showView('pay');
+  p.h.trancheDraft(who, '2.75');
+  expect(p.saved().defaultAmount).toBe('2.5');
   p.field('tranche-' + who)!.value = '3.11';
   p.h.payTranche(who);
   await tick();
@@ -322,14 +343,21 @@ it('applies only a complete default and submits the displayed row amount', async
   expect(scValToNative(args[0]!)).toMatchObject([{ amount: toStroops('3.11') }]);
 });
 
+const toComparison = async (p: Awaited<ReturnType<typeof boot>>) => {
+  p.h.showView('compare');
+  await tick();
+};
+
 it('skips an existing Horizon account before the comparison payment', async () => {
-  fake.exists.mockResolvedValueOnce(true);
   const p = await boot(await org());
   fake.exists.mockResolvedValue(true);
+  await toComparison(p);
   p.h.compareToday();
   await tick();
   expect(fake.classic).not.toHaveBeenCalled();
   expect(p.text()).toMatch(/already open/);
+  // Nothing to compare: the way back is the one thing left to press.
+  expect(p.main()).toBe('compare-back');
 });
 
 it.each(['op_no_destination', 'op_no_trust', 'missing XDR'])('gates the second step on Horizon XDR (%s)', async (code) => {
@@ -337,6 +365,8 @@ it.each(['op_no_destination', 'op_no_trust', 'missing XDR'])('gates the second s
   fake.classic.mockResolvedValue({ hash, submitStatus: 'failed', resultCodes: { operations: ['op_no_destination'] } });
   fake.horizon.mockResolvedValue({ hash, successful: false, result_xdr: 'result' });
   fake.codes.mockReturnValue(code === 'missing XDR' ? [] : [code]);
+  await toComparison(p);
+  expect(p.main()).toBe('compare-today');
   p.h.compareToday();
   await tick();
   const verified = code === 'op_no_destination';
@@ -347,30 +377,29 @@ it.each(['op_no_destination', 'op_no_trust', 'missing XDR'])('gates the second s
   expect(fake.submit).toHaveBeenCalledTimes(verified ? 1 : 0);
 });
 
-it('keeps the comparison in place while the row above it moves to the paid list', async () => {
-  const p = await boot(await org());
-  let scrolled = 0;
-  // Every element above the comparison pushes it down by ten pixels.
-  fake.top = (name) => p.order().indexOf(name) * 10 - scrolled;
-  fake.scrollBy.mockImplementation((_x: number, y: number) => { scrolled += y; });
+it('stays at the comparison, with the same person, when that person has been paid', async () => {
+  const other = Keypair.random();
+  const p = await boot(await register(await org(), other, false, 'e'.repeat(64)));
   fake.classic.mockResolvedValue({ hash, submitStatus: 'failed', resultCodes: { operations: ['op_no_destination'] } });
   fake.horizon.mockResolvedValue({ hash, successful: false, result_xdr: 'result' });
   fake.codes.mockReturnValue(['op_no_destination']);
-  const before = { top: fake.top('compare'), above: p.order().indexOf('compare') };
+  await toComparison(p);
   p.h.compareToday();
   await tick();
+  expect(p.main()).toBe('compare-farfield');
+  fake.scrollTo.mockClear();
   p.h.compareFarfield();
   await tick();
   expect(p.saved().registrations[0]?.status).toBe('paid');
-  expect(p.order().indexOf('compare')).toBeLessThan(before.above);
-  expect(fake.top('compare')).toBe(before.top);
-  const settled = scrolled;
-  p.h.showView('manager');
-  expect(scrolled, 'an ordinary redraw leaves the page where it is').toBe(settled);
+  expect(p.vm().ui).toMatchObject({ view: 'compare', compareTarget: who });
+  expect(fake.scrollTo, 'nothing moves under the reader').not.toHaveBeenCalled();
+  expect(p.main()).toBe('compare-back');
 });
 
 it('rechecks the unopened address when the manager starts the comparison', async () => {
   const p = await boot(await org());
+  await toComparison(p);
+  expect(p.field('compare-today')?.disabled).toBe(false);
   fake.exists.mockResolvedValue(true);
   p.h.compareToday();
   await tick();
@@ -380,6 +409,7 @@ it('rechecks the unopened address when the manager starts the comparison', async
 
 it('reports classic success honestly and keeps the second step closed', async () => {
   const p = await boot(await org());
+  await toComparison(p);
   p.h.compareToday();
   await tick();
   expect(fake.classic).toHaveBeenCalledOnce();
@@ -395,6 +425,7 @@ it('keeps an unverified no-destination report closed', async () => {
   const s = await org();
   s.registrations[0]!.comparison = { classicHash: hash, resultCode: 'op_no_destination', ledgerFailed: true };
   const p = await boot(s);
+  await toComparison(p);
   expect(p.text()).not.toContain('FAILED');
   expect(p.field('compare-farfield')?.disabled).toBe(true);
 });
@@ -454,8 +485,7 @@ it('keeps unedited defaults linked while preserving explicit row overrides', asy
   fake.prepare.mockRejectedValueOnce(Error('before submission'));
   p.h.sendSelected();
   await tick();
-  p.h.defaultAmount('12.50');
-  p.h.applyDefault();
+  p.h.sharedAmount('12.50');
   expect(p.field('amt-' + who)?.value).toBe('12.50');
   expect(p.field('amt-' + other.publicKey())?.value).toBe('4');
   p.h.sendSelected();
@@ -465,7 +495,7 @@ it('keeps unedited defaults linked while preserving explicit row overrides', asy
 
 it('stops late camera grants independently and stops on navigation and hiding', async () => {
   const { h, doc } = await boot(await org());
-  h.showView('officer');
+  h.showView('register');
   const camera = vi.mocked(navigator.mediaDevices.getUserMedia);
   let grant!: (s: MediaStream) => void;
   const stop = vi.fn();
@@ -478,9 +508,9 @@ it('stops late camera grants independently and stops on navigation and hiding', 
   grant(stream);
   await tick();
   expect(stop).toHaveBeenCalledTimes(1);
-  h.showView('manager');
+  h.showView('pay');
   expect(stop).toHaveBeenCalledTimes(2);
-  h.showView('officer');
+  h.showView('register');
   h.startCamera();
   await tick();
   doc.hidden = true;
@@ -509,40 +539,101 @@ it('renews an unpaid token, requires fresh attestation and ignores kiosk replay'
 
 it('removes an unpaid approval and releases its reference', async () => {
   const p = await boot(await org());
-  p.h.showView('officer');
+  p.h.showView('approve');
   p.field('remove-' + who)?.dispatchEvent(new Event('click'));
   expect(checkRef(p.saved(), 'bbbbb', 'other')).toBeNull();
 });
 
-it('keeps a registration that arrives during the setup and shows it when the setup finishes', async () => {
+it('registers the first person while the setup runs, and approves them as soon as the contract is there', async () => {
   const p = await boot(null);
   const registration = { type: 'registration', id: 'early', token: await token(key, 200) } as const;
   fake.receive(registration);
   fake.receive({ type: 'ping', id: 'nobody' });
   expect(fake.post).not.toHaveBeenCalled();
+  expect(p.main()).toBe('setup-start');
+  expect(fake.point.mock.lastCall).toMatchObject([{ id: 'setup-start' }, { step: 'start/setup-start' }]);
 
-  let finish!: () => void;
-  fake.setup.mockImplementation(async (step: string) => ({ txs: {}, skipped: false, ...(step === 'deploy' && { contractId: USDC.sac }) }));
-  fake.setup.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ txs: {}, skipped: false }); }));
+  const finish: Partial<Record<string, () => void>> = {};
+  fake.setup.mockImplementation((step: string) => new Promise((resolve) => {
+    finish[step] = () => resolve({ txs: {}, skipped: false, ...(step === 'deploy' && { contractId: USDC.sac }) });
+  }));
   p.h.startSetup();
   await tick();
-  expect(p.text()).toContain('While this runs, create the recipient.');
-  expect(p.field('guide-recipient')).toBeDefined();
+  // The QR code is there at once, with the setup still at its first step.
+  expect(p.vm().ui).toMatchObject({ view: 'register', setupRunning: true });
+  expect(p.saved().setup.done).toEqual([]);
+  expect(p.text()).toContain('Let them scan this with their phone.');
+  expect(p.text()).toMatch(/Setting up… about \d+ s left/);
+  expect(p.main()).toBe('scan-start');
+
   fake.receive(registration);
   const code = p.saved().registrations[0]!.addressCode;
   expect(fake.post).toHaveBeenLastCalledWith({ type: 'received', id: 'early', addressCode: code });
   expect(p.saved().registrations).toMatchObject([{ recipient: who, status: 'received', source: 'tab' }]);
-  expect(p.saved().setup.done).toEqual([]);
-  expect(p.text()).toContain(`Registration ${code} is here.`);
-  expect(p.field(`card-${who}`)).toBeUndefined();
+  expect(p.vm().ui.view).toBe('approve');
+  expect(p.field(`card-${who}`)).toBeDefined();
+  expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
+  // The approval names the contract, so it waits for it; pressing earlier does nothing.
+  expect(p.field(`attest-${who}`)?.disabled).toBe(true);
+  expect(p.text()).toMatch(/Ready in about \d+ s/);
+  p.h.attest(who);
+  expect(p.saved().registrations[0]?.status).toBe('received');
 
-  finish();
+  for (const step of ['fund-admin', 'fund-sender', 'buy-usdc', 'deploy']) {
+    await vi.waitFor(() => expect(finish[step]).toBeDefined());
+    finish[step]!();
+    await tick();
+  }
+  expect(p.main()).toBe(`attest-${who}`);
+  p.h.attest(who);
+  expect(p.saved().registrations[0]).toMatchObject({ status: 'attested', ref: 'HH-0001' });
+  // The contract has no money yet.
+  expect(p.vm().ui.view).toBe('pay');
+  expect(p.field('send-selected')?.disabled).toBe(true);
+  p.h.sendSelected();
+  await tick();
+  expect(fake.prepare).not.toHaveBeenCalled();
+
+  for (const step of ['fund-xlm', 'fund-usdc', 'register-officer']) {
+    await vi.waitFor(() => expect(finish[step]).toBeDefined());
+    finish[step]!();
+    await tick();
+  }
   await vi.waitFor(() => expect(p.saved().setup.done).toEqual([...SETUP_STEPS]));
   await tick();
   expect(p.saved().registrations).toHaveLength(1);
-  p.h.showView('officer');
-  expect(p.field(`card-${who}`)).toBeDefined();
-  expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
+  expect(p.main()).toBe('send-selected');
+});
+
+it('opens Approve for a registration only from Register, and never takes a pasted text away', async () => {
+  const p = await boot(await org(true));
+  expect(p.vm().ui.view).toBe('pay');
+  fake.receive({ type: 'registration', id: 'one', token: await token(Keypair.random(), 200) });
+  expect(p.vm().ui.view).toBe('pay');
+  expect(p.text()).toMatch(/Registration received from a recipient tab/);
+  p.h.showView('register');
+  p.h.pasteDraft('FF1.HALF');
+  fake.receive({ type: 'registration', id: 'two', token: await token(Keypair.random(), 200) });
+  expect(p.vm().ui.view).toBe('register');
+  expect(p.field('paste-token')?.value).toBe('FF1.HALF');
+  p.h.pasteDraft('');
+  const third = Keypair.random();
+  fake.receive({ type: 'registration', id: 'three', token: await token(third, 200) });
+  expect(p.vm().ui.view).toBe('approve');
+  // Whoever just registered is in front, with the others within reach.
+  expect(p.field(`card-${third.publicKey()}`)).toBeDefined();
+  expect(p.text()).toContain('Also waiting');
+});
+
+it('opens a saved organisation of an earlier version at the step it has reached', async () => {
+  const saved = await org();
+  const at = async (state: OrgState, address = '') => (await boot(state, false, 'hosted', false, address)).vm().ui.view;
+  expect(await at(saved)).toBe('pay');
+  expect(await at(await waiting(key))).toBe('approve');
+  expect(await at({ ...saved, registrations: [] })).toBe('register');
+  expect(await at(saved, '#register')).toBe('register');
+  expect(await at(saved, '#compare')).toBe('compare');
+  expect(await at(await waiting(key), '#manager')).toBe('pay');
 });
 
 it('does not lose an early registration when the setup stops or the panel is reloaded', async () => {
@@ -569,53 +660,89 @@ it('tells a recipient tab that the panel is open', async () => {
   expect(readHandoff({ type: 'ping' })).toBeNull();
 });
 
-it('attests the example number as it stands and offers the comparison before any payment', async () => {
-  const p = await boot({ ...await org(), registrations: [] });
-  p.h.showView('officer');
+it('goes from a registration to the payment by itself, with one thing to press on each step', async () => {
+  const p = await boot({ ...await org(), registrations: [] }, false, 'hosted', false, '');
+  expect(p.vm().ui.view).toBe('register');
   p.h.paste(await token(key, 200));
+  expect(p.vm().ui.view).toBe('approve');
+  expect(fake.focused).toHaveBeenLastCalledWith('approve-title');
   expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
   expect(p.field(`hash-${who}`)?.children.length).toBeGreaterThan(0);
-  p.h.guide('attest');
-  expect(fake.scrolled).toHaveBeenLastCalledWith(`card-${who}`);
-  expect(fake.focused).toHaveBeenLastCalledWith(`ref-${who}`);
+  expect(p.main()).toBe(`attest-${who}`);
   p.h.attest(who);
   expect(p.saved().registrations[0]).toMatchObject({ ref: 'HH-0001', status: 'attested' });
-  expect(p.field('guide-go')?.textContent).toBe('Go to the comparison');
-  expect(fake.focused).toHaveBeenLastCalledWith('guide-go');
-  p.field('guide-go')!.dispatchEvent(new Event('click'));
   await tick();
-  expect(p.vm().ui.view).toBe('manager');
-  expect(fake.scrolled).toHaveBeenLastCalledWith('compare');
-  expect(fake.focused).toHaveBeenCalledWith('compare-title');
-  expect(p.field('compare-today')?.disabled).toBe(false);
-  expect(p.field('send-selected')).toBeDefined();
+  // They come selected, and the button names what leaves the contract.
+  expect(p.vm().ui.view).toBe('pay');
+  expect(fake.focused).toHaveBeenLastCalledWith('pay-title');
+  expect(p.field(`sel-${who}`)).toMatchObject({ checked: true });
+  expect(p.main()).toBe('send-selected');
+  expect(p.field('send-selected')?.textContent).toBe('Pay 37.42 USDC');
+  expect(fake.point.mock.lastCall).toMatchObject([{ id: 'send-selected' }, { step: 'pay/send-selected' }]);
+  p.h.sendSelected();
+  await tick();
+  expect(p.saved().registrations[0]).toMatchObject({ status: 'paid', payments: [{ hash, amount: '37.4200000' }] });
+  expect(p.text()).toContain('37.42 USDC');
+  expect(p.main()).toBe('next-person');
+  expect(p.field(`pay-${who}`)?.disabled).toBe(false);
+  p.h.nextPerson();
+  expect(p.vm().ui.view).toBe('register');
 });
 
-it('sends the guide to the payment row when the comparison is no longer possible', async () => {
+it('selects who is approved and adds up what the button pays', async () => {
+  const other = Keypair.random();
+  const p = await boot(await register(await org(), other, false, 'e'.repeat(64)));
+  const button = () => p.field('send-selected');
+  expect(button()?.textContent).toBe('Pay 74.84 USDC');
+  p.h.amountDraft(other.publicKey(), '4');
+  expect(button()?.textContent).toBe('Pay 41.42 USDC');
+  p.h.sharedAmount('10');
+  expect(button()?.textContent).toBe('Pay 14 USDC');
+  p.h.sharedAmount('10,');
+  expect(button()?.textContent).toBe('Pay');
+  p.h.sharedAmount('10.5');
+  p.h.toggle(who, false);
+  expect(button()?.textContent).toBe('Pay 4 USDC');
+  p.h.toggle(other.publicKey(), false);
+  expect(button()?.disabled).toBe(true);
+  expect(p.main()).toBeUndefined();
+  expect(fake.still).toHaveBeenCalled();
+});
+
+it('leaves the comparison when it is no longer possible', async () => {
   fake.exists.mockResolvedValueOnce(true);
   const p = await boot(await org());
   fake.exists.mockResolvedValue(true);
-  p.h.refresh();
-  await tick();
+  await toComparison(p);
   expect(p.text()).toMatch(/already open/);
-  expect(p.field('guide-go')?.textContent).toBe('Go to programme manager');
-  p.field('guide-go')!.dispatchEvent(new Event('click'));
-  expect(fake.scrolled).toHaveBeenLastCalledWith('ready');
-  expect(fake.focused).toHaveBeenLastCalledWith(`sel-${who}`);
+  expect(p.field('compare-today')).toBeUndefined();
+  p.field('compare-back')!.dispatchEvent(new Event('click'));
+  expect(p.vm().ui.view).toBe('pay');
+  expect(p.main()).toBe('send-selected');
 });
 
-it('points a second person at the comparison after the first was paid directly', async () => {
+it('compares with someone who was not paid yet, and asks for one when there is none', async () => {
   const alone = await boot(await org(true));
-  expect(alone.text()).toContain('Register another person (demo)');
-  expect(alone.field('guide-go')).toBeUndefined();
+  await toComparison(alone);
+  expect(alone.text()).toMatch(/one approved person who has not been paid/);
+  expect(alone.field('compare-today')).toBeUndefined();
+  expect(alone.main()).toBe('go-register');
   const second = Keypair.random();
   const p = await boot(await register(await org(true), second, false, 'e'.repeat(64)));
   p.h.compareTarget(who);
-  expect(p.field('guide-go')?.textContent).toBe('Go to the comparison');
-  p.field('guide-go')!.dispatchEvent(new Event('click'));
-  await tick();
+  await toComparison(p);
   expect(p.vm().ui.compareTarget).toBe(second.publicKey());
   expect(p.field('compare-today')?.disabled).toBe(false);
+});
+
+it('takes one decision from one press', async () => {
+  const p = await boot(await waiting(key, Keypair.random()), false, 'hosted', false, '#approve');
+  const press = (id: string, detail: number) => p.field(id)!.dispatchEvent(Object.assign(new Event('click'), { detail }));
+  // The second click of a double click lands on whatever the first one brought there.
+  press('step-pay', 2);
+  expect(p.vm().ui.view).toBe('approve');
+  press('step-pay', 1);
+  expect(p.vm().ui.view).toBe('pay');
 });
 
 const RECORDED_NOTICE = 'did not complete this step';
@@ -633,7 +760,7 @@ it('points to the recorded run only until the step is completed after all', asyn
   expect(later.text()).not.toContain(RECORDED_NOTICE);
 
   const again = await boot(await org());
-  await tick();
+  await toComparison(again);
   fake.classic.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   again.h.compareToday();
   await tick(); await tick();

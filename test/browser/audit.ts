@@ -11,8 +11,8 @@ export function audit(target: number, pictures = 'none', text = 'none'): string[
   const name = (e: Element) => `<${e.tagName.toLowerCase()}${e.id && ` id="${e.id.replace(/-G[A-Z2-7]{55}/, '-…')}"`}${e.className && ` class="${String(e.className)}"`}> ${(e.textContent ?? '').trim().slice(0, 28)}`;
   const drawn = (e: Element) => {
     const box = e.getBoundingClientRect();
-    // One pixel is how words for screen readers alone are drawn.
-    return box.width > 1 && box.height > 1 && !e.closest('.visually-hidden') && getComputedStyle(e).visibility !== 'hidden';
+    // One pixel is how words for screen readers alone are drawn. What is folded away has a size but is not drawn.
+    return box.width > 1 && box.height > 1 && !e.closest('.visually-hidden') && e.checkVisibility() && getComputedStyle(e).visibility !== 'hidden';
   };
   const everything = [...document.body.querySelectorAll<HTMLElement>('*')].filter(drawn);
   const says = (e: Element) => [...e.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim()) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName);
@@ -72,10 +72,12 @@ export function audit(target: number, pictures = 'none', text = 'none'): string[
   return [...new Set(problems)];
 }
 
-/** The focused control and whether its ring can be told from what is around it, or null when the focus has left the page. */
+/** The focused control, also in a frame, and whether its ring can be told from what is around it; null when the focus has left the page. */
 export function ring(): { control: string; visible: boolean } | null {
-  const e = document.activeElement;
-  if (!e || e === document.body) return null;
+  const frame = document.activeElement instanceof HTMLIFrameElement ? document.activeElement.contentDocument : null;
+  const page = frame ?? document;
+  const e = page.activeElement;
+  if (!e || e === page.body) return null;
   const style = getComputedStyle(e);
   const pixel = document.createElement('canvas').getContext('2d')!;
   const light = (color: string) => {
@@ -98,6 +100,6 @@ export function ring(): { control: string; visible: boolean } | null {
     const [a, b] = [light(color), light(ground)].sort((x, y) => y - x);
     return (a! + 0.05) / (b! + 0.05) >= 3;
   });
-  const all = [...document.querySelectorAll('*')];
-  return { control: `${all.indexOf(e)} ${e.tagName.toLowerCase()} ${(e.id || e.className || (e.textContent ?? '')).slice(0, 40)}`, visible };
+  const all = [...page.querySelectorAll('*')];
+  return { control: `${frame ? 'frame ' : ''}${all.indexOf(e)} ${e.tagName.toLowerCase()} ${(e.id || e.className || (e.textContent ?? '')).slice(0, 40)}`, visible };
 }

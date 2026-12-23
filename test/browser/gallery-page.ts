@@ -11,6 +11,7 @@ import { encodeRegistrationToken } from '../../src/core/token';
 import { signTrustAuthorization } from '../../src/core/trust-auth';
 import { testnetPanelConfig, type PanelConfig } from '../../src/org/config';
 import { newOrgState, type OrgState, type PaymentRecord, type Registration } from '../../src/org/model';
+import { practicePhone } from '../../src/org/practice';
 import { copy as panelCopy, fill } from '../../src/org/strings';
 import { drawPanel, initialUi, showClaimHash, type Handlers, type Ui, type ViewModel } from '../../src/org/view';
 import type { CashOutState } from '../../src/recipient/cash-out';
@@ -20,6 +21,8 @@ import { drawOnline, type AccountView, type RegistrationPanel, type Screen } fro
 import { initialState, type RecipientRecord, type RecipientState } from '../../src/recipient/state';
 import type { Language } from '../../src/recipient/strings';
 import { drawPage, type Delivery } from '../../src/recipient/view';
+import { showWhereToPress } from '../../src/recipient/where-to-press';
+import { pointAt, stopPointing } from '../../src/shared/pointer';
 
 const PHRASES = [
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
@@ -80,80 +83,114 @@ const idle = new Proxy({}, { get: () => () => {} }) as Handlers;
 const hosted = testnetPanelConfig('hosted', '0'.repeat(64), 'recipient.html');
 const kiosk: PanelConfig = { ...testnetPanelConfig('kiosk', '0'.repeat(64)), recipientUrls: ['http://192.168.1.24:8787/', 'http://10.0.0.7:8787/'] };
 
+/** Draws the panel as `main.ts` does: the redrawn part, the phone beside it and the pointer. */
 function panel(state: OrgState | null, ui: Partial<Ui> = {}, more: Partial<ViewModel> = {}): void {
-  drawPanel(document.getElementById('org')!, {
-    config: hosted, state, ui: { ...initialUi(), view: 'officer', ...ui }, storageOk: true, ...more,
-  }, idle);
+  const root = document.getElementById('org')!;
+  const place = document.createElement('div');
+  place.className = 'panel';
+  root.className = 'app';
+  root.replaceChildren(place);
+  const phone = practicePhone(root, hosted, () => {});
+  phone.hide();
+  const view = { ...initialUi(state), ...ui };
+  if (more.practice?.open) {
+    phone.show();
+    phone.leads(view.view === 'register');
+    root.querySelector('iframe')!.addEventListener('load', ({ target }) => {
+      const shown = more.practice!.registered ? 'practice-received' : 'practice-welcome';
+      void (target as HTMLIFrameElement).contentWindow!.gallery?.then((gallery) => gallery.show(shown));
+    });
+  }
+  const main = drawPanel(place, { config: hosted, state, ui: view, storageOk: true, ...more }, idle);
   for (const r of state?.registrations ?? []) {
     if (r.status === 'received') showClaimHash(r.recipient, HASHES[0]!, ui.refErrors?.[r.recipient]);
   }
+  if (main) pointAt(main, { step: `${view.view}/${main.id}` });
+  else stopPointing();
 }
 
 function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => void> {
   const refused = { classicHash: HASHES[0]!, resultCode: 'op_no_destination', ledgerFailed: true, verified: true };
   const missing: Ui['accountStatus'] = { [a!.recipient]: 'missing', [b!.recipient]: 'missing', [c!.recipient]: 'missing' };
-  const manager = { view: 'manager' as const, counters, accountStatus: missing };
-  const attested = [row(a!, 'attested'), row(b!, 'attested', { ref: 'HH-0002' }), row(c!, 'attested', { ref: 'KAMP-4/HH-01984' })];
+  const known = { counters, accountStatus: missing };
+  const pay = { view: 'pay' as const, ...known };
+  const compare = { view: 'compare' as const, compareTarget: a!.recipient, ...known };
+  const waiting = row(a!, 'received');
+  const approved = [row(a!, 'attested'), row(b!, 'attested', { ref: 'HH-0002' }), row(c!, 'attested', { ref: 'KAMP-4/HH-01984' })];
   const paid = row(a!, 'paid', { payments: [payment(1, 1)], comparison: refused });
+  const running: Partial<Ui> = { setupRunning: true, stepStatus: { 'fund-admin': 'done', 'fund-sender': 'skipped', 'buy-usdc': 'running' } };
+  const early = (registrations: Registration[]): OrgState => {
+    const state = organisation(registrations, 2);
+    return { ...state, setup: { ...state.setup, contractId: undefined } };
+  };
   return {
-    setup: () => panel(null),
-    'setup-running': () => panel(organisation([row(a!, 'received')], 2), { setupRunning: true, stepStatus: { 'fund-admin': 'done', 'fund-sender': 'skipped', 'buy-usdc': 'running' } }),
-    'setup-stopped': () => {
+    start: () => panel(null),
+    'storage-error': () => panel(null, {}, { storageOk: false }),
+    register: () => panel(organisation(), { view: 'register' }),
+    'register-setup': () => panel(early([]), { view: 'register', ...running }),
+    'register-stopped': () => {
       const state = organisation([], 3);
       state.setup.error = { step: 'deploy', message: 'the network answered too late.' };
-      panel(state, { stepStatus: { deploy: 'failed' }, networkTrouble: true });
+      panel(state, { view: 'register', stepStatus: { deploy: 'failed' }, networkTrouble: true });
     },
-    'storage-error': () => panel(null, {}, { storageOk: false }),
-    'officer-empty': () => panel(organisation()),
-    'officer-one': () => panel(organisation([row(a!, 'received')])),
-    'officer-many': () => panel(organisation([row(a!, 'received'), row(b!, 'received', { source: 'scan' }), row(c!, 'attested')]), {
-      officerNotice: { text: fill(panelCopy.addedFromTab, { code: b!.code }), kind: 'status' },
+    'register-kiosk': () => panel(organisation(), { view: 'register' }, { config: kiosk }),
+    'register-kiosk-error': () => panel(organisation(), {
+      view: 'register', inboxError: true, notice: { text: panelCopy.tokenWrongContract, kind: 'alert' },
+    }, { config: kiosk }),
+    'register-kiosk-offline': () => panel(organisation(), { view: 'register' }, { config: { ...kiosk, recipientUrls: [] } }),
+    'register-camera': () => panel(organisation(), { view: 'register', camera: { state: 'on', video: document.createElement('video') } }),
+    'register-camera-refused': () => panel(organisation(), { view: 'register', camera: { state: 'off', error: panelCopy.cameraDenied } }),
+    'register-reset': () => panel(organisation([waiting]), { view: 'register', resetPending: true }),
+    practice: () => panel(organisation(), { view: 'register' }, { practice: { open: true } }),
+    'practice-registered': () => panel(organisation([paid]), { view: 'register' }, { practice: { open: true, registered: a!.code } }),
+    'approve-one': () => panel(organisation([waiting])),
+    'approve-practice': () => panel(organisation([waiting]), {}, { practice: { open: true, registered: a!.code } }),
+    'approve-setup': () => panel(early([waiting]), running),
+    'approve-many': () => panel(organisation([waiting, row(b!, 'received', { source: 'scan' }), row(c!, 'attested')]), {
+      front: b!.recipient, notice: { text: fill(panelCopy.addedFromTab, { code: b!.code }), kind: 'status' },
       refErrors: { [b!.recipient]: panelCopy.refInUse }, refDrafts: { [b!.recipient]: 'HH-0001' },
       ledgerRef: { ledger: 7_000_000, unixSeconds: 1_800_000_000 },
     }),
-    'officer-kiosk': () => panel(organisation([row(a!, 'received', { source: 'kiosk' })]), {
-      inboxError: true, officerNotice: { text: panelCopy.tokenWrongContract, kind: 'alert' },
-    }, { config: kiosk }),
-    'officer-kiosk-offline': () => panel(organisation(), {}, { config: { ...kiosk, recipientUrls: [] } }),
-    'officer-camera': () => panel(organisation(), { camera: { state: 'on', video: document.createElement('video') } }),
-    'officer-camera-refused': () => panel(organisation(), { camera: { state: 'off', error: panelCopy.cameraDenied } }),
-    'officer-attested': () => panel(organisation([row(a!, 'attested')]), {
-      officerNotice: { text: fill(panelCopy.attestedLine, { code: a!.code, ref: 'HH-0001' }), kind: 'status' },
+    'approve-none': () => panel(organisation(approved), { view: 'approve' }),
+    'pay-none': () => panel(organisation(), { ...pay, counters: { state: 'loading' } }),
+    'pay-one': () => panel(organisation([row(a!, 'attested')]), pay),
+    'pay-practice': () => panel(organisation([row(a!, 'attested')]), pay, { practice: { open: true, registered: a!.code } }),
+    'pay-many': () => panel(organisation(approved), {
+      ...pay, selected: new Set([a!.recipient, b!.recipient]), amountDrafts: { [b!.recipient]: '4000' },
+      amountErrors: { [a!.recipient]: panelCopy.amountFormat, [b!.recipient]: fill(panelCopy.amountCap, { cap: '250' }) }, amountDraft: '1,5',
     }),
-    'manager-empty': () => panel(organisation(), { ...manager, counters: { state: 'loading' } }),
-    'manager-one': () => panel(organisation([row(a!, 'attested')]), manager),
-    'manager-many': () => panel(organisation(attested), {
-      ...manager, selected: new Set([a!.recipient, b!.recipient]), amountDrafts: { [b!.recipient]: '4000' },
-      amountErrors: { [b!.recipient]: fill(panelCopy.amountCap, { cap: '250' }) }, selectionError: panelCopy.selectionEmpty, defaultError: panelCopy.amountFormat, defaultDraft: '1,5',
-    }),
-    'manager-sending': () => panel(organisation(attested), { ...manager, sending: true, selected: new Set([a!.recipient]), counters: { state: 'error', error: 'HTTP 503' } }),
-    'manager-results': () => panel(organisation([paid, row(b!, 'attested', { ref: 'HH-0002' })]), {
-      ...manager,
+    'pay-unselected': () => panel(organisation(approved), { ...pay, selected: new Set() }),
+    'pay-sending': () => panel(organisation(approved), { ...pay, sending: true, counters: { state: 'error', error: 'HTTP 503' } }),
+    'pay-results': () => panel(organisation([paid, row(b!, 'attested', { ref: 'HH-0002' })]), {
+      ...pay,
       results: [
         { title: 'Transaction 1 of 2: 2 accounts opened', hash: HASHES[1]!, rows: [{ code: a!.code, amount: '37.42' }, { code: b!.code, warning: 'Horizon does not show all three effects yet: trustline' }] },
         { title: 'Transaction 2 of 2: 1 account', rows: [], error: 'Transaction 2 of 2 failed: CapExceeded. The first payment is above the limit.' },
         { title: 'Transaction 1 of 1: 1 account', hash: HASHES[2]!, rows: [], checking: true },
       ],
     }),
-    'compare-ready': () => panel(organisation([row(a!, 'attested')]), { ...manager, compareTarget: a!.recipient }),
-    'compare-refused': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), { ...manager, compareTarget: a!.recipient }),
-    'compare-working': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), { ...manager, compareTarget: a!.recipient, compareBusy: 'farfield' }),
-    'compare-paid': () => panel(organisation([paid]), { ...manager, compareTarget: a!.recipient, compareResult: { recipient: a!.recipient, effects: { amount: '37.42' } } }),
-    'compare-unknown': () => panel(organisation([row(a!, 'attested', { comparison: { ...refused, verified: false } })]), { ...manager, compareTarget: a!.recipient, compareError: panelCopy.classicUnknown }),
-    'compare-open': () => panel(organisation([row(a!, 'attested')]), { ...manager, compareTarget: a!.recipient, accountStatus: { [a!.recipient]: 'open' } }),
-    paid: () => panel(organisation([
+    'pay-pending': () => panel(organisation([row(a!, 'attested')], SETUP_STEPS.length, {
+      pending: { kind: 'opening', hash: HASHES[0]!, beforeLedger: 1, maxTime: 1, items: [{ recipient: a!.recipient, claimId: HASHES[0]!, tranche: 1, amount: '37.42' }] },
+    }), { ...pay, networkTrouble: true }),
+    paid: () => panel(organisation([paid]), {
+      ...pay, results: [{ title: 'Transaction 1 of 1: 1 account opened', hash: HASHES[1]!, rows: [{ code: a!.code, amount: '37.42' }] }],
+    }),
+    'paid-practice': () => panel(organisation([paid]), pay, { practice: { open: true, registered: a!.code } }),
+    'paid-many': () => panel(organisation([
       { ...paid, payments: [payment(1, 1), payment(2, 2)] }, row(b!, 'paid', { ref: 'HH-0002', payments: [payment(1, 1)] }),
       row(d!, 'unbound', { ref: 'HH-0009', payments: [payment(1, 1)] }),
     ]), {
-      ...manager, rowMessages: { [a!.recipient]: { text: fill(panelCopy.trancheSent, { tranche: 2, amount: '37.42' }), kind: 'status', hash: HASHES[2]! }, [d!.recipient]: { text: panelCopy.unbound, kind: 'status', hash: HASHES[0]! } },
+      ...pay, rowMessages: { [a!.recipient]: { text: fill(panelCopy.trancheSent, { tranche: 2, amount: '37.42' }), kind: 'status', hash: HASHES[2]! }, [d!.recipient]: { text: panelCopy.unbound, kind: 'status', hash: HASHES[0]! } },
       claims: { [a!.recipient]: { recipient: a!.recipient, officer: new Uint8Array(), tranchesPaid: 2, totalPaid: 748_400_000n, bound: true } },
       unbindPending: new Set([b!.recipient]),
     }),
-    pending: () => panel(organisation([row(a!, 'attested')], SETUP_STEPS.length, {
-      pending: { kind: 'opening', hash: HASHES[0]!, beforeLedger: 1, maxTime: 1, items: [{ recipient: a!.recipient, claimId: HASHES[0]!, tranche: 1, amount: '37.42' }] },
-    }), { ...manager, networkTrouble: true }),
-    'guide-hidden': () => panel(organisation([row(a!, 'received')]), { guideHidden: true }),
-    reset: () => panel(organisation([row(a!, 'received')]), { resetPending: true }),
+    'compare-none': () => panel(organisation(), { ...compare, compareTarget: undefined }),
+    'compare-ready': () => panel(organisation(approved), compare),
+    'compare-refused': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), compare),
+    'compare-working': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), { ...compare, compareBusy: 'farfield' }),
+    'compare-paid': () => panel(organisation([paid]), { ...compare, compareResult: { recipient: a!.recipient, effects: { amount: '37.42' } } }),
+    'compare-unknown': () => panel(organisation([row(a!, 'attested', { comparison: { ...refused, verified: false } })]), { ...compare, compareError: panelCopy.classicUnknown }),
+    'compare-open': () => panel(organisation([row(a!, 'attested')]), { ...compare, accountStatus: { [a!.recipient]: 'open' } }),
   };
 }
 
@@ -209,6 +246,10 @@ function phoneScreens([a, b]: readonly Person[]): Record<string, Draw> {
     'registration-sending': registration({ handoff: 'sending' }),
     'registration-received': registration({ handoff: 'received' }, { person: 'another-person' }),
     'registration-silent': registration({ handoff: 'silent' }),
+    'practice-welcome': online({ step: 'welcome' }, { practice: true }),
+    'practice-backup': online({ step: 'backup', record, code: a!.code }, { practice: true }),
+    'practice-registration': registration({}, { practice: true }),
+    'practice-received': registration({ handoff: 'received' }, { practice: true }),
     'registration-preparing': account({ step: 'loading' }, { registration: { step: 'preparing' } }),
     'registration-needs-internet': account({ step: 'error' }, { registration: { step: 'needs-reference' }, needsReference: true }),
     account: account(ready, { readyOffline: true }),
@@ -262,7 +303,11 @@ async function open() {
       if (!draw) throw new Error(`No screen is called ${name}`);
       document.documentElement.lang = language;
       document.documentElement.dir = direction(language);
+      if (!isPanel) document.documentElement.classList.toggle('practice', name.startsWith('practice'));
       draw(language);
+      if (isPanel) return;
+      const step = { 'practice-welcome': 'welcome', 'practice-backup': 'backup', 'practice-registration': 'hand-over' } as const;
+      showWhereToPress(document.getElementById('recipient')!, step[name as keyof typeof step], language);
     },
   };
 }

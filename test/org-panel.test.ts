@@ -19,11 +19,13 @@ import {
   checkTrancheAmount,
   displayUsdc,
   fromHex,
-  guideSteps,
+  latestPayment,
   ledgerTime,
   mergeInbox,
   newOrgState,
   openingCapacity,
+  openStep,
+  paymentTotal,
   parseOrgState,
   programmeNumbers,
   recordPayment,
@@ -98,42 +100,51 @@ describe('setup steps', () => {
   });
 });
 
-describe('demo guide', () => {
-  it('marks the first unfinished step as current and retains completed milestones', async () => {
-    const t = await token();
+describe('the three steps', () => {
+  it('opens the step that has work in it', async () => {
+    const [t, u] = [await token(), await token()];
     const initial = org();
-    const partial: OrgState = { ...initial, setup: { ...initial.setup, done: ['fund-admin'], contractId: USDC.sac } };
-    const ready = { ...initial, setup: { ...initial.setup, done: [...SETUP_STEPS], contractId: USDC.sac } };
-    const received = addRegistration(ready, t.text, 'kiosk', NOW, CHECK).state;
+    const received = addRegistration(initial, t.text, 'kiosk', NOW, CHECK).state;
     const attested = attestRegistration(received, t.recipient, { ref: 'HH-1', ...attestation });
-    const tranche = { kind: 'tranche', hash: 't', amount: '1.0000000', tranche: 2, at: NOW } as const;
-    const trancheOnly = recordPayment(attested, t.recipient, tranche);
-    const paid = recordPayment(attested, t.recipient, { ...tranche, kind: 'opening', tranche: 1 });
-    const unbound = recordUnbind(paid, t.recipient);
-    const status = (state: OrgState | null) => guideSteps(state).map((step) => step.status);
+    const paid = recordPayment(attested, t.recipient, { kind: 'opening', hash: 't', amount: '1.0000000', tranche: 1, at: NOW });
 
-    expect(guideSteps(null)).toEqual([
-      { id: 'setup', status: 'current' }, { id: 'register', status: 'upcoming' },
-      { id: 'attest', status: 'upcoming' }, { id: 'pay', status: 'upcoming' },
-    ]);
-    expect(status(initial)).toEqual(['current', 'upcoming', 'upcoming', 'upcoming']);
-    expect(status(partial)).toEqual(status(initial));
-    expect(status({ ...ready, setup: { ...ready.setup, contractId: undefined } })).toEqual(status(initial));
-    expect(status(ready)).toEqual(['done', 'current', 'upcoming', 'upcoming']);
-    expect(status(received)).toEqual(['done', 'done', 'current', 'upcoming']);
-    expect(status(attested)).toEqual(['done', 'done', 'done', 'current']);
-    expect(status(trancheOnly)).toEqual(status(attested));
-    expect(status(paid)).toEqual(['done', 'done', 'done', 'done']);
-    expect(status(unbound)).toEqual(status(paid));
-    expect(status({ ...paid, setup: initial.setup })).toEqual(['current', 'done', 'done', 'done']);
+    expect(openStep(null)).toBe('register');
+    expect(openStep(initial)).toBe('register');
+    // A person can register, and be looked at, while the organisation is still being set up.
+    expect(setupComplete(received)).toBe(false);
+    expect(openStep(received)).toBe('approve');
+    expect(openStep(attested)).toBe('pay');
+    expect(openStep(addRegistration(attested, u.text, 'kiosk', NOW, CHECK).state), 'someone waits').toBe('approve');
+    expect(openStep(paid)).toBe('pay');
+    expect(openStep(recordUnbind(paid, t.recipient)), 'nobody left to pay').toBe('register');
   });
 
-  it('opens the recipient step while the organisation is still being set up', async () => {
-    const t = await token();
-    const initial = org();
-    const status = (state: OrgState) => guideSteps(state, true).map((step) => step.status);
-    expect(status(initial)).toEqual(['current', 'current', 'upcoming', 'upcoming']);
-    expect(status(addRegistration(initial, t.text, 'tab', NOW, CHECK).state)).toEqual(['current', 'done', 'upcoming', 'upcoming']);
+  it('knows who was paid last, together with everyone in the same payment', async () => {
+    let s = org();
+    const people = [await token(), await token(), await token()];
+    for (const [i, t] of people.entries()) {
+      s = addRegistration(s, t.text, 'paste', NOW, CHECK).state;
+      s = attestRegistration(s, t.recipient, { ref: `HH-${i}`, ...attestation, claimId: String(i).repeat(64) });
+    }
+    expect(latestPayment(s)).toBeUndefined();
+    const at = (minute: number) => `2026-12-18T12:0${minute}:00.000Z`;
+    const pay = (i: number, hash: string, amount: string, minute: number, tranche = 1) => {
+      s = recordPayment(s, people[i]!.recipient, { kind: tranche === 1 ? 'opening' : 'tranche', hash, amount, tranche, at: at(minute) });
+    };
+    const code = (i: number) => addressCode(people[i]!.recipient);
+    pay(0, 'a', '37.42', 1);
+    pay(1, 'b', '10', 2);
+    pay(2, 'b', '2.5', 2);
+    expect(latestPayment(s)).toEqual({ amount: toStroops('12.5'), codes: [code(1), code(2)] });
+    expect(latestPayment(s, ['a', 'b']), 'one press, two transactions').toEqual({ amount: toStroops('49.92'), codes: [code(0), code(1), code(2)] });
+    pay(0, 'c', '5', 3, 2);
+    expect(latestPayment(s, ['a', 'b']), 'an older press').toEqual({ amount: toStroops('5'), codes: [code(0)] });
+  });
+
+  it('adds up what one press would pay, and only complete amounts', () => {
+    expect(paymentTotal(['37.42'])).toBe('37.42');
+    expect(paymentTotal(['37.42', '2.58', '10'])).toBe('50');
+    for (const amounts of [[], [''], ['1,5'], ['37.42', '3.'], ['0'], ['-1']]) expect(paymentTotal(amounts)).toBeUndefined();
   });
 });
 
@@ -253,7 +264,7 @@ describe('organisation state', () => {
 describe('amounts', () => {
   const funds = { usdc: toStroops('100'), xlm: toStroops('16'), firstTrancheCap: toStroops('250'), openingXlm: toStroops('1.6') };
 
-  it.each([[0, '0 tranches'], [1, '1 tranche'], [2, '2 tranches']])('formats %i tranches', (count, text) => {
+  it.each([[0, '0 payments'], [1, '1 payment'], [2, '2 payments']])('formats %i payments', (count, text) => {
     expect(trancheCount(count)).toBe(text);
   });
 
