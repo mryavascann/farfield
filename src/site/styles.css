@@ -32,6 +32,7 @@
   --hand: min(calc(var(--vh) * 80), 50vw);
   --hand-top: calc(64px + var(--title) * 0.87);
   --words: calc(var(--vh) * 40);
+  --peek: max(calc(var(--hand) * 0.35), calc(var(--hand) * 0.214 + 108px)); /* of her phone, while the payment is shown: the switch, and room for the pointer's words above the note */
   --strip: 0px; /* the band at the foot of a phone's window that holds the button and the note */
   --seam: 58%; /* where the morning ends and the night begins once the payment is through */
   --x: 50%;
@@ -260,9 +261,11 @@
 
 @media (min-aspect-ratio: 301/400) {
   .scene-morning, .live .stage[data-step="5"], .live .stage[data-step="6"] { --hand-top: calc(52px + min(11.8vw, calc(var(--vh) * 25)) * 0.95); }
-  /* The button reaches the window's edge; where to press is above it. */
-  .create { bottom: calc(var(--u) * 100); height: calc(var(--main) - var(--u) * 80); }
-  .create::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: calc(var(--u) * 100); background: inherit; }
+  /* The button reaches the window's edge; where to press is above it, and above the note beside it. */
+  .create { --under: max(calc(var(--u) * 100), 100px); bottom: var(--under); height: calc(var(--main) - var(--u) * 80); }
+  .create::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--under); background: inherit; }
+  /* Room for the pointer beside the words. */
+  .go .button { padding-right: 52px; padding-left: 30px; }
   /* The slope behind the words, and the far edge of the table, are a little darker. */
   .scene-evening .photo::after, .after .photo::after, .scene-morning .photo::after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: radial-gradient(ellipse 29vw calc(var(--vh) * 26) at 11vw calc(var(--vh) * 56), rgba(3, 24, 32, 0.7), rgba(3, 24, 32, 0.54) 45%, rgba(3, 24, 32, 0)); }
   .scene-table .far::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 150px; background: linear-gradient(rgba(14, 8, 5, 0.86), rgba(14, 8, 5, 0.62) 48%, rgba(14, 8, 5, 0)); }
@@ -340,7 +343,7 @@
     --x: 88%;
     --y: 0%;
     --strip: 112px;
-    --peek: 0.245;
+    --peek: calc(var(--hand) * 0.245);
     --title: min(24.4vw, calc(var(--vh) * 13));
     --words: calc(var(--bar) + 70px + var(--title) * 1.56);
     --hand: 116vw;
@@ -489,7 +492,7 @@
 .live .stage[data-step="1"] .dimmed, .live .stage[data-step="2"] .dimmed { opacity: 1; }
 .live .stage[data-step="3"] .hand, .live .stage[data-step="4"] .hand { visibility: hidden; transform: translateY(calc(var(--vh) * 100)); transition: transform 0.5s cubic-bezier(0.5, 0, 0.8, 0.4), visibility 0s 0.5s; }
 .live .stage[data-step="5"] .hand, .live .stage[data-step="6"] .hand { z-index: 19; }
-.live .stage[data-step="5"] .hand { transform: translateY(calc(var(--vh) * 100 - var(--strip) - var(--hand-top) - var(--hand) * var(--peek, 0.35))); }
+.live .stage[data-step="5"] .hand { transform: translateY(calc(var(--vh) * 100 - var(--strip) - var(--hand-top) - var(--peek))); }
 .live .stage[data-step="3"] .shade, .live .stage[data-step="4"] .shade, .live .stage[data-step="5"] .shade, .live .stage[data-step="6"] .shade { z-index: 18; }
 @media (max-aspect-ratio: 3/4) {
   .live .stage .shade { z-index: 19; transition: height calc(var(--pace) * 0.5) ease; }
@@ -503,10 +506,12 @@
 
 /* ---------------------------------------------------------------- the two doors */
 
-.use { padding: clamp(24px, 2.4vw, 44px) var(--gutter) 0; }
-.use .display { font-size: min(12vw, 200px); }
-.doors { display: grid; grid-template-columns: 1fr 1fr; grid-gap: clamp(16px, 1.7vw, 32px); margin-top: clamp(18px, 1.8vw, 34px); }
-.door { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; min-height: max(340px, calc(var(--vh) * 100 - min(14.6vw, 250px) - 150px)); padding: clamp(20px, 2.2vw, 42px); overflow: hidden; border-radius: var(--radius); background: var(--c2); color: #fff; text-decoration: none; }
+/* Under the bar, and with the footer below it, it fills the window: nothing is left to scroll to unless the window is low. */
+.use { --end: 102px; display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(var(--vh) * 100 - var(--bar) - var(--end)); padding: clamp(24px, 2.4vw, 44px) var(--gutter) 0; }
+.end { box-sizing: border-box; min-height: 102px; }
+.use .display { font-size: min(12vw, calc(var(--vh) * 23), 200px); }
+.doors { flex: 1 0 auto; display: grid; grid-template-columns: 1fr 1fr; grid-gap: clamp(16px, 1.7vw, 32px); margin-top: clamp(18px, 1.8vw, 34px); }
+.door { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; min-height: 300px; padding: clamp(20px, 2.2vw, 42px); overflow: hidden; border-radius: var(--radius); background: var(--c2); color: #fff; text-decoration: none; }
 .door > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.8s cubic-bezier(0.2, 0.75, 0.2, 1); }
 .door-team > img { object-position: 60% 50%; }
 .door-phone > img { object-position: 20% 82%; }
@@ -525,7 +530,8 @@
 .use .photo-label { color: var(--muted); }
 
 @media (max-width: 1040px) {
-  .door .qr-card { position: relative; right: auto; bottom: auto; order: -1; margin: 0 0 auto auto; }
+  .door .qr-card { position: relative; right: auto; bottom: auto; order: -1; margin: 0 0 20px auto; }
+  .door .name { margin-top: auto; }
 }
 @media (max-width: 680px) {
   .door::after { background: linear-gradient(rgba(3, 24, 32, 0) 8%, rgba(3, 24, 32, 0.74) 46%, rgba(3, 24, 32, 0.9)); }

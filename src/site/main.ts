@@ -2,7 +2,8 @@
  * The landing page's script. The story has seven steps and is always at exactly one of them. A step is
  * a place in the page's height, so the scroll bar, the back button and a reload work as everywhere; but
  * one movement of the wheel, one swipe, one key or one press goes one step and no further, and no step
- * passes by itself. A part of the line at its foot leads straight to its step. The style draws the rest.
+ * passes by itself. After the last step one more movement goes on to the two doors, and one from there
+ * goes back. A part of the line at its foot leads straight to its step. The style draws the rest.
  *
  * With reduced motion, or in a window too short for a scene, the scenes stay one below the other and
  * pressing goes to the next one.
@@ -21,6 +22,7 @@ const visit = one('#visit');
 const stage = one('.stage', visit);
 const scenes = all('.scene', stage);
 const parts = all('.parts a', stage);
+const doors = one('#use');
 const news = one('#news');
 const bar = one('#bar');
 const phone = one('#phone');
@@ -68,13 +70,17 @@ function state(index: number, still = false): void {
 
 const turns = new Turns();
 let started = -Infinity;   // when the last change of scene began
-let inside = true;         // the story fills the window; false further down the page
+let spot: 'story' | 'doors' | 'below' = 'story'; // where the page is, or is on its way to
+let gliding = false;       // on the way between the last step and the doors
+let landing = 0;
 let arrival = 0;
 let settling = 0;
 let byHand = -Infinity;    // when the wheel or a finger last moved the page
 
 const stride = () => (visit.offsetHeight - stage.offsetHeight) / LAST;
 const place = (index: number) => Math.round(visit.offsetTop + index * stride());
+/** The doors with their heading right under the bar, or the end of the page where it comes first. */
+const threshold = () => Math.round(Math.min(doors.getBoundingClientRect().top + scrollY - bar.offsetHeight, document.documentElement.scrollHeight - innerHeight));
 const free = (now: number) => now >= started + MOVE + READ;
 const nearest = () => Math.max(0, Math.min(LAST, Math.round((scrollY - visit.offsetTop) / stride())));
 
@@ -103,26 +109,56 @@ function arrive(byKeys: boolean): void {
   if (next) pointAt(next, { step: `step ${step} ${started}` });
 }
 
-/** Go to a step: with its change of light, or quickly when it was asked for by name. */
-function go(index: number, { quick = false, byKeys = false } = {}): void {
+/** Move the page itself, in the time of a step. Whatever a browser makes of that, it ends in the right place. */
+function glide(top: number): void {
+  gliding = true;
+  scrollTo({ top, behavior: 'smooth' });
+  landing = window.setTimeout(() => {
+    gliding = false;
+    if (Math.abs(scrollY - top) > 1) jump(top);
+  }, MOVE);
+}
+/** Whatever was still to come in the old place. */
+function leave(): void {
   stopPointing();
   clearTimeout(arrival);
   clearTimeout(settling);
+  clearTimeout(landing);
+  gliding = false;
+}
+
+/** Go to a step: with its change of light, or quickly when it was asked for by name. */
+function go(index: number, { quick = false, byKeys = false } = {}): void {
+  leave();
+  const back = spot === 'doors' && index === LAST && step === LAST && !quick;
+  if (index !== step || back) started = performance.now();
   if (index !== step) {
-    started = performance.now();
     visit.classList.toggle('quick', quick);
     show(index);
   }
-  inside = true;
-  jump(place(index));
+  spot = 'story';
+  if (back) glide(place(LAST));
+  else jump(place(index));
   arrival = window.setTimeout(arrive, quick ? 450 : MOVE, byKeys);
 }
+function goToDoors(): void {
+  leave();
+  started = performance.now();
+  spot = 'doors';
+  glide(threshold());
+}
 
-/** One step on or back. False where the story ends and the page itself takes over. */
-function move(way: number, options = {}): boolean {
-  if (step + way < 0 || step + way > LAST) return false;
-  go(step + way, options);
-  return true;
+/** One step on or back, with the doors as the last one. */
+function move(way: number, options = {}): void {
+  if (spot === 'doors') go(LAST, options);
+  else if (step + way > LAST) goToDoors();
+  else if (step + way >= 0) go(step + way, options);
+}
+/** The story is open at its top and the doors at their foot: a movement there scrolls the page. */
+const open = (way: number) => (way > 0 ? spot === 'doors' : spot === 'story' && step === 0);
+/** Below the doors the page is an ordinary one, until it is back at them. */
+function back(): void {
+  if (spot === 'below' && scrollY <= threshold() + 1) spot = 'doors';
 }
 const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.05;
 
@@ -131,14 +167,14 @@ window.addEventListener('wheel', (event) => {
   const now = event.timeStamp;
   byHand = now;
   const delta = event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? innerHeight : 1);
-  if (!inside) {
+  if (delta < 0) back();
+  if (spot === 'below') {
     turns.spend(now);
     return;
   }
   const way = turns.turn(delta, now, free(now));
-  // The story's two ends are open: a movement that begins there scrolls the page.
-  if (way !== 'mine' && step === (delta > 0 ? LAST : 0) && free(now)) {
-    if (way && delta > 0) inside = false;
+  if (way !== 'mine' && open(delta) && free(now)) {
+    if (way && delta > 0) spot = 'below';
     return;
   }
   if (event.cancelable) event.preventDefault();
@@ -148,16 +184,16 @@ window.addEventListener('wheel', (event) => {
 /** One finger on the screen: where it began, whose movement it is, and whether it has made its step. */
 let finger: { y: number; story: boolean | null; done: boolean } | null = null;
 window.addEventListener('touchstart', ({ touches }) => {
-  if (live) inside = scrollY <= place(LAST) + 1;
-  finger = live && inside && touches.length === 1 && !zoomed() ? { y: touches[0]!.clientY, story: null, done: false } : null;
+  if (live) back();
+  finger = live && spot !== 'below' && touches.length === 1 && !zoomed() ? { y: touches[0]!.clientY, story: null, done: false } : null;
 }, { passive: true });
 window.addEventListener('touchmove', (event) => {
   byHand = event.timeStamp;
   if (!finger || event.touches.length !== 1) return;
   const far = finger.y - event.touches[0]!.clientY;
-  finger.story ??= !(step === (far > 0 ? LAST : 0) && free(event.timeStamp));
+  finger.story ??= !(open(far) && free(event.timeStamp));
   if (!finger.story) {
-    if (far > 0) inside = false;
+    if (far > 0) spot = 'below';
     return;
   }
   if (event.cancelable) event.preventDefault();
@@ -178,12 +214,9 @@ window.addEventListener('keydown', (event) => {
   }
   const way = event.key === ' ' && !target.closest('button, summary') ? (event.shiftKey ? -1 : 1) : KEYS[event.key];
   if (!way) return;
-  if (!inside) {
+  back();
+  if (spot === 'below' || (open(way) && performance.now() >= started + MOVE)) {
     byHand = event.timeStamp;
-    return;
-  }
-  if (step === (way > 0 ? LAST : 0) && performance.now() >= started + MOVE) {
-    if (way > 0) inside = false;
     return;
   }
   event.preventDefault();
@@ -199,32 +232,35 @@ parts.forEach((part, index) => part.addEventListener('click', (event) => {
 
 /** The page has scrolled. By the wheel or a finger it stays at its step; by the scroll bar or a link it finds the nearest one. */
 function follow(): void {
-  const end = place(LAST);
-  if (scrollY > end + 1) {
+  if (gliding) return;
+  const now = performance.now();
+  const hand = now - byHand < 400;
+  if (hand) byHand = now;
+  const foot = threshold();
+  if (scrollY > foot + 1) {
     if (step !== LAST) showOnly(LAST);
-    inside = false;
+    clearTimeout(settling);
+    spot = 'below';
     return;
   }
-  const hand = performance.now() - byHand < 400;
-  if (!inside) {
-    // Back from below: the story begins again at its end.
-    inside = true;
-    if (hand) {
-      byHand = performance.now();
-      turns.spend(byHand);
-      jump(end);
-      return;
-    }
+  if (spot === 'below') {
+    // Back from below: first the doors, then the story.
+    spot = 'doors';
+    if (hand) turns.spend(now);
   }
-  if (Math.abs(scrollY - place(step)) <= 1) return;
+  const here = () => (spot === 'doors' ? threshold() : place(step));
+  if (Math.abs(scrollY - here()) <= 1) return;
   if (hand) {
-    byHand = performance.now();
-    jump(place(step));
+    jump(here());
     return;
   }
-  if (nearest() !== step) showOnly(nearest());
+  // Whoever goes through the page with the keys stays where the focus is.
+  const near = scrollY > (place(LAST) + foot) / 2 || doors.contains(document.activeElement);
+  spot = near ? 'doors' : 'story';
+  const index = near ? LAST : nearest();
+  if (index !== step) showOnly(index);
   clearTimeout(settling);
-  settling = window.setTimeout(() => jump(place(step)), 180);
+  settling = window.setTimeout(() => jump(here()), 180);
 }
 /** Show another step without moving the page: something else is moving it. */
 function showOnly(index: number): void {
@@ -291,13 +327,14 @@ visit.addEventListener('click', (event) => {
 /* ---------------------------------------------------------------- one of the two, by the window */
 
 const fits = () => !calm.matches && document.documentElement.clientHeight >= (tall.matches ? 600 : 500);
-function start(index: number): void {
+function start(index: number, at: typeof spot = 'story'): void {
   live = true;
+  spot = at;
   // The scenes take their places at once; only what happens after that is animated.
   visit.classList.add('live', 'cut');
   show(index);
-  if (index > 0) jump(place(index));
-  inside = scrollY <= place(LAST) + 1;
+  if (spot === 'doors') jump(threshold());
+  else if (spot === 'story' && index > 0) jump(place(index));
   void visit.offsetHeight;
   visit.classList.remove('cut');
   followAddress();
@@ -305,9 +342,7 @@ function start(index: number): void {
 }
 function stop(): void {
   live = false;
-  clearTimeout(arrival);
-  clearTimeout(settling);
-  stopPointing();
+  leave();
   visit.classList.remove('live', 'quick');
   delete bar.dataset.step;
   readStill();
@@ -335,8 +370,9 @@ function measure(): void {
       const seen = scenes[step]!;
       stop();
       if (inVisit) jump(seen.getBoundingClientRect().top + scrollY);
-    } else start(inVisit ? passed : LAST);
-  } else if (live && inside) jump(place(step)); // The same step is further up or down in a window of another height.
+    } else if (inVisit) start(passed);
+    else start(LAST, 'doors');
+  } else if (live && spot !== 'below') jump(spot === 'doors' ? threshold() : place(step)); // The same place is further up or down in a window of another height.
   if (!live) readStill();
   scaleTable();
   markBar();
@@ -349,15 +385,17 @@ window.addEventListener('scroll', () => {
   markBar();
 }, { passive: true });
 
-if (fits()) start(nearestAtStart());
+if (fits()) startWhereItWas();
 else stop();
 scaleTable();
 markBar();
 
 /** After a reload or the back button the browser has already put the page where it was. */
-function nearestAtStart(): number {
+function startWhereItWas(): void {
   visit.classList.add('live');
-  return scrollY > 0 ? nearest() : 0;
+  if (scrollY > threshold() + 1) start(LAST, 'below');
+  else if (scrollY > (place(LAST) + threshold()) / 2) start(LAST, 'doors');
+  else start(scrollY > 0 ? nearest() : 0);
 }
 
 // The first photograph comes first; the others follow when the page is there.

@@ -182,23 +182,70 @@ describe('one movement is one step', () => {
     expect(await seen()).toEqual([1]);
   });
 
-  it('lets the page go on below the last step and above the first, and comes back in at the last', async () => {
-    await open();
+  /** Where the two doors are in the window: the heading's distance from the bar, what is below the links, and the page's place. */
+  const doors = () => page.run(() => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    return {
+      heading: Math.round(box('#use-title').top - box('#bar').bottom), links: Math.round(innerHeight - box('.use-foot').bottom),
+      top: Math.round(scrollY), left: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY),
+    };
+  });
+
+  it.each([[1440, 810], [1366, 768], [1366, 650], [1920, 1080], [2560, 1300]])('goes on from the last step to the two doors at %i × %i, whole, and back', async (width, height) => {
+    await open(width, height);
     await goTo(LAST);
     await settled();
     const end = await page.run(() => scrollY);
-    await wheel(Array<number>(12).fill(200));
-    await until(async () => !(await moving()), 'the page to rest');
-    expect(await page.run(() => scrollY)).toBeGreaterThan(end + 500);
     await watchSteps();
-    // Thrown back up from below: it stops where the story ends.
-    await wheel(Array<number>(40).fill(-300));
-    await settled();
-    expect(await page.run(() => scrollY)).toBe(end);
+    const places: number[] = [];
+    for (const [turns, every] of [[[100], 16], [Array<number>(10).fill(240), 16], [THROW, 28]] as const) {
+      await wheel([...turns], every);
+      await settled();
+      const found = await doors();
+      places.push(found.top);
+      expect(found.heading).toBeGreaterThanOrEqual(12);
+      expect(found.heading).toBeLessThan(60);
+      expect(found.links).toBeGreaterThanOrEqual(0);
+      // In a window of a usual height there is nothing left to scroll to.
+      if (height >= 760) expect(found.left).toBe(0);
+      await wheel(turns.map((turn) => -turn), every);
+      await settled();
+      expect(await page.run(() => scrollY)).toBe(end);
+    }
+    expect(new Set(places).size).toBe(1);
     expect(await seen()).toEqual([]);
+    // From there the story goes on as before.
     await wheel([-120]);
     await waitStep(LAST - 1);
-    await goTo(0);
+  });
+
+  it('lets the page go on below the doors, and comes back to them before the story', async () => {
+    await open(1440, 640);
+    await goTo(LAST);
+    await settled();
+    const end = await page.run(() => scrollY);
+    await wheel([120]);
+    await settled();
+    const { top } = await doors();
+    expect(top).toBeGreaterThan(end + 500);
+    await wheel(Array<number>(12).fill(200));
+    await until(async () => (await doors()).left === 0 && !(await moving()), 'the end of the page');
+    expect(await page.run(() => scrollY)).toBeGreaterThan(top + 50);
+    // Turning on where the page ends changes nothing for the way back.
+    await pause(300);
+    await wheel([120, 120]);
+    await pause(300);
+    await wheel(Array<number>(40).fill(-300));
+    await settled();
+    expect((await doors()).top).toBe(top);
+    await wheel([-120]);
+    await settled();
+    expect(await page.run(() => scrollY)).toBe(end);
+    expect(await step()).toBe(LAST);
+  });
+
+  it('stays above the first step when the wheel turns up', async () => {
+    await open();
     await settled();
     await wheel([-120, -120]);
     await settled();
@@ -241,9 +288,20 @@ describe('one movement is one step', () => {
       expect(await step()).toBe(LAST - 1);
       await goTo(LAST);
       await settled();
-      await swipe(700, 200);
+      await swipe(800, 60);
+      const { top, heading } = await doors();
+      expect(top).toBeGreaterThan(end + 500);
+      expect(heading).toBeGreaterThanOrEqual(12);
+      // On a phone the doors are higher than the window: here a finger moves the page itself.
+      await swipe(700, 300);
       await until(async () => !(await moving()), 'the page to rest');
-      expect(await page.run(() => scrollY)).toBeGreaterThan(end + 100);
+      expect((await doors()).top).toBeGreaterThan(top + 100);
+      for (let i = 0; i < 6 && (await doors()).top > top; i++) await swipe(200, 780);
+      await until(async () => !(await moving()), 'the page to rest');
+      expect(Math.abs((await doors()).top - top)).toBeLessThanOrEqual(1);
+      await swipe(200, 700);
+      expect(await page.run(() => scrollY)).toBe(end);
+      expect(await step()).toBe(LAST);
     } finally {
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     }
@@ -270,6 +328,16 @@ describe('one movement is one step', () => {
     await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
     await settled();
     expect(await step()).toBe(2);
+    // From the last step a key goes on to the doors, and another one back.
+    await goTo(LAST);
+    await settled();
+    const end = await page.run(() => scrollY);
+    await press('PageDown', 'PageDown', 34);
+    await settled();
+    expect((await doors()).heading).toBeGreaterThanOrEqual(12);
+    await press('ArrowUp', 'ArrowUp', 38);
+    await settled();
+    expect(await page.run(() => scrollY)).toBe(end);
     await press('End', 'End', 35);
     await until(() => page.run(() => Math.abs(scrollY + innerHeight - document.documentElement.scrollHeight) < 3), 'the end of the page');
     await press('Home', 'Home', 36);
@@ -333,6 +401,45 @@ describe('the story', () => {
     expect(await seen()).toEqual([4, 6, 1]);
   });
 
+  it.each([[1360, 768], [1366, 650], [1440, 810], [1440, 900], [1536, 864], [1680, 1050], [1920, 940], [1920, 1080]])('keeps the pointer’s words off all other words at %i × %i', async (width, height) => {
+    await open(width, height);
+    const close: string[] = [];
+    for (const [index, selector] of [...PRESS, '.scene-morning .button'].entries()) {
+      await goTo(index);
+      await until(() => page.run(() => document.querySelectorAll('.press-pointer.seen').length === 1 && !document.querySelector('.press-pointer.blinks')), `the pointer at rest at ${selector}`);
+      close.push(...await page.run((target, scene) => {
+        const drawn = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible';
+        const words = (from: Element | undefined) => {
+          const boxes: DOMRect[] = [];
+          const walk = document.createTreeWalker(from!, NodeFilter.SHOW_TEXT);
+          while (walk.nextNode()) {
+            if (!walk.currentNode.textContent!.trim() || !drawn(walk.currentNode.parentElement!)) continue;
+            const range = document.createRange();
+            range.selectNodeContents(walk.currentNode);
+            boxes.push(...range.getClientRects());
+          }
+          return boxes;
+        };
+        const apart = (a: DOMRect, b: DOMRect) => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
+        const [label, ring] = ['b', 'i'].map((part) => document.querySelector(`.press-pointer ${part}`)!.getBoundingClientRect());
+        const on = document.querySelector('.scene.on')!;
+        const button = [...document.querySelectorAll(target)].find(drawn)!;
+        const note = [...document.querySelectorAll('.stage .note')].find(drawn);
+        const near = (what: string, from: Element | undefined, of: DOMRect, least: number) => {
+          const boxes = words(from);
+          const gap = Math.min(...boxes.map((box) => apart(of, box)));
+          return boxes.length && gap >= least ? [] : [`${scene}: ${Math.round(gap)} px to ${what}`];
+        };
+        return [
+          ...near('the note', note, label!, 18), ...near('the heading', on.querySelector('h1, h2')!, label!, 18), ...near('the words to press', button, label!, 10),
+          // The ring at the tip does not lie over the words of a button either.
+          ...(button.matches('.go .button') ? near('its ring', button, ring!, 0) : []),
+        ];
+      }, selector, SCENES[index]!));
+    }
+    expect(close).toEqual([]);
+  });
+
   it('has the switch on while the phone is offline and off again at both ends', async () => {
     await open();
     expect(await switches()).toEqual(['false', 'false']);
@@ -345,7 +452,7 @@ describe('the story', () => {
     await goTo(0);
     expect(await switches()).toEqual(['false', 'false']);
     expect(await page.run(() => document.querySelector('.switch small')!.textContent)).toBe('Off');
-    expect(await page.run(() => document.querySelector('button.approve')!.textContent)).toBe('Approve');
+    expect(await page.run(() => document.querySelector('.scene-table button')!.textContent)).toBe('Approve');
   });
 
   it('goes back to the evening when the switch is turned off at night', async () => {
