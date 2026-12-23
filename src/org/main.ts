@@ -123,6 +123,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
   // The button can also be let go where the page does not hear of it.
   window.addEventListener('pointermove', (e) => { if (held && !e.buttons) lifted(); });
 
+  /** What there is to press on the page as it stands. */
+  let main: HTMLElement | null = null;
+
   function render(): void {
     late = held;
     if (held) return;
@@ -132,11 +135,18 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ? fill(copy.storageDamaged, { key: result.backupKey }) : copy.backupFailed)
       : result.status === 'changed' ? copy.stalePanel : copy.storageError;
     if (storageOk && ui.view === 'compare') checkComparisonAccount();
-    const main = drawPanel(panel, { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: practicePerson()?.addressCode } }, handlers);
+    main = drawPanel(panel, { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: practicePerson()?.addressCode } }, handlers);
     if (state) for (const r of byStatus(state, 'received')) updateHash(r.recipient);
     practice.leads(ui.view === 'register');
-    if (main) pointAt(main, { step: `${state ? ui.view : 'start'}/${main.id}` });
-    else stopPointing();
+    showNext();
+  }
+
+  function showNext(): void {
+    if (!main) return stopPointing();
+    const recipient = main.id.startsWith('attest-') ? main.id.slice('attest-'.length) : undefined;
+    // Without a programme number the button only complains.
+    const next = recipient && state && !programmeNumber(state, recipient).trim() ? document.getElementById(`ref-${recipient}`) ?? main : main;
+    pointAt(next, { step: `${state ? ui.view : 'start'}/${next.id}` });
   }
 
   /** The person in the practice phone, once the panel has their registration. */
@@ -935,6 +945,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         delete ui.refErrors[recipient];
       }
       updateHash(recipient);
+      showNext();
     },
     attest,
     remove(recipient) {

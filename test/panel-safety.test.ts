@@ -200,6 +200,21 @@ it('leaves the programme number to the officer on the field panel', async () => 
   expect(p.saved().registrations[0]).toMatchObject({ status: 'attested', ref: 'KZ-7781' });
 });
 
+it('points at an empty programme number first, and at Approve once it is filled in', async () => {
+  const at = () => (fake.point.mock.lastCall?.[0] as { id: string } | undefined)?.id;
+  const p = await boot(await waiting(key), false, 'kiosk');
+  p.h.showView('approve');
+  expect(at()).toBe(`ref-${who}`);
+  p.h.refDraft(who, 'KZ-7781');
+  expect(at()).toBe(`attest-${who}`);
+  p.h.refDraft(who, ' ');
+  expect(at()).toBe(`ref-${who}`);
+  // The site suggests an example, so there the button is next at once.
+  const site = await boot(await waiting(key));
+  site.h.showView('approve');
+  expect(at()).toBe(`attest-${who}`);
+});
+
 it('reports a failed claim derivation at the field on preview and attestation', async () => {
   const p = await boot({ ...await org(), registrations: [], programSalt: 'bad\x1fsalt' });
   p.h.showView('approve');
