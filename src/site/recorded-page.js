@@ -38,7 +38,9 @@
     document.body.dataset.page = step.page;
     frame.onload = () => {
       const target = step.focus && frame.contentDocument.querySelector(step.focus);
-      if (target) target.scrollIntoView({ block: 'start' });
+      // Only the frame moves. scrollIntoView would move this page too.
+      const gap = parseFloat(frame.contentWindow.getComputedStyle(frame.contentDocument.documentElement).scrollPaddingTop) || 0;
+      if (target) frame.contentWindow.scrollTo(0, target.getBoundingClientRect().top - gap);
     };
     frame.srcdoc = `<!doctype html><html lang="en"><meta charset="utf-8"><style>${styles[step.page]}</style><style>body{pointer-events:none}</style><body>${step.html}</body></html>`;
   }

@@ -553,6 +553,26 @@ describe('every window', () => {
     expect(found).toEqual({});
     expect(await page.run(() => window.blocked)).toEqual([]);
   });
+
+  it.each([[390, 844], [1440, 900]])('%i × %i keeps its place while the recorded screens change', async (width, height) => {
+    await open(width, height, 'recorded.html');
+    const steps = await page.run(async () => {
+      const frame = document.querySelector<HTMLIFrameElement>('#screen')!;
+      const next = document.querySelector<HTMLButtonElement>('#next')!;
+      const seen: { page: number; screen: number }[] = [];
+      while (!next.disabled) {
+        const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
+        next.click();
+        await loaded;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        seen.push({ page: Math.round(scrollY), screen: Math.round(frame.contentWindow!.scrollY) });
+      }
+      return seen;
+    });
+    expect(steps.map((step) => step.page)).toEqual(steps.map(() => 0));
+    // The screens themselves still open at the part the step is about.
+    expect(steps.some((step) => step.screen > 0)).toBe(true);
+  });
 });
 
 describe('what is downloaded', () => {
