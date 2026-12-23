@@ -149,6 +149,17 @@ const wheel = async (turns: number[], every = 16) => {
   }
   await Promise.all(sent);
 };
+/** One finger over the screen of a phone, from one height to another. */
+const swipe = async (from: number, to: number, x = 195) => {
+  const at = (y: number) => [{ x, y }];
+  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from) });
+  for (let i = 1; i <= 12; i++) {
+    await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from + ((to - from) * i) / 12) });
+    await pause(12);
+  }
+  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+};
+const touch = (enabled: boolean) => page.send('Emulation.setTouchEmulationEnabled', { enabled, ...(enabled && { maxTouchPoints: 5 }) });
 /** What a touchpad sends after a hard throw: a strong start, then a long tail that dies away. */
 const THROW = Array.from({ length: 70 }, (_, i) => Math.max(1, Math.round(420 * 0.93 ** i)));
 
@@ -254,26 +265,20 @@ describe('one movement is one step', () => {
 
   it('a swipe on a phone, however long', async () => {
     await open(390, 844);
-    await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    const swipe = async (from: number, to: number, x = 195) => {
-      const at = (y: number) => [{ x, y }];
-      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from) });
-      for (let i = 1; i <= 12; i++) {
-        await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from + ((to - from) * i) / 12) });
-        await pause(12);
-      }
-      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await touch(true);
+    const go = async (from: number, to: number, x?: number) => {
+      await swipe(from, to, x);
       await settled();
     };
     try {
       await watchSteps();
-      await swipe(700, 640);
-      await swipe(800, 60);
+      await go(700, 640);
+      await go(800, 60);
       expect(await seen()).toEqual([1, 2]);
-      await swipe(300, 420);
+      await go(300, 420);
       expect(await seen()).toEqual([1, 2, 1]);
       // A finger that only rests asks for nothing.
-      await swipe(400, 390, 8);
+      await go(400, 390, 8);
       expect(await step()).toBe(1);
       await goTo(LAST);
       await settled();
@@ -283,26 +288,82 @@ describe('one movement is one step', () => {
       for (const y of [399, 398]) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 8, y }] });
       await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await pause(300);
-      await swipe(300, 420);
+      await go(300, 420);
       expect(await step()).toBe(LAST - 1);
       await goTo(LAST);
       await settled();
-      await swipe(800, 60);
+      await go(800, 60);
       const { top, heading } = await doors();
       expect(top).toBeGreaterThan(end + 500);
       expect(heading).toBeGreaterThanOrEqual(12);
       // On a phone the doors are higher than the window: here a finger moves the page itself.
-      await swipe(700, 300);
+      await go(700, 300);
       await until(async () => !(await moving()), 'the page to rest');
       expect((await doors()).top).toBeGreaterThan(top + 100);
-      for (let i = 0; i < 6 && (await doors()).top > top; i++) await swipe(200, 780);
+      for (let i = 0; i < 6 && (await doors()).top > top; i++) await go(200, 780);
       await until(async () => !(await moving()), 'the page to rest');
       expect(Math.abs((await doors()).top - top)).toBeLessThanOrEqual(1);
-      await swipe(200, 700);
+      await go(200, 700);
       expect(await page.run(() => scrollY)).toBe(end);
       expect(await step()).toBe(LAST);
     } finally {
-      await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await touch(false);
+    }
+  });
+
+  it('leaves a page that is magnified with two fingers to the finger, and rests at a step again afterwards', async () => {
+    await open(390, 844);
+    await touch(true);
+    const magnify = (pageScaleFactor: number) => page.send('Emulation.setPageScaleFactor', { pageScaleFactor });
+    const top = () => page.run(() => Math.round(scrollY));
+    const rest = () => page.run((last) => {
+      const [visit, stage] = [document.querySelector<HTMLElement>('#visit')!, document.querySelector<HTMLElement>('.stage')!];
+      return Math.abs(scrollY - visit.offsetTop - (Number(stage.dataset.step) * (visit.offsetHeight - stage.offsetHeight)) / last);
+    }, LAST);
+    /** Swipe until it is so, and note where the page was after each. */
+    const go = async (from: number, to: number, there: () => Promise<boolean>) => {
+      const places = [await top()];
+      for (let i = 0; i < 16 && !(await there()); i++) {
+        await swipe(from, to);
+        await pause(260);
+        places.push(await top());
+      }
+      expect(await there(), places.join(', ')).toBe(true);
+      return places;
+    };
+    try {
+      await magnify(2);
+      await until(() => page.run(() => visualViewport!.scale > 1.9), 'the page twice as large');
+      await watchSteps();
+      const down = await go(720, 120, async () => (await step()) >= 3);
+      // Nothing pulls the page back, not even some time after it has run out.
+      expect(down).toEqual([...down].sort((a, b) => a - b));
+      await until(async () => !(await moving()), 'the page to rest');
+      const [there, on] = [await top(), await step()];
+      await pause(700);
+      expect(await top()).toBe(there);
+      expect(await seen()).toEqual(Array.from({ length: on }, (_, i) => i + 1));
+      // At its usual size it is at a step again.
+      await magnify(1);
+      await until(async () => (await rest()) < 2, 'the page at a step');
+      expect(await step()).toBe(on);
+
+      // From the last step to the doors and back into the story, also magnified.
+      await goTo(LAST);
+      await settled();
+      await magnify(2);
+      await until(() => page.run(() => visualViewport!.scale > 1.9), 'the page twice as large');
+      await go(720, 120, async () => (await doors()).heading < 60);
+      await go(120, 720, async () => (await step()) < LAST);
+      await magnify(1);
+      await until(async () => (await rest()) < 2, 'the page at a step');
+      await settled();
+      const at = await step();
+      await swipe(700, 400);
+      await waitStep(at + 1);
+    } finally {
+      await magnify(1);
+      await touch(false);
     }
   });
 
