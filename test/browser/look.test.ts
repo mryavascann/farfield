@@ -10,12 +10,15 @@ import { screen } from '../../scripts/lib/screen';
 import { addressCode } from '../../src/core/address-code';
 import { keypairFromMnemonic } from '../../src/core/mnemonic';
 import { direction } from '../../src/recipient/language';
+import { strings as panelStrings } from '../../src/org/strings';
 import { strings, type Language } from '../../src/recipient/strings';
 import type { RecordedRun, RecordedStep } from '../../src/site/recorded';
 import { storyFacts } from '../../src/site/story';
 import { audit, ring } from './audit';
 import { launch, until, type Browser, type Page } from './chrome';
 import { galleryHtml, pageHtml } from './gallery';
+
+const panelCopy = panelStrings.en;
 
 type Name = 'org' | 'recipient';
 const LANGUAGES = Object.keys(strings) as Language[];
@@ -567,6 +570,47 @@ describe('the organisation panel', () => {
       }
     }
     expect(wrong).toEqual({});
+  });
+
+  it('says that this was the app right over the two ways on, larger than what stands beside it', async () => {
+    for (const [width, height] of [[1280, 720], [1536, 730], [1920, 960], [390, 844], [360, 640]] as const) {
+      await open('org', width, height);
+      await show('paid-practice');
+      const seen = await page.run(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const size = (selector: string) => parseFloat(getComputedStyle(document.querySelector(selector)!).fontSize);
+        const [line, next, real] = ['.app-itself', '#next-person', '#real-phone'].map(box) as [DOMRect, DOMRect, DOMRect];
+        return {
+          larger: size('.app-itself') / size('.paid-on-phone'), over: next.top - line.bottom, apart: real.top - next.bottom,
+          edges: [Math.round(line.left - next.left), Math.round(real.left - next.left), Math.round(real.right - next.right)], start: line.top,
+        };
+      });
+      expect(seen.larger, String(width)).toBeGreaterThanOrEqual(1.4);
+      expect(seen.over, String(width)).toBeGreaterThanOrEqual(8);
+      expect(seen.over, String(width)).toBeLessThanOrEqual(24);
+      expect(seen.apart, String(width)).toBeGreaterThanOrEqual(8);
+      expect(seen.apart, String(width)).toBeLessThanOrEqual(24);
+      expect(seen.edges, String(width)).toEqual([0, 0, 0]);
+      expect(seen.start, `${width}: read without scrolling`).toBeLessThan(height * 0.62);
+    }
+  });
+
+  it.each(['paid', 'paid-practice'])('keeps everything beside the payment under one “Details” (%s)', async (screen) => {
+    await open('org', 1536, 730);
+    await show(screen);
+    const seen = await page.run(() => {
+      const sheet = document.querySelector('.panel-sheet')!;
+      const drawn = [...sheet.querySelectorAll('summary')].filter((e) => e.checkVisibility()).map((e) => e.textContent);
+      const box = sheet.querySelector<HTMLDetailsElement>('#pay-details')!;
+      const outside = [...sheet.querySelectorAll('button, a, p')].filter((e) => !box.contains(e)).map((e) => e.textContent!.trim());
+      return { drawn, inside: box.textContent!, outside: outside.join(' | '), foot: box.getBoundingClientRect().bottom };
+    });
+    expect(seen.drawn).toEqual([panelCopy.details]);
+    for (const text of [panelCopy.countersTitle, panelCopy.rolesNote, panelCopy.sharedNote, panelCopy.compareLink, panelCopy.unbind, ...(screen === 'paid' ? [panelCopy.resultsTitle, '1 account opened'] : [])]) {
+      expect(seen.inside, text).toContain(text);
+      expect(seen.outside, text).not.toContain(text);
+    }
+    expect(seen.foot, 'the whole screen in one look').toBeLessThanOrEqual(730);
   });
 
   it('keeps the words of the yellow button on one line on a computer', async () => {

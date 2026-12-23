@@ -92,7 +92,7 @@ main { padding: 24px; }
 .panel-sheet { grid-row: 3; grid-column: 1; }
 .practice-phone { grid-row: 2 / 4; grid-column: 2; }
 
-.panel-header h1 b, h2, h3, .step-number, .step-name, .ask-code, .code, .verdict, .primary, .stats dd, .paid-line, .paid-sum, .unit,
+.panel-header h1 b, h2, h3, .step-number, .step-name, .ask-code, .code, .verdict, .primary, .stats dd, .paid-line, .paid-sum, .app-itself, .unit,
 .field input, .tranche input {
   font-family: var(--font-head);
   font-weight: 900;
@@ -456,18 +456,23 @@ video { display: block; width: 100%; max-width: 640px; max-height: 46vh; backgro
 
 .paid-now { display: flex; align-items: center; color: var(--ok); }
 .paid-now::after { margin: 0 0 0.12em 0.45em; }
-.paid-done { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-column-gap: clamp(28px, 3.2vw, 64px); align-items: end; margin-top: clamp(18px, 2.2vw, 44px); }
-.paid-sum { font-size: 12rem; font-size: calc(var(--giant) * 0.8); line-height: 0.74; letter-spacing: -0.015em; }
+.paid-done { display: grid; grid-template: auto 1fr auto / minmax(0, 1fr) auto; grid-column-gap: clamp(28px, 3.2vw, 64px); align-items: end; }
+.paid-now, .paid-sum { grid-column: 1; }
+.paid-sum { margin-top: clamp(18px, 2.2vw, 44px); font-size: 12rem; font-size: calc(var(--giant) * 0.8); line-height: 0.74; letter-spacing: -0.015em; }
 .paid-on-phone { grid-column: 1; margin-top: clamp(18px, 1.8vw, 34px); font-size: 1.15em; }
 .paid-on-phone .code { font-size: 1.35em; }
-#next-person { grid-column: 2; grid-row: 1; }
-/* The second way on lies right under the first, as wide and without its colour. */
+/* Beside the amount. The second way on lies right under the first, as wide and without its colour. */
+.paid-next { grid-column: 2; grid-row: 1 / 3; }
+.goes-on { grid-row: 1 / 4; width: clamp(300px, calc(55vw - 408px), 480px); } /* what the amount leaves free */
+.goes-on > * { width: 100%; }
+.goes-on .primary { padding-right: 20px; padding-left: 20px; }
 #real-phone { min-height: 60px; font-size: 1.25rem; }
-.paid-done > #real-phone { grid-column: 2; grid-row: 2 / 4; align-self: start; margin-top: 14px; }
-.app-itself { grid-column: 1; margin-top: 6px; font-size: 1.05em; font-weight: 800; }
+.paid-next #real-phone { margin-top: 14px; }
+.app-itself { margin-bottom: 16px; font-size: clamp(1.75rem, 2.5vw, 2.75rem); line-height: 1.04; }
 .with-phone .paid-sum { font-size: calc(var(--giant) * 0.62); }
 
 /* Where it was paid and who may be paid again. */
+.paid-done + .paid { margin-top: clamp(24px, 2.4vw, 44px); }
 .paid { margin-top: clamp(10px, 1.1vw, 24px); padding-top: 14px; border-top: 2px solid var(--line); }
 details.paid { padding-top: 0; border-top: 0; }
 .paid-people > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-column-gap: 24px; align-items: center; padding: 8px 0 0; border-bottom: 1px solid var(--line); }
@@ -496,6 +501,7 @@ details.paid { padding-top: 0; border-top: 0; }
 
 .pay > details, .paid-people details { margin-top: 2px; }
 #pay-details { margin-top: 12px; }
+#pay-details > button, #pay-details > .hint + .hint { margin-top: 12px; }
 .table-scroll { overflow-x: auto; margin: -6px; padding: 14px 6px 6px; }
 .ready-table { width: 100%; border-collapse: collapse; line-height: 1.3; }
 .table-scroll + p { margin-top: 12px; }
@@ -662,7 +668,10 @@ details.paid { padding-top: 0; border-top: 0; }
   .attest { margin-top: 24px; }
   .pay-form .primary, #next-person { margin-top: 44px; }
   #real-phone { width: 100%; }
-  .app-itself { margin-top: 14px; }
+  .goes-on { width: auto; margin-top: 26px; }
+  /* Its last line is short, so that the pointer's words stand beside it. */
+  .app-itself { font-size: min(2.125rem, 8.7vw); }
+  .goes-on #next-person { margin-top: 0; }
   #practice-open, #scan-start { width: 100%; }
   .paid-sum, .with-phone .paid-sum { font-size: 21vw; }
   .paid-people > li { display: block; }
