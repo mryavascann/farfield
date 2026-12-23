@@ -1,11 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import vm from 'node:vm';
 import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildSite } from '../scripts/build-site';
 import { ROOT } from '../scripts/lib/page';
-import { LARGE_IMAGES, PHONE_IMAGES } from '../src/site/page';
+import { LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES } from '../src/site/page';
 
 const origin = 'https://www.farfield.cash';
 const reference = { ledger: 1_000_000, unixSeconds: 1_800_000_000 };
@@ -94,6 +94,16 @@ describe('hosted offline build', () => {
     expect(sw.remove.mock.calls).toEqual([['farfield-00000000']]);
     expect(sw.claim).toHaveBeenCalledOnce();
   });
+
+  it('leaves nothing of an earlier build behind, and no folder of somebody else touched', async () => {
+    const again = resolve(output, 'again');
+    await mkdir(resolve(again, 'img/own'), { recursive: true });
+    for (const name of ['img/shot-old.webp', 'old.html', 'img/own/kept.txt', '.kept']) await writeFile(resolve(again, name), 'old');
+    await buildSite(again, reference);
+    const pages = ['index.html', 'details.html', 'recorded.html', 'org.html', 'recipient.html', 'sw.js', 'manifest.webmanifest', 'disburser.wasm', 'icon-192.png', 'icon-512.png'];
+    expect((await readdir(again)).sort()).toEqual([...pages, 'img', '.kept'].sort());
+    expect((await readdir(resolve(again, 'img'))).sort()).toEqual([...SITE_IMAGES, 'own'].sort());
+  }, 60_000);
 
   it('changes the cache version when generated page content changes', async () => {
     const changed = resolve(output, 'changed');

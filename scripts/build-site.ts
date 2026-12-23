@@ -4,7 +4,7 @@
  * Relative links only. Pages carry a CSP meta tag that allows the test-network services they call.
  */
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
@@ -149,6 +149,17 @@ async function serviceWorker(files: ReadonlyMap<string, SiteFile>): Promise<stri
   return `const FARFIELD_CACHE = ${JSON.stringify(cache)};\n${script}`;
 }
 
+/** What an earlier build wrote and this one does not use would be published too. */
+async function removeOld(output: string, files: ReadonlyMap<string, SiteFile>): Promise<void> {
+  for (const folder of ['', 'img/']) {
+    for (const entry of await readdir(resolve(output, folder), { withFileTypes: true })) {
+      const name = folder + entry.name;
+      if (entry.isFile() && !entry.name.startsWith('.') && !files.has(name)) await rm(resolve(output, name));
+    }
+  }
+}
+
+/** Writes the site into its own folder, `output`: afterwards it holds the files of this build and no older ones. */
 export async function buildSite(output: string, ledger: LedgerReference | null = null): Promise<void> {
   const wasm = new Uint8Array(await readFile(WASM));
   const sha = wasmSha256Hex(wasm);
@@ -205,6 +216,7 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
       console.log(`site/${name}: ${typeof body === 'string' ? Buffer.byteLength(body) : body.byteLength} bytes`);
     }
   }
+  await removeOld(output, files);
   if (output === OUT) {
     const images = [...files].flatMap(([name, body]) => (name.startsWith('img/') ? [body.length] : []));
     console.log(`site/img: ${images.length} images, ${images.reduce((sum, size) => sum + size, 0)} bytes`);
