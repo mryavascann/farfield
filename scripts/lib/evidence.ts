@@ -4,6 +4,7 @@
  * itself holds no secret keys, JWTs or recovery words; this writer also refuses to emit
  * anything that looks like a Stellar secret key or a JWT.
  */
+import { StrKey } from '@stellar/stellar-sdk';
 import { isValidMnemonic } from '../../src/core/mnemonic';
 import { EVIDENCE_JSON, prepareEvidenceSync, type Transactions, type EvidenceTransaction } from '../evidence-sync';
 import { PRODUCT_NAME } from '../../src/core/brand';
@@ -80,13 +81,23 @@ interface Batch {
   boundary?: Measurement;
 }
 
-export function publicEvidence(text: string): string {
-  if (/\bS[A-Z2-7]{55}\b/.test(text) || /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(text)) {
-    throw new Error('refusing to write evidence: it contains something that looks like a secret key or a JWT');
+/**
+ * Text that may be published, or an error. It is read as written and as a page shows it, because the backup card
+ * writes its key in two elements and its words in twelve. `secrets` are values of this run that must not be in it;
+ * the error never repeats what was found.
+ */
+export function publicEvidence(text: string, secrets: readonly string[] = []): string {
+  const refuse = (what: string): never => { throw new Error(`refusing to write evidence: ${what}`); };
+  const shown = (gap: string) => text.replace(/<[^>]*>/g, (tag) => `${gap}${/\svalue=\\?"([^"\\]*)/.exec(tag)?.[1] ?? ''}${gap}`);
+  for (const reading of [text, shown('')]) {
+    if (/\bS[A-Z2-7]{55}\b/.test(reading) || /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./.test(reading)
+      || [...reading.matchAll(/(?=(S[A-Z2-7]{55}))/g)].some(([, key]) => StrKey.isValidEd25519SecretSeed(key!))) {
+      refuse('it contains something that looks like a secret key or a JWT');
+    }
+    if (secrets.some((secret) => !secret || reading.includes(secret))) refuse('private data of this run');
   }
-  for (const match of text.matchAll(/(?=\b((?:[a-z]+\s+){11}[a-z]+)\b)/gi)) {
-    if (isValidMnemonic(match[1]!)) throw new Error('refusing to write evidence: recovery words');
-  }
+  const words = shown(' ').replace(/\\[nrt"]/g, ' ').match(/[a-z]+/gi) ?? [];
+  if (words.some((_, at) => isValidMnemonic(words.slice(at, at + 12).join(' ')))) refuse('recovery words');
   return text;
 }
 

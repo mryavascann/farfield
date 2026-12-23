@@ -138,7 +138,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
           <div><dt>0 accounts waiting empty</dt><dd>Of 1,039 accounts opened by one mainnet funder, 538 received a payment from the distribution accounts we identified. The other 501 (48%) received none from those sources. ${name} opens an account with its first payment.</dd></div>
           <div><dt>29 accounts in one transaction</dt><dd>Measured on testnet. The app splits larger selections into groups of at most 29.</dd></div>
           <div><dt>3 signatures, three decisions</dt><dd>She accepts USDC, the officer approves the registration, the manager authorises the amount. The contract allows one address per claim and enforces opening limits and payment order.</dd></div>
-          <div><dt>≈${batchCost} XLM per new recipient</dt><dd>The organisation paid this much per person in the <span class="nowrap">29-account</span> batch of 18 December 2026. The next payment cost ≈${nextCost} XLM and required no return visit. Testnet’s prices rise with the data it stores, so a live run today can cost many times more.</dd></div>
+          <div><dt>≈${batchCost} XLM per new recipient</dt><dd>The organisation paid this much per person in the <span class="nowrap">29-account</span> batch of 18 December 2026. The next payment cost ≈${nextCost} XLM and required no return visit. Testnet’s prices move with the data it stores, so a live run can cost more or less.</dd></div>
         </dl>`)}
         ${more(`Each step, today and with ${name}`, `<table class="each-step">
             <thead><tr><th scope="col">Step</th><th scope="col">Today (SMS invitation)</th><th scope="col">With ${name}</th></tr></thead>

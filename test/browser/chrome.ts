@@ -13,6 +13,8 @@ interface Message { id?: number; method?: string; params?: Json; result?: Json; 
 
 export interface PageRequest { url: string; method: string; body: string }
 export interface Reply { status?: number; body: unknown }
+/** Files that stand in for a site: every request to `origin`, its service worker's included, is answered with `file`. */
+export interface Site { origin: string; file(name: string): { type: string; body: Buffer } | undefined }
 
 const KNOWN: Partial<Record<NodeJS.Platform, readonly string[]>> = {
   win32: [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].flatMap((base) => base
@@ -195,9 +197,9 @@ export interface Browser {
 
 /**
  * With `respond`, the browser cannot reach any host except this machine: the resolver knows no
- * other name, and `respond` answers the pages' https requests.
+ * other name, and `respond` answers the pages' https requests. With `site`, one address is answered from files.
  */
-export async function launch(respond?: (request: PageRequest) => Reply | undefined): Promise<Browser> {
+export async function launch(respond?: (request: PageRequest) => Reply | undefined, site?: Site): Promise<Browser> {
   const executable = findBrowser();
   const profile = await mkdtemp(join(tmpdir(), 'farfield-browser-'));
   const child = spawn(executable, [
@@ -246,6 +248,16 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
     }, session);
   }
 
+  /** The browser itself asks here, before any tab does, so a service worker gets its script from the files too. */
+  async function serve(params: Json, session?: string): Promise<void> {
+    const { requestId, request } = params as { requestId: string; request: { url: string } };
+    const found = site!.file(decodeURIComponent(new URL(request.url).pathname).slice(1) || 'index.html');
+    await connection!.send('Fetch.fulfillRequest', {
+      requestId, responseCode: found ? 200 : 404, body: (found?.body ?? Buffer.alloc(0)).toString('base64'),
+      responseHeaders: [{ name: 'content-type', value: found?.type ?? 'text/plain' }],
+    }, session);
+  }
+
   async function attached(session: string, info: { type: string; targetId: string }): Promise<void> {
     if (info.type === 'page') {
       const page = new Page(connection!, session, info.targetId);
@@ -269,7 +281,9 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
       const index = pages.findIndex((page) => page.target === params.targetId);
       if (index >= 0) pages.splice(index, 1);
     } else if (method === 'Fetch.requestPaused') {
-      void answer(sessionId!, params).catch(quiet);
+      // With both `respond` and `site`, a tab asks for the site's files as well.
+      const ours = site && (params as { request: { url: string } }).request.url.startsWith(`${site.origin}/`);
+      void (sessionId && !ours ? answer(sessionId, params) : serve(params, sessionId)).catch(quiet);
     } else if (method === 'Runtime.exceptionThrown') {
       const { exceptionDetails: e } = params as { exceptionDetails: { text: string; exception?: { description?: string } } };
       void connection!.send('Target.getTargetInfo', {}, sessionId).then(({ targetInfo }) => {
@@ -284,6 +298,7 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
       return readFile(join(profile, 'DevToolsActivePort'), 'utf8').then((text) => text.split('\n').length > 1 && text.split('\n'), () => false as const);
     }, `${executable} to start`, 20_000);
     connection = await Connection.open(`ws://127.0.0.1:${port[0]}${port[1]}`, onEvent);
+    if (site) await connection.send('Fetch.enable', { patterns: [{ urlPattern: `${site.origin}/*` }] });
     await connection.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
     await until(() => pages.length > 0, 'the first tab');
   } catch (error) {

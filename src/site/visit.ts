@@ -81,7 +81,7 @@ const account = (story: Story) => `<div class="screen account">
               ${pageTop(4)}
               <h3>${escape(copy.accountTitle)}</h3>
               <p class="money"><b>${story.amount}</b> USDC</p>
-              <p class="received tick"><span>${escape(fill(copy.paymentReceived, { value: story.amount, asset: 'USDC' }))} <time datetime="${story.receivedAt}">${escape(story.received)}</time></span></p>
+              <p class="received tick"><span>${escape(fill(copy.paymentReceived, { value: story.amount, asset: 'USDC' }))} <time datetime="${story.receivedAt}">${escape(story.received.split(',')[0]!)}</time></span></p>
             </div>`;
 
 const track = `<span class="track"><span class="knob">${plane}</span></span>`;

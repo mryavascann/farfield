@@ -1,19 +1,19 @@
 # Farfield
 
-Aid registration where the signal doesn't reach.
+Cash support sign-up that works with no signal.
 
 During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026. A Starlink Mini carried as a contingency became the only source of connectivity, and the pilot still recorded a 100% transaction success rate. Farfield is for the registration visit without that backup. Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
 
-With Farfield, the recipient's phone can stay in airplane mode. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
+With Farfield, the recipient's phone needs no signal and no internet. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
 
-When the organisation is back online, it sets the amount and sends **one transaction**: it opens the recipient's Stellar account, creates its trustline (the account's permission to hold USDC) and pays the aid. The organisation pays the network fee, and later payments need nothing from the recipient.
+When the organisation is back online, it sets the amount and sends **one transaction**: it opens the recipient's Stellar account, creates its trustline (the account's permission to hold USDC) and makes the first payment. The organisation pays the network fee, and later payments need nothing from the recipient.
 
-![A recipient's phone shows a registration QR and the code 7607; the programme manager's screen shows one transaction for the same code: account created, USDC trustline created, USDC credited](docs/img/cover.png)
+![Cash support sign-up that works with no signal. A hand holds a phone that shows the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)
 
 **Try it** on Stellar testnet
 - **2 minutes, one browser tab, nothing to install:** open [the app](https://www.farfield.cash/org.html), press **Start** and follow the pointer ([the steps](#1-one-tab-no-phone))
 - **4 minutes, one command:** `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
-- [With your phone in airplane mode, or a local field setup](docs/TRYING.md)
+- [With your own phone, or a field setup with no internet](docs/TRYING.md)
 
 **Proof:** [one transaction opens and pays][tx-opening] · [a plain payment to the same address fails][tx-todayFailed] · [29 accounts in one transaction][tx-batch29] · [what is simulated](#mocked)
 
@@ -21,7 +21,7 @@ When the organisation is back online, it sets the amount and sends **one transac
 
 ## Who pays
 
-The organisation pays the network fee, almost all of it rent for the records an opening stores: **≈0.27 XLM** on Stellar's **test network** for a [single opening][tx-opening] on the morning of 22 December 2026, many times more since, and **≈0.03 XLM** by mainnet's settings of the same day ([why, and today's price](docs/TRYING.md#when-testnet-is-expensive)). It also gives each new account **1.6 XLM**: 1.5 XLM locked for the account and trustline, 0.1 XLM for the recipient's own fees.
+The organisation pays the network fee, almost all of it rent for the records an opening stores: **≈0.27 XLM** on Stellar's **test network** for a [single opening][tx-opening] on the morning of 22 December 2026 and **≈0.03 XLM** for the opening in the [recorded run](https://www.farfield.cash/recorded.html) on 23 December. By mainnet's settings of 22 December it is **≈0.03 XLM** ([why it moves, and today's price](docs/TRYING.md#when-testnet-is-expensive)). It also gives each new account **1.6 XLM**: 1.5 XLM locked for the account and trustline, 0.1 XLM for the recipient's own fees.
 
 ## How it works
 
@@ -33,7 +33,7 @@ A trustline is the account owner's permission to hold a particular asset. A clai
 | Field officer | The field laptop, at the **Approve** step | Offline | Confirms the link between the programme claim and the recipient's address |
 | Programme manager | The same laptop in this demo, at the **Pay** step | Online | Sets the amount and initiates the payment with **Pay** |
 
-The demo uses a separate sender account to sign the transaction envelope and pay the network fee. In one transaction, `open_and_pay` funds the account with XLM, creates the USDC trustline and credits the aid.
+The demo uses a separate sender account to sign the transaction envelope and pay the network fee. In one transaction, `open_and_pay` funds the account with XLM, creates the USDC trustline and credits the first payment.
 If any item fails, the whole transaction rolls back. For a later payment the manager calls `pay_tranche` with the next number. The recipient can stay offline.
 
 ## Try it yourself
@@ -61,7 +61,7 @@ The failed transactions in flow 6 are expected. If the anchor is unreachable, th
 
 *The demo checks the offline signature locally and verifies payments and rejections on the ledger.*
 
-[More ways to try it](docs/TRYING.md): your own phone in airplane mode, the field setup with no internet (`npm run kiosk`), two tabs instead of the practice phone, and two tabs on your own computer.
+[More ways to try it](docs/TRYING.md): your own phone with no signal, the field setup with no internet (`npm run kiosk`), two tabs instead of the practice phone, and two tabs on your own computer.
 
 ## Evidence
 
@@ -90,7 +90,7 @@ The comparison uses the [SMS invitation route][sdp] for a new wallet. The platfo
 | Join | Receive an invitation by SMS | Open the officer's local page |
 | Set up a wallet | Download the wallet and create an account | Create a key and save the private backup |
 | Verify | Enter an SMS code and verification details | Show the registration QR and compare the code with the officer |
-| Receive aid | Wait for registration to finish and payment to arrive | The account opens with aid when the manager submits |
+| Receive the first payment | Wait for registration to finish and payment to arrive | The account opens with the first payment when the manager submits |
 | Receive the next payment | No further registration | No further registration |
 | Use the balance | Connect through the wallet | Connect to the online recipient page |
 
@@ -100,7 +100,7 @@ Choose **Open and pay in one transaction**. For that same address, Horizon recor
 
 ![Comparison: the plain payment failed with op_no_destination, the single transaction opened and paid the account](docs/img/compare.png)
 
-*The comparison in the panel: the same new address, two outcomes.*
+*The comparison in the app: the same new address, two outcomes, from the [recorded run](https://www.farfield.cash/recorded.html).*
 
 ## What the recipient signs
 
@@ -124,9 +124,9 @@ See [fees in the recorded run](docs/EVIDENCE.md#fees-in-this-run) for the exact 
 Open the online recipient page over HTTPS or on [localhost](http://localhost:8080/). On a different device or site, choose **I already have a backup card**.
 Select the card image, scan its private QR or enter the 12 words. Check the full address and four-digit code before choosing **Confirm and restore key**, then **Open my account**. If a different key is already saved, review the replacement and keep its backup before you confirm.
 
-<img src="docs/img/recipient-account.png" alt="Online recipient page with the USDC balance, Move and Cash out, and two received payments" width="300">
+<img src="docs/img/recipient-account.png" alt="Online recipient page with a balance of 37.42 USDC, Move and Cash out, and the received payment" width="300">
 
-*The online face after two tranches: balance, actions and payment history.*
+*The recipient page after the first payment: balance, actions and payment history.*
 
 - **Refresh** reads the balance and recent payments from Horizon.
 - **Move** sends USDC to an open Stellar account that can receive it. Choose **Review payment**, expand **Stellar address** and check the full destination, amount, memo and fee before choosing **Send**.
@@ -161,7 +161,7 @@ Four other routes on Stellar can pay someone who was offline when they registere
 With CAP-73 the account, the permission to hold USDC and the first payment succeed or fail together, for [29 people in one transaction][tx-batch29]. The contract enforces the programme's rules on the ledger: an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The recipient signs only the permission, and gets a standard account that can pay its own fees.
 When amounts and order are settled before the field visit, the classic transaction is the simpler choice. When recipients will use a wallet whose provider pays the fees, as in the [SDP's embedded wallets][embedded], a contract address fits better.
 
-### Aid on Stellar today
+### Cash support on Stellar today
 
 | Programme | Reported results |
 |---|---|
@@ -231,11 +231,11 @@ Run the networked demo locally with `npm run demo`. The demo checks the bundled 
 | Asset | Circle's TEST USDC from the testnet exchange. [Issuer and asset contract](src/core/network.ts). |
 | Cash out | SDF's `testanchor.stellar.org`. No MoneyGram connection, bank transfer or cash delivery. |
 | Interactive form | The browser opens the test form. The headless demo submits invented identity and bank details through the reference service. |
-| Practice phone, and two tabs | The practice phone is the real recipient page in a frame. It passes the registration to the app within one browser, as a second tab does. Use the [hosted phone walkthrough](docs/TRYING.md#with-your-phone-and-the-hosted-site) to reopen the recipient page in airplane mode, or the [field kiosk](docs/TRYING.md#field-setup-no-internet-at-all) to keep the phone offline throughout registration. |
+| Practice phone, and two tabs | The practice phone is the real recipient page in a frame. It passes the registration to the app within one browser, as a second tab does. Use the [hosted phone walkthrough](docs/TRYING.md#with-your-phone-and-the-hosted-site) to reopen the recipient page with no signal, or the [field kiosk](docs/TRYING.md#field-setup-no-internet-at-all) to keep the phone offline throughout registration. |
 | Offline signing | The headless script blocks network calls during signing. The phone uses the officer's local Wi-Fi. |
 | Organisation keys | The panel stores demo keys in the browser. The command-line demo keeps its own keys in local state excluded from Git. |
 | People and setting | Names, programme numbers and the field scenario are fictional. This demo runs outside any live aid programme. No aid organisation operates it. Any field scene in a demo video is a re-enactment. |
-| Site images | The photographs on the demo site's landing page are AI-generated illustrations, labelled on the page. They show no real person, place or organisation. |
+| Site images | The photographs on the demo site's landing page and in the cover above are AI-generated illustrations, labelled where they appear. They show no real person, place or organisation. |
 
 ## Built during the hackathon
 

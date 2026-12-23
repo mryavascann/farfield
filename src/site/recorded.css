@@ -56,7 +56,7 @@
 #next { border-color: var(--c3); background: var(--c3); }
 #next:hover { border-color: var(--c3-bright); background: var(--c3-bright); }
 #previous:hover { background: #fff; }
-.recorded-nav button:disabled { border-color: var(--line); background: transparent; color: var(--muted); cursor: default; }
+#previous:disabled, #next:disabled { border-color: var(--line); background: transparent; color: var(--muted); cursor: default; }
 
 .recorded-screen { display: flex; flex-direction: column; border: 3px solid var(--c2); border-radius: var(--radius); background: #fff; overflow: hidden; }
 .recorded-screen figcaption { padding: 9px 16px; background: var(--c2); color: #fff; font-size: 1rem; font-weight: 700; }

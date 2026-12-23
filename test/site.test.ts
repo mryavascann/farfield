@@ -33,6 +33,9 @@ const words = (html: string) => html.split('<body>').at(-1)!.split('<script>')[0
   .replace(/<br[^>]*>/g, '').replace(/<\/?(?:b|span|bdi|code|strong|i)\b[^>]*>/g, '').replace(/<[^>]+>/g, '\n').replace(/[ \t]+/g, ' ');
 const scenes = (html: string) => [...html.matchAll(/<article class="scene[^"]*" id="([^"]+)">([\s\S]*?)<\/article>/g)].map(([, id, body]) => ({ id: id!, body: body! }));
 
+/** The day of the payment as the phone writes it. */
+const receivedOn = story.received.split(',')[0]!;
+
 describe('the site', () => {
   it.each(PAGES)('loads nothing from outside the site: %s', (_name, build) => {
     const html = build();
@@ -254,16 +257,18 @@ describe('the site', () => {
   it('says in every scene, in one line, that the run is recorded and the picture is made', () => {
     const html = page();
     for (const { id, body } of scenes(html)) expect(words(body), id).toContain(`${story.label} Illustration, AI-generated.`);
-    expect(story.label).toBe('Replay of a real test network run, 22 Dec 2026.');
+    expect(story.label).toBe('Replay of a real test network run, 23 Dec 2026.');
     const text = words(html);
-    for (const value of [story.code, story.programme, story.received, `${story.amount} USDC`]) expect(text, value).toContain(value);
+    for (const value of [story.code, story.programme, receivedOn, `${story.amount} USDC`]) expect(text, value).toContain(value);
+    // The run was made at another hour than the picture of its scene, so the drawn phone leaves the hour out.
+    expect(text).not.toMatch(/\d:\d\d/);
     // What the drawn screens leave out is told on the details page.
     const more = words(details());
     for (const value of [story.claimHash, story.refused.result, story.allowance, ...story.effects]) expect(more, value).toContain(value);
     for (const { hash } of [story.refused, story.paid]) for (const [name, build] of PAGES) expect(build(), name).toContain(`href="https://stellar.expert/explorer/testnet/tx/${hash}"`);
     // Taken from the record, not typed.
     const source = ['visit.ts', 'page.ts', 'details.ts'].map(read).join('');
-    for (const value of [story.code, story.amount, story.programme, story.received, story.claimHash, story.refused.hash.slice(0, 8), story.paid.hash.slice(0, 8), '22 Dec 2026']) {
+    for (const value of [story.code, story.amount, story.programme, story.received, story.claimHash, story.refused.hash.slice(0, 8), story.paid.hash.slice(0, 8), '23 Dec 2026']) {
       expect(source, value).not.toContain(value);
     }
   });
@@ -284,7 +289,7 @@ describe('the site', () => {
     const html = scenes(page()).map(({ body }) => body).join('\n');
     const lines = [...html.matchAll(new RegExp(`<div class="${screen}">([\\s\\S]*?)</div>\\s*(?=</div>|<div class="s|\\$)`, 'g'))]
       .flatMap(([, body]) => body!.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<b>([\d.]+)<\/b>/g, '$1').replace(/<[^>]+>/g, '\n').split('\n')).map((line) => line.trim()).filter(Boolean);
-    return [...new Set(lines)].filter((line) => ![PRODUCT_NAME, story.code, story.programme, story.received, `${story.amount} USDC`].includes(line));
+    return [...new Set(lines)].filter((line) => ![PRODUCT_NAME, story.code, story.programme, receivedOn, `${story.amount} USDC`].includes(line));
   };
   it('draws her phone in the words of the recipient page', () => {
     const lines = ['welcome', 'registration', 'account'].flatMap((name) => drawn(`screen ${name}`));

@@ -3,6 +3,7 @@
  * browser: the story by pressing, by the wheel, by a finger and by the keys, every window it has to fit,
  * reduced motion, no script, and what a phone downloads. The browser can reach nothing but this machine.
  */
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -691,7 +692,7 @@ describe('the story', () => {
       expect(await page.run(ring), SCENES[index]).toMatchObject({ visible: true });
     }
     expect(told).toEqual([
-      expect.stringMatching(/^no internet\. it still works$/i), expect.stringMatching(/1755$/), expect.stringMatching(/same four digits$/i),
+      expect.stringMatching(/^no internet\. it still works$/i), expect.stringMatching(/7467$/), expect.stringMatching(/same four digits$/i),
       expect.stringMatching(/^a plain payment is refused$/i), expect.stringMatching(/^one farfield transaction paid$/i), expect.stringMatching(/the money is there$/i),
     ]);
     expect(await page.run(() => document.activeElement!.getAttribute('href'))).toBe('org.html');
@@ -1183,8 +1184,51 @@ describe('every window', () => {
       return seen;
     });
     expect(steps.map((step) => step.page)).toEqual(steps.map(() => 0));
-    // The screens themselves still open at the part the step is about.
-    expect(steps.some((step) => step.screen > 0)).toBe(true);
+    // Where a screen does not fit, it opens at the part the step is about.
+    if (width < 600) expect(steps.some((step) => step.screen > 0)).toBe(true);
+  });
+});
+
+describe('the recorded screens', () => {
+  it.each([[390, 844], [768, 1024], [1440, 900], [1536, 730]])('at %i × %i open at what the step is about, cut no line and leave the buttons in view', async (width, height) => {
+    await open(width, height, 'recorded.html');
+    const found = await page.run(async () => {
+      const problems: string[] = [];
+      const { steps } = JSON.parse(document.querySelector('#run')!.textContent!) as { steps: { focus?: string[] }[] };
+      const frame = document.querySelector<HTMLIFrameElement>('#screen')!;
+      const [previous, next] = ['#previous', '#next'].map((id) => document.querySelector<HTMLButtonElement>(id)!);
+      for (const [index, step] of steps.entries()) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        const [view, inside] = [frame.contentWindow!, frame.contentDocument!];
+        const name = `step ${index + 1}`;
+        for (const button of [previous!, next!]) if (button.getBoundingClientRect().bottom > innerHeight) problems.push(`${name}: ${button.textContent} is below the window`);
+        const texts = inside.createTreeWalker(inside.body, NodeFilter.SHOW_TEXT);
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+          if (!node.textContent!.trim() || !node.parentElement!.checkVisibility() || node.parentElement!.closest('.visually-hidden, select')) continue;
+          const range = inside.createRange();
+          range.selectNodeContents(node);
+          for (const line of range.getClientRects()) if (line.width > 1 && line.top < -2 && line.bottom > 2) problems.push(`${name}: the top edge cuts “${node.textContent!.trim().slice(0, 30)}”`);
+        }
+        const last = step.focus?.length ? inside.querySelector(step.focus.at(-1)!) : undefined;
+        if (last === null) problems.push(`${name}: ${step.focus!.at(-1)} is not on the screen`);
+        const box = last?.getBoundingClientRect();
+        if (box && (box.top < 0 || box.top > view.innerHeight / 2 && box.bottom > view.innerHeight)) problems.push(`${name}: what it is about is out of view`);
+        const digits = inside.querySelector('.address-code strong');
+        if (digits) {
+          const range = inside.createRange();
+          range.selectNodeContents(digits);
+          if (range.getClientRects().length !== 1) problems.push(`${name}: the four digits break over two lines`);
+        }
+        next!.click();
+      }
+      return problems;
+    });
+    expect(found).toEqual([]);
+    // At the end there is nothing left to press for.
+    const color = (id: string) => page.run((selector) => getComputedStyle(document.querySelector(selector)!).backgroundColor, id);
+    const ended = await color('#next');
+    await page.click({ selector: '#previous' });
+    expect(await color('#next')).not.toBe(ended);
   });
 });
 
@@ -1225,4 +1269,24 @@ describe('what is downloaded', () => {
     expect(browser.refused).toEqual([]);
     expect(await page.run(() => window.blocked)).toEqual([]);
   });
+});
+
+it('opens the built files under the address of the site, its service worker included, as a recording needs', async () => {
+  const asked: string[] = [];
+  const own = await launch(() => undefined, {
+    origin: 'https://www.farfield.cash',
+    file: (name) => {
+      asked.push(name);
+      const path = join(folder, name);
+      return existsSync(path) ? { type: TYPES[extname(name)] ?? 'application/octet-stream', body: readFileSync(path) } : undefined;
+    },
+  });
+  try {
+    const [tab] = own.pages;
+    await tab!.goto('https://www.farfield.cash/recipient.html');
+    // It is active only when it has kept every file of its list.
+    await until(() => tab!.run(async () => (await navigator.serviceWorker.getRegistrations()).some(({ active }) => active)), 'the service worker of the files', 20_000);
+    expect(await tab!.run(() => [isSecureContext, location.host])).toEqual([true, 'www.farfield.cash']);
+    expect(asked).toEqual(expect.arrayContaining(['recipient.html', 'sw.js']));
+  } finally { await own.close(); }
 });

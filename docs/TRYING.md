@@ -13,7 +13,7 @@ The [README](../README.md#try-it-yourself) has the two shortest routes: one tab 
 
 ## With your phone and the hosted site
 
-1. **Phone.** Open the [recipient page](https://www.farfield.cash/recipient.html) while online and wait for **Ready offline on this phone**. The first visit needs internet. Turn on airplane mode, switch off Wi-Fi if it stays on, then close the tab and reopen the same address. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**.
+1. **Phone.** Open the [recipient page](https://www.farfield.cash/recipient.html) while online and wait for **Ready offline on this phone**. The first visit needs internet. From then on the page works with no signal. To see that at your desk, turn on airplane mode, switch off Wi-Fi if it stays on, then close the tab and reopen the same address. Choose **Create my key**, save the private backup card, tick **I saved my backup** and choose **Continue**.
 2. **Laptop.** With the phone still in airplane mode, leave the registration QR on screen. Open [the app](https://www.farfield.cash/org.html), choose **Start**, then **Scan their code**, and hold the registration QR in front of the laptop camera. The browser asks once whether the page may use the camera to scan QR codes. Keep the backup card private.
 
 Follow [steps 6–8 of the field walkthrough](#field-setup-no-internet-at-all) to approve and pay. Once the phone is online with the recipient page open, the balance appears by itself, usually within half a minute. **Refresh** reads it at once.
@@ -28,21 +28,21 @@ For local runs, use Node.js 22.12 or newer and run `npm install` once from the r
 
 1. While online, run `npm run kiosk` on the laptop. Keep the process running. The first launch saves a ledger reference for later offline starts. The terminal prints the app's address and a QR for each local network address.
 2. On the laptop open [the app](http://localhost:8080/org) and choose **Start**. The line at the top shows how long the setup still takes; wait until it is gone. The app creates its own test keys and contract.
-3. Disconnect the internet but keep the laptop's local Wi-Fi running. Put the phone in airplane mode, enable Wi-Fi and join that network. Scan the QR code on the laptop's **Register** step, or type the address under it. The phone should show **Offline page · no internet requests**.
+3. Disconnect the internet but keep the laptop's local Wi-Fi running. To stand in for a village with no signal, put the phone in airplane mode and turn Wi-Fi back on. Then join that network. Scan the QR code on the laptop's **Register** step, or type the address under it. The phone should show **Offline page · no internet requests**.
 4. The page opens in the phone's language; the list at the top of the page changes it. Tap **Create my key**. Save the private backup card, check **I saved my backup** and tap **Continue**. Keep the card, its 12 words and its secret key private.
 
    <img src="img/recipient-backup.png" alt="Backup card with a QR code, 12 recovery words, the address code and the secret key" width="300">
 
-   *The backup card. Throwaway test key, used for this screenshot only.*
+   *The backup card, drawn with a public test phrase that holds nothing. Yours stays private.*
 5. The phone sends the registration token to the laptop, and the app goes on to **Approve** by itself. If delivery fails, use **Scan their code** to read the registration QR. Compare the four digits on both screens. **Details** shows what the recipient signed.
 
    <img src="img/recipient-registration.png" alt="Phone registration screen with the registration QR and the four-digit code" width="300">
 
-   *The phone's registration screen: QR, four-digit code and delivery to the kiosk.*
+   *The phone's registration screen: the four-digit code, the QR, and the line that says the officer's laptop has it.*
 
    ![The Approve step: the four-digit code, the programme number and the Approve button](img/officer-inbox.png)
 
-   *The Approve step: the same code, the programme number, and what the recipient signed under Details.*
+   *The Approve step: the same code, the programme number, and what the recipient signed under **Details**.*
 6. Enter a **Programme number** such as `HH-0042`, then choose **Approve**. The hosted app fills in an example. The phone can now be switched off.
 7. With the laptop online, choose **Pay 37.42 USDC**. To see first what today's path does with this address, choose **See why a plain payment fails**: **Send a plain USDC payment** is refused on the ledger, and **Open and pay in one transaction** opens the same address and pays it.
 8. Under **Pay again**, enter a second amount and choose **Pay again**. The payment count increases without another scan.
@@ -84,7 +84,7 @@ On the hosted site, once the panel has the first registration, the recipient pag
 
 ## When testnet is expensive
 
-Almost all of an opening's fee is rent for the records it stores, and each network prices rent by how much it already holds. Testnet passed its target size in the morning of 22 December 2026: an opening that had cost 0.27 test XLM cost 13 less than two hours later. By mainnet's settings, read the same day, the rent for the same records is about 0.03 XLM. `npm run rent` reads both prices again.
+Almost all of an opening's fee is rent for the records it stores, and each network prices rent by how much it already holds. Testnet passed its target size in the morning of 22 December 2026: an opening that had cost 0.27 test XLM cost 13 less than two hours later. On 23 December the [opening in the recorded run](https://stellar.expert/explorer/testnet/tx/67d82803d7b1f88dab9f1263575634efd84e153a683a8a1d1c612f7b1a648fcf) cost 0.03. By mainnet's settings, read the same day, the rent for the same records is about 0.03 XLM. `npm run rent` reads both prices again.
 
 - **Funding.** Friendbot gives 10,000 free test XLM to a new account. When that would not pay for enough openings, setup [merges up to five friendbot accounts](../src/core/org-setup.ts) into the account that pays.
 - **Shared contract code.** Every demo organisation deploys the same code, which testnet keeps only while its rent is paid. On 22 December we [paid 120 days of it in test XLM](https://stellar.expert/explorer/testnet/tx/ae248fdf59a0107ae1b19797aa2c45e3739957b1a24c16579e464db33ac35ebc), so that a new organisation does not have to.

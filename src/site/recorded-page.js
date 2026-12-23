@@ -4,6 +4,8 @@
   const { styles, steps } = JSON.parse(at('run').textContent);
   const frame = at('screen');
   const names = { panel: 'Recorded screen: organisation panel', recipient: 'Recorded screen: recipient’s phone' };
+  // A phone draws no scroll bar beside its screen.
+  const PHONE = 'html{scrollbar-width:none}html::-webkit-scrollbar{display:none}';
   let index = 0;
 
   const link = (text, href) => {
@@ -36,13 +38,24 @@
       return item;
     }));
     document.body.dataset.page = step.page;
-    frame.onload = () => {
-      const target = step.focus && frame.contentDocument.querySelector(step.focus);
+    frame.onload = async () => {
+      const inside = frame.contentDocument;
+      const view = frame.contentWindow;
+      await inside.fonts.ready;
+      const parts = (step.focus ?? []).map((selector) => inside.querySelector(selector)).filter(Boolean);
+      if (inside !== frame.contentDocument || !parts.length) return;
+      // From the highest place that still shows the last part whole: the top of the screen, or where one of the parts begins.
+      const gap = parseFloat(view.getComputedStyle(inside.documentElement).scrollPaddingTop) || 0;
+      const boxes = parts.map((part) => part.getBoundingClientRect());
+      const places = [0, ...boxes.map((box) => Math.max(0, box.top - gap))];
+      const end = boxes[boxes.length - 1].bottom;
+      const top = places.find((place) => end - place <= view.innerHeight) ?? places[places.length - 1];
+      // A short screen could not scroll that far and would begin in the middle of a line.
+      inside.body.style.minHeight = `${top + view.innerHeight}px`;
       // Only the frame moves. scrollIntoView would move this page too.
-      const gap = parseFloat(frame.contentWindow.getComputedStyle(frame.contentDocument.documentElement).scrollPaddingTop) || 0;
-      if (target) frame.contentWindow.scrollTo(0, target.getBoundingClientRect().top - gap);
+      view.scrollTo(0, top);
     };
-    frame.srcdoc = `<!doctype html><html lang="en"><meta charset="utf-8"><style>${styles[step.page]}</style><style>body{pointer-events:none}</style><body>${step.html}</body></html>`;
+    frame.srcdoc = `<!doctype html><html lang="en"><meta charset="utf-8"><style>${styles[step.page]}</style><style>body{pointer-events:none}${step.page === 'recipient' ? PHONE : ''}</style><body>${step.html}</body></html>`;
   }
 
   at('previous').addEventListener('click', () => show(index - 1));

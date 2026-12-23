@@ -229,7 +229,7 @@ export const strings = {
     unbound: 'Unbound. The programme number can be approved for a new registration.',
     unboundTitle: 'Unbound',
     errorLine: '{name}: {text}',
-    recordedRun: 'The live test network did not complete this step. A run with real testnet transactions was recorded with an earlier version of these screens.',
+    recordedRun: 'The live test network did not complete this step. A recorded run shows the same steps with real testnet transactions.',
 
     // comparison
     compareTitle: 'Why a plain payment fails',

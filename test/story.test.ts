@@ -17,8 +17,8 @@ describe('the facts of the story', () => {
   const story = facts();
 
   it('are those of the recorded run', () => {
-    expect(story).toMatchObject({ label: 'Replay of a real test network run, 22 Dec 2026.', code: '1755', programme: 'HH-0001', amount: '37.42' });
-    expect(story.received).toBe('12/22/2026, 2:52:02 PM');
+    expect(story).toMatchObject({ label: 'Replay of a real test network run, 23 Dec 2026.', code: '7467', programme: 'HH-0001', amount: '37.42' });
+    expect(story.received).toBe('12/23/2026, 8:10:28 PM');
     expect(story.effects).toEqual(['Account created', 'USDC trustline created', '37.42 USDC credited']);
     const recorded = JSON.stringify(run);
     for (const value of [story.code, story.programme, story.amount, story.received, story.token, story.address, story.refused.hash, story.paid.hash, story.claimHash]) {
@@ -44,9 +44,9 @@ describe('the facts of the story', () => {
 
   it('stop the build when the recording and the ledger differ', () => {
     const change = (from: string | RegExp, to: string) => JSON.parse(JSON.stringify(run).replaceAll(from, to)) as RecordedRun;
-    expect(() => facts(change('>1755<', '>1756<'))).toThrow(/code/);
+    expect(() => facts(change('>7467<', '>7468<'))).toThrow(/code/);
     expect(() => facts(change('37.42', '37.43'))).toThrow(/amount/);
-    expect(() => facts(change('2026-12-22T11:52:02Z', '2026-12-22T11:52:03Z'))).toThrow(/time/);
+    expect(() => facts(change('2026-12-23T20:10:28Z', '2026-12-23T20:10:29Z'))).toThrow(/time/);
     expect(() => facts(change(story.refused.hash, story.paid.hash))).toThrow();
     expect(() => facts(change('ask-code', 'other'))).toThrow(/code on the panel/);
   });

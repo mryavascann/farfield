@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Offline aid registration on Stellar: the first payment opens the account, in one transaction.",
+  "description": "Cash support sign-up that works with no signal, on Stellar: the first payment opens the account, in one transaction.",
   "license": "MIT",
   "engines": {
     "node": ">=22.12"
@@ -20,6 +20,7 @@
     "evidence:freeze": "tsx scripts/evidence-freeze.ts",
     "evidence:verify": "tsx scripts/evidence-verify.ts",
     "measure:batch": "tsx scripts/measure-batch.ts",
+    "docs:images": "tsx scripts/doc-images.ts",
     "build:recipient": "tsx scripts/build-recipient.ts",
     "build:org": "tsx scripts/build-org.ts",
     "build:site": "tsx scripts/build-site.ts",
