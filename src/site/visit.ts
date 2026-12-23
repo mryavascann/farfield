@@ -1,8 +1,9 @@
 /**
- * The story: seven steps from the evening she registers to the morning the money is there. Each step
- * has one heading, one sentence and one place to press. The phone and the laptop show the product's own
- * words, taken from the pages' copy, with the values of the recorded run. One movement of the wheel or
- * one press is one step; without the script the scenes stand one below the other.
+ * The story: seven steps from the evening she registers to the morning the money is there. The first one
+ * says what the product is for; its switch lets the reader try what a village without a signal is like.
+ * Each step has one heading, one sentence and one place to press. The phone and the laptop show the
+ * product's own words, taken from the pages' copy, with the values of the recorded run. One movement of
+ * the wheel or one press is one step; without the script the scenes stand one below the other.
  */
 import { PRODUCT_NAME } from '../core/brand';
 import { TESTNET } from '../core/network';
@@ -17,10 +18,13 @@ export const ASK = 'Is this the code on their phone?';
 export const APPROVE = 'Approve';
 export const APPROVED = 'Approved';
 
-/** One step: its place in the address, the heading in two sizes and the sentence under it. A narrow window breaks the heading at the bar. */
+/** What the offline page tells her at its top, the part that matters here. */
+export const NEED = copy.welcome.split('. ').at(-1)!;
+
+/** One step: its place in the address, the heading in two sizes and the sentence under it. A narrow window breaks the heading at the bars. */
 export const STEPS = [
-  { id: 'evening', small: 'Put your phone in', big: 'airplane |mode', line: 'Sign up for cash support without a signal.' },
-  { id: 'night', small: 'Her phone has', big: 'no signal', line: 'It still makes her account key.' },
+  { id: 'evening', small: 'Cash support sign-up |that works with', big: 'no signal', line: 'People sign up on their phone. The first payment opens their account.' },
+  { id: 'night', small: 'No internet.', big: 'it still |works', line: 'Her phone makes her account key by itself.' },
   { id: 'code', small: 'She shows', big: 'a code', line: 'Her private key stays on her phone.' },
   { id: 'table', small: 'Both screens show the', big: 'same four |digits', line: 'The officer checks them and approves.' },
   { id: 'refused', small: 'A plain payment is', big: 'refused', line: 'Her account does not exist yet.' },
@@ -28,27 +32,30 @@ export const STEPS = [
   { id: 'morning', small: 'Back online,', big: 'the money |is there', line: 'She paid nothing. The next payment needs no visit.' },
 ] as const;
 type StepId = (typeof STEPS)[number]['id'];
-const heading = ({ small, big }: (typeof STEPS)[number]) => `${small} ${big.replace('|', '')}`;
+const heading = ({ small, big }: (typeof STEPS)[number]) => `${small} ${big}`.replaceAll('|', '');
 
-/** The way through the four steps, as the recipient page draws it. */
-const WAY = 'M0 3.4L9 4.4L18 6.1L27 7.6L35 6.5L44 8.1L53 9.5L62 10.7L71 10.7L80 11.8L88 12.0L97 12.2L106 13.4L115 13.4L124 14.4L133 15.3L142 16.1L150 17.3L159 18.3L168 18.8L177 19.2L186 19.2L195 19.9L203 20.7L212 21.0L221 20.9L230 21.6L239 21.5L248 22.6L257 24.5L265 25.4L274 25.9L283 27.1L292 28.1L301 29.2L310 30.0L318 30.7L327 29.9L336 29.2L345 28.4L354 27.7L363 25.9L372 25.0L380 24.1L389 23.4L390 23.3';
 const PLANE = 'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z';
 
 /** Shapes that several screens draw. */
 export function visitSymbols(story: Story): string {
   return `<symbol id="plane" viewBox="0 0 24 24"><path d="${PLANE}"/></symbol>
-      <path id="way" d="${WAY}" pathLength="4"/>
       ${qrSymbol('registration-qr', createRegistrationQr(story.token))}`;
 }
 
+const fold = (text: string) => escape(text).replace('|', '<br class="tall">');
 const plane = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#plane"/></svg>';
 const explorer = (hash: string) => `${TESTNET.explorerTxBase}${hash}`;
 
-const pageTop = (step: number) => `<div aria-hidden="true"><p class="page-top"><b>${escape(PRODUCT_NAME)}</b></p>
-              <svg class="way" viewBox="0 0 390 34"><use href="#way"/><use class="walked" href="#way" stroke-dasharray="${step} 9"/></svg></div>`;
+/** How far she has come, as the recipient page draws it: four pieces, the walked ones dark. */
+const progress = (walked: number) => `<p class="progress" aria-hidden="true">${'<i class="walked"></i>'.repeat(walked)}${'<i></i>'.repeat(4 - walked)}</p>`;
+const pageTop = (walked: number) => `<p class="page-top" aria-hidden="true"><b>${escape(PRODUCT_NAME)}</b></p>
+              ${progress(walked)}`;
 
-const signal = (weak: boolean) => `<p class="status bars"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h3.6v4.5H2z"/><path${weak ? ' class="weak"' : ''} d="M7.5 12.5h3.6v9H7.5zM13 8h3.6v13.5H13zM18.4 3H22v18.5h-3.6z"/></svg></p>`;
-const airplane = `<p class="status airplane">${plane}Airplane mode</p>`;
+/** The bar at the top of the phone: what the switch does to it. */
+const bars = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h3.6v4.5H2zM7.5 12.5h3.6v9H7.5zM13 8h3.6v13.5H13zM18.4 3H22v18.5h-3.6z"/></svg>';
+const battery = '<svg class="battery" viewBox="0 0 30 16" aria-hidden="true"><path fill-rule="evenodd" d="M3 1h21a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3zm.5 2A1.5 1.5 0 0 0 2 4.5v7A1.5 1.5 0 0 0 3.5 13h20a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 23.5 3zM4 5h14v6H4zM28.3 5.5H30v5h-1.7z"/></svg>';
+const online = `<p class="status online">${bars}<span>Online</span>${battery}</p>`;
+const offline = `<p class="status offline">${plane}<span>No internet</span>${battery}</p>`;
 
 const digits = (story: Story) => {
   const [before = ''] = copy.showCode.split('{code}');
@@ -59,11 +66,13 @@ const qr = (label: string) => `<svg class="qr" viewBox="0 0 100 100" ${label ? `
 
 const welcome = `<div class="screen welcome">
               ${pageTop(1)}
+              <p class="need">${escape(NEED)}</p>
               <p class="ready tick">${escape(copy.readyOffline)}</p>
               <button class="create" type="button" data-to="code">${escape(copy.createKey)}<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 24h38M26 8l16 16-16 16"/></svg></button>
             </div>`;
 
 const registration = (story: Story) => `<div class="screen registration">
+              ${progress(3)}
               ${digits(story)}
               ${qr(copy.registrationQr)}
             </div>`;
@@ -75,8 +84,13 @@ const account = (story: Story) => `<div class="screen account">
               <p class="received tick"><span>${escape(fill(copy.paymentReceived, { value: story.amount, asset: 'USDC' }))} <time datetime="${story.receivedAt}">${escape(story.received)}</time></span></p>
             </div>`;
 
-/** It belongs to the phone, not to the page under it, and says so. */
-const airplaneSwitch = `<button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="airplane-phone" aria-describedby="phone-setting" data-to="switch"><span class="whose" id="phone-setting">Phone setting</span><span><span id="airplane-phone">Airplane <br>mode</span><small aria-hidden="true">Off</small></span><span class="track"><span class="knob">${plane}</span></span></button>`;
+const track = `<span class="track"><span class="knob">${plane}</span></span>`;
+/** The switch is a trial of what a village without a signal is like. It is on the phone's own screen, before the page is opened. */
+const home = `<div class="home">
+              ${sky('valley-evening', '', '', 'wallpaper')}
+              <p class="try" id="try-it"><b>Try it</b> <span>Airplane mode stands in for a village with no signal.</span></p>
+              <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="airplane-phone" aria-describedby="try-it" data-to="switch"><span><b class="cue" id="signal-back">Bring the <br>signal back</b><span class="mode" id="airplane-phone">Airplane mode</span> <small aria-hidden="true">Off</small></span>${track}</button>
+            </div>`;
 
 /** Her hand with the phone; the second photograph is the same hand by night. */
 const hand = (phone: string, loading: 'eager' | 'lazy') => `<div class="hand">
@@ -108,7 +122,7 @@ export function visitHtml(story: Story): string {
   const words = (id: StepId, look = '', action = '') => {
     const { small, big, line } = STEPS.find((step) => step.id === id)!;
     const level = id === 'evening' ? 'h1' : 'h2';
-    return `<${level} class="sky"><span class="title${look}"><small>${escape(small)}</small> ${escape(big).replace('|', '<br class="tall">')}</span></${level}>
+    return `<${level} class="sky"><span class="title${look}"><small>${fold(small)}</small> ${fold(big)}</span></${level}>
         <div class="words${look}"><p class="line">${escape(line)}</p>${action}</div>`;
   };
 
@@ -119,13 +133,12 @@ export function visitHtml(story: Story): string {
         ${sky('valley-evening', 'Evening. A dirt road winds down a green mountain valley to a small village of tin-roofed houses.', 'fetchpriority="high"')}
         ${words('evening', ' dark')}
         ${hand(`<div class="phone" id="phone" data-screen="waiting">
-            ${signal(true)}
-            ${airplane}
+            ${online}
+            ${offline}
+            ${home}
             ${welcome}
             ${registration(story)}
             ${account(story)}
-            <div class="scrim"></div>
-            ${airplaneSwitch}
           </div>`, 'eager')}
         ${note}
       </article>
@@ -134,7 +147,7 @@ export function visitHtml(story: Story): string {
         ${sky('valley-night', 'Night in the same valley. A few windows are lit.')}
         ${words('night')}
         ${hand(`<div class="phone">
-            ${airplane}
+            ${offline}
             ${welcome}
           </div>`, 'lazy')}
         ${note}
@@ -144,7 +157,7 @@ export function visitHtml(story: Story): string {
         ${sky('valley-night', '')}
         ${words('code', '', go('table', 'Show the officer'))}
         ${hand(`<div class="phone">
-            ${airplane}
+            ${offline}
             ${registration(story)}
           </div>`, 'lazy')}
         ${note}
@@ -176,7 +189,7 @@ export function visitHtml(story: Story): string {
           ${words('paid', ' dark')}
           ${ticket('yes', `${story.amount} USDC`, 'See the payment', story.paid.hash)}
         </div>
-        <button class="switch in-band" type="button" role="switch" aria-checked="true" aria-labelledby="airplane-band" data-to="switch"><span id="airplane-band">Airplane mode</span><span class="track"><span class="knob">${plane}</span></span></button>
+        <button class="switch in-band" type="button" role="switch" aria-checked="true" aria-labelledby="airplane-band" aria-describedby="signal-back-band" data-to="switch"><span><b class="cue" id="signal-back-band">Bring the signal back</b><span class="mode" id="airplane-band">Airplane mode</span></span>${track}</button>
         ${note}
       </article>
 
@@ -184,7 +197,7 @@ export function visitHtml(story: Story): string {
         ${sky('valley-morning', 'Morning in the same valley. Mist lifts from the valley floor.')}
         ${words('morning', ' dark', `<p class="go"><a class="button" href="${APP_PAGE}">Open the app</a></p>`)}
         ${hand(`<div class="phone">
-            ${signal(false)}
+            ${online}
             ${account(story)}
           </div>`, 'lazy')}
         ${note}

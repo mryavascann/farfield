@@ -10,7 +10,7 @@ import { EVIDENCE_TXS, siteDetailsHtml } from '../src/site/details';
 import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import type { RecordedRun } from '../src/site/recorded';
 import { storyFacts } from '../src/site/story';
-import { APPROVE, APPROVED, ASK, STEPS } from '../src/site/visit';
+import { APPROVE, APPROVED, ASK, NEED, STEPS } from '../src/site/visit';
 
 const root = resolve(import.meta.dirname, '..');
 const read = (name: string) => readFileSync(resolve(root, 'src/site', name), 'utf8');
@@ -90,8 +90,28 @@ describe('the site', () => {
       expect(words(body).replace(/\n+/g, '\n'), id).toContain(line);
     }
     // Nothing else is there to read but the screens, the ledger's answers and the line that says what is recorded.
-    const said = all.map(({ body }) => words(body.replace(/<div class="phone"[\s\S]*?<img|<div class="panel"[\s\S]*?<\/button>/g, '<')).split('\n').map((line) => line.trim()).filter(Boolean));
+    const said = all.map(({ body }) => words(body.replace(/<div class="phone"[\s\S]*?<img src="img\/hand|<div class="panel"[\s\S]*?<\/button>/g, '<')).split('\n').map((line) => line.trim()).filter(Boolean));
     for (const [index, lines] of said.entries()) expect(lines.join(' ').split(/\s+/).length, `${STEPS[index]!.id}: ${lines.join(' | ')}`).toBeLessThan(40);
+  });
+
+  it('says on the first screen what it is for, and asks nobody for airplane mode', () => {
+    const [evening, night] = STEPS;
+    expect(`${evening.small} ${evening.big}`.replaceAll('|', '')).toBe('Cash support sign-up that works with no signal');
+    expect(evening.line).toMatch(/sign up on their phone[\s\S]*first payment opens their account/);
+    // The next heading says something new.
+    expect(night.big.replace('|', '')).not.toBe(evening.big.replace('|', ''));
+    for (const { small, big, line } of STEPS) expect(`${small} ${big} ${line}`).not.toMatch(/airplane/i);
+    // The switch says that it is a trial, and what it stands for; at the end it brings the signal back.
+    const switches = [...page().matchAll(/<button class="switch[^>]*aria-describedby="([^"]+)"/g)].map(([, id]) => id);
+    expect(switches).toEqual(['try-it', 'signal-back-band']);
+    expect(words(page())).toMatch(/Try it Airplane mode stands in for a village with no signal\./);
+    for (const id of ['signal-back', 'signal-back-band']) expect(page()).toMatch(new RegExp(`id="${id}"[^>]*>Bring the (?:<br>)?signal back<`));
+    // Neither the search result nor the details page make it a condition.
+    const [, description = ''] = /name="description" content="([^"]+)"/.exec(page())!;
+    expect(description + /<title>([^<]+)/.exec(page())![1]).not.toMatch(/airplane/i);
+    const register = details().split('<h2>Register</h2>')[1]!.split('<details')[0]!;
+    expect(register).not.toMatch(/airplane/i);
+    for (const [sentence] of words(details()).matchAll(/[^.\n]*airplane mode[^.\n]*\./gi)) expect(sentence).toMatch(/^\s*(?:To |With the phone still)/);
   });
 
   it('has a place to press in every scene, and names each part of the way', () => {
@@ -103,7 +123,7 @@ describe('the site', () => {
     for (const { id, body } of scenes(html)) expect(body, id).toMatch(where[id]!);
     const parts = html.split('<nav class="parts"')[1]!.split('</nav>')[0]!;
     expect([...parts.matchAll(/href="#([^"]+)" aria-label="([^"]+)"/g)].map(([, id, label]) => [id, label])).toEqual(
-      STEPS.map(({ id, small, big }, index) => [id, `Step ${index + 1} of 7: ${small} ${big.replace('|', '')}`]));
+      STEPS.map(({ id, small, big }, index) => [id, `Step ${index + 1} of 7: ${small} ${big}`.replaceAll('|', '')]));
   });
 
   it('ends in two doors, and leaves everything else to the details page', () => {
@@ -112,12 +132,17 @@ describe('the site', () => {
     expect(end.match(/<section/g)).toHaveLength(1);
     const use = end.split('<section class="use" id="use"')[1]!.split('</section>')[0]!;
     expect(use).toContain('Now use it.');
+    // The demo and the app are two things, and this is where the one ends and the other begins.
+    expect(words(use)).toContain('The demo ends here. This is the real app, on the Stellar test network.');
     expect([...use.matchAll(/<a class="door[^"]*" href="([^"]+)">[\s\S]*?<span class="name">([^<]+)</g)].map(([, href, name]) => [href, name]))
       .toEqual([['org.html', 'I run a programme'], ['recipient.html', 'I am registering']]);
     expect(use).toContain('QR code that opens www.farfield.cash/recipient.html');
     expect(use).toMatch(/href="recorded\.html">Watch the recorded run<[\s\S]*href="details\.html">How it works</);
     // One way into the app is always in sight.
     for (const [name, build] of PAGES) expect(build().split('<header')[1]!.split('</header>')[0], name).toMatch(/<a class="button" href="org\.html">Open the app</);
+    // Whoever does not want the story is told so at that button; the details page has no story to skip.
+    expect(html.split('<header')[1]!.split('</header>')[0]).toMatch(/Open the app<small> Skip the demo<\/small><\/a>/);
+    expect(details()).not.toContain('Skip the demo');
     expect(words(html)).not.toMatch(/trustline|claim hash|tranche|op_no_destination|Press the switch|Attest/i);
   });
 
@@ -220,7 +245,8 @@ describe('the site', () => {
     // The hand and its front are parts of a picture whose content is told in words.
     expect([...described].sort()).toEqual(['hold', 'table', 'team-table', 'valley-evening', 'valley-morning', 'valley-night']);
     for (const [name, build] of PAGES) {
-      expect(build(), name).toContain('Testnet demo with fictional names.');
+      expect(build(), name).toContain('On the Stellar test network, with fictional names.');
+      expect(build(), name).not.toContain('Testnet demo with');
       expect(build(), name).toContain('The phone and laptop screens are shortened and redrawn from the working demo, with values from the recorded run.');
     }
   });
@@ -246,7 +272,7 @@ describe('the site', () => {
     const text = words(scenes(page()).map(({ body }) => body).join('\n'));
     const values = { code: story.code, value: story.amount, asset: 'USDC' };
     for (const line of [
-      phoneCopy.readyOffline, phoneCopy.createKey, phoneCopy.accountTitle, fill(phoneCopy.paymentReceived, values), panelCopy.testnet, panelCopy.refLabel, APPROVE,
+      NEED, phoneCopy.readyOffline, phoneCopy.createKey, phoneCopy.accountTitle, fill(phoneCopy.paymentReceived, values), panelCopy.testnet, panelCopy.refLabel, APPROVE,
     ]) expect(text, line).toContain(line);
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain(fill(phoneCopy.showCode, values));
@@ -264,9 +290,22 @@ describe('the site', () => {
     const lines = ['welcome', 'registration', 'account'].flatMap((name) => drawn(`screen ${name}`));
     expect(lines.length).toBeGreaterThanOrEqual(5);
     // The code stands on a line of its own.
-    const inProduct = known(phoneCopy, { code: phoneCopy.showCode.split('{code}')[0]!.trim(), received: phoneCopy.paymentReceived.replace('{asset}', 'USDC') });
+    expect(phoneCopy.welcome).toContain(NEED);
+    const inProduct = known(phoneCopy, { need: NEED, code: phoneCopy.showCode.split('{code}')[0]!.trim(), received: phoneCopy.paymentReceived.replace('{asset}', 'USDC') });
     expect(lines.filter((line) => !inProduct(line))).toEqual([]);
   });
+  it('shows on her phone how far she has come, as the recipient page does: four pieces, the walked ones dark', () => {
+    const bodies = scenes(page());
+    const walked = (id: string, screen: string) => {
+      const body = bodies.find((scene) => scene.id === id)!.body.split(`<div class="screen ${screen}">`)[1]!.split('</div>')[0]!;
+      const [, pieces = ''] = /<p class="progress" aria-hidden="true">([\s\S]*?)<\/p>/.exec(body) ?? [];
+      return [...pieces.matchAll(/<i( class="walked")?><\/i>/g)].map(([, dark]) => !!dark);
+    };
+    for (const id of ['evening', 'night']) expect(walked(id, 'welcome'), id).toEqual([true, false, false, false]);
+    for (const id of ['evening', 'code', 'table']) expect(walked(id, 'registration'), id).toEqual([true, true, true, false]);
+    for (const id of ['evening', 'morning']) expect(walked(id, 'account'), id).toEqual([true, true, true, true]);
+  });
+
   // The app asks this since its three steps. Where it still has the old question there is nothing to compare.
   it.runIf('approveTitle' in panelCopy)('draws the officer’s laptop in the words of the app', () => {
     const lines = drawn('panel');
@@ -284,15 +323,21 @@ describe('the site', () => {
     expect(text).not.toContain('the open recipient page shows');
   });
 
-  it('marks the airplane mode switch as a setting of the phone, not a part of the product', () => {
+  it('keeps the airplane mode switch on the phone’s own screen, apart from the product', () => {
     const evening = scenes(page())[0]!.body;
-    expect(evening).toMatch(/role="switch"[^>]* aria-describedby="phone-setting"[\s\S]*id="phone-setting">Phone setting</);
+    const [home, ...others] = evening.split('<div class="home">')[1]!.split('<div class="screen');
+    expect(home).toMatch(/<picture class="wallpaper[\s\S]*role="switch"/);
+    expect(home).not.toContain(PRODUCT_NAME);
+    expect(others).toHaveLength(3);
+    for (const screen of others) expect(screen).not.toMatch(/role="switch"|airplane mode/i);
+    // Its bar says what the switch does to the phone.
+    expect([...evening.matchAll(/<p class="status (\w+)">[\s\S]*?<span>([^<]+)<\/span>/g)].map(([, kind, says]) => [kind, says])).toEqual([['online', 'Online'], ['offline', 'No internet']]);
   });
 
   it('works without the script: nothing to press that would do nothing', () => {
     const html = page();
     const without = /<noscript><style>([\s\S]*?)<\/style><\/noscript>/.exec(html)![1]!;
-    for (const hidden of ['.switch', '.scrim', 'button.button', 'button.create', 'button.approve']) expect(without).toContain(hidden);
+    for (const hidden of ['.home', '.switch', 'button.button', 'button.create', 'button.approve']) expect(without).toContain(hidden);
     expect(html.split('</noscript>')[1]).not.toMatch(/<h[12][^>]*hidden/);
   });
 
@@ -300,7 +345,7 @@ describe('the site', () => {
     const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
     const intro = readme.split('\n').slice(0, 25).join('\n');
     const hero = page().split('<header')[1]!.split('</article>')[0]!;
-    expect(hero).toContain('Testnet demo');
+    expect(hero).toContain('<p class="badge">Test network</p>');
     expect(intro).toContain('on Stellar testnet');
     for (const text of [intro, hero]) {
       expect(text).not.toMatch(/no mainnet|no real funds|to be added|MoneyGram/i);

@@ -39,7 +39,10 @@ ul { list-style: none; }
 .bar nav { display: flex; align-items: center; color: var(--bar-right, var(--c2)); font-size: clamp(16px, 1.05vw, 19px); font-weight: 800; transition: color 0.4s; }
 .how { padding: 12px 0 9px; color: inherit; text-decoration: none; white-space: nowrap; }
 .how:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
-.bar .button { margin-left: clamp(14px, 2vw, 30px); padding: 14px 18px 13px; font-size: 17px; white-space: nowrap; }
+.bar .button { display: inline-flex; flex-direction: column; justify-content: center; min-height: 46px; margin-left: clamp(14px, 2vw, 30px); padding: 7px 18px; font-size: 17px; white-space: nowrap; }
+.button small { margin-top: 4px; font-size: 13px; font-weight: 700; line-height: 1; }
+/* The story is over: there is nothing left to skip. */
+.bar[data-step="6"] small { display: none; }
 .bar.filled { --bar-left: var(--c2) !important; --bar-right: var(--c2) !important; background: var(--c1); transition-duration: 0.12s; }
 
 .button { display: inline-block; padding: 20px 26px; border: 0; border-radius: var(--radius); background: var(--c3); color: var(--c2); font: 800 clamp(19px, 1.3vw, 25px)/1 var(--font-body); text-align: center; text-decoration: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color 0.2s; }
@@ -70,11 +73,14 @@ ul { list-style: none; }
   :root { --heading: 14.7vw; --bar: 56px; }
   .badge { margin-left: 10px; padding: 3px 6px 2px; font-size: 12px; }
   .bar .how { display: none; }
-  .bar .button { margin-left: 8px; padding: 14.5px 13px; font-size: 15px; }
+  .bar .button { margin-left: 8px; padding: 6px 13px; font-size: 15px; }
+  .button small { margin-top: 3px; font-size: 12.5px; }
+}
+@media (max-width: 374px) {
+  .bar .button { padding: 6px 10px; }
 }
 @media (max-width: 350px) {
   .bar { padding: 0 14px; }
-  .bar .button { padding: 14.5px 10px; }
   .bar .wordmark { font-size: 29px; }
   .badge { margin-left: 7px; border-width: 1.5px; font-size: 11px; }
 }

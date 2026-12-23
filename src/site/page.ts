@@ -45,7 +45,7 @@ export function siteIndexCsp(): string {
   ].join('; ');
 }
 
-const DESCRIPTION = 'Register for cash support with the phone in airplane mode. The first payment opens the account on Stellar, in one transaction. Testnet demo.';
+const DESCRIPTION = 'Cash support sign-up that works with no signal. People sign up on their own phone, and the first payment opens their account, in one transaction on the Stellar test network.';
 
 export interface SiteInput {
   styles: string;
@@ -70,10 +70,10 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
   return `<!doctype html>
 <html lang="en">
   <head>
-    ${headOf(`${PRODUCT_NAME} · Registration where the signal doesn’t reach`, DESCRIPTION, styles, `
+    ${headOf(`${PRODUCT_NAME} · Cash support sign-up that works with no signal`, DESCRIPTION, styles, `
     <link rel="preload" as="image" href="img/valley-evening-phone.webp" media="(max-aspect-ratio: 3/4)" fetchpriority="high">
     <link rel="preload" as="image" href="img/valley-evening-1440.webp" imagesrcset="${skySizes('valley-evening')}" imagesizes="${SKY_WIDTH}" media="(min-aspect-ratio: 301/400)" fetchpriority="high">`)}
-    <noscript><style>.scrim,.phone[data-screen] .bars,.switch,button.button,button.create,button.approve{display:none!important}.phone[data-screen] .registration,.phone[data-screen] .airplane{visibility:visible;opacity:1}.stand-in{display:inline-flex!important}</style></noscript>
+    <noscript><style>.home,.phone[data-screen] .online,.switch,button.button,button.create,button.approve{display:none!important}.phone[data-screen] .registration,.phone[data-screen] .offline{visibility:visible;opacity:1}.stand-in{display:inline-flex!important}</style></noscript>
   </head>
   <body>
     <svg hidden aria-hidden="true">
@@ -87,7 +87,10 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
     ${visitHtml(story)}
 
     <section class="use" id="use" aria-labelledby="use-title">
-      <h2 class="display" id="use-title">Now use it.</h2>
+      <div class="use-head">
+        <h2 class="display" id="use-title">Now use it.</h2>
+        <p class="real">The demo ends here. This is the real app, on the Stellar test network.</p>
+      </div>
       <div class="doors">
         <a class="door door-team" href="${APP_PAGE}">
           <img src="img/team-table.webp" width="1760" height="1181" loading="lazy" alt="A wooden table on a shaded veranda with a stack of blank forms, a pen, a small white Wi-Fi router and a closed laptop.">

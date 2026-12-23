@@ -11,7 +11,7 @@ import { extname, join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildSite } from '../../scripts/build-site';
 import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES } from '../../src/site/page';
-import { MOVE, QUIET, READ } from '../../src/site/steps';
+import { AGAIN, MOVE, QUIET, READ } from '../../src/site/steps';
 import { STEPS } from '../../src/site/visit';
 import { audit, ring } from './audit';
 import { launch, until, type Browser, type Page } from './chrome';
@@ -192,13 +192,31 @@ describe('one movement is one step', () => {
     for (const [index, { at }] of times.entries()) if (index) expect(at - times[index - 1]!.at).toBeGreaterThanOrEqual(MOVE + READ);
   });
 
-  it('never passes a step while the wheel keeps turning', async () => {
+  it('goes on through the whole story to the doors while the wheel keeps turning, one step after the other', async () => {
+    await open(1440, 900);
+    await watchSteps();
+    let turning = true;
+    const hand = (async () => { while (turning) await wheel([100], 60); })();
+    try {
+      await until(async () => (await doors()).heading < 60, 'the two doors', 20_000);
+    } finally {
+      turning = false;
+      await hand;
+    }
+    const times = await page.run(() => window.seen);
+    expect(times.map((item) => item.step)).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const [index, { at }] of times.entries()) if (index) expect(at - times[index - 1]!.at).toBeGreaterThanOrEqual(AGAIN - 40);
+    await settled();
+    expect((await doors()).heading).toBeGreaterThanOrEqual(12);
+  });
+
+  it('takes a new throw into the tail of the last one as a step of its own', async () => {
     await open();
     await watchSteps();
-    // Four seconds without a rest are one movement.
-    await wheel(Array<number>(200).fill(90), 20);
+    // The scene can be left again before the first throw has died away.
+    await wheel([...THROW.slice(0, 55), ...THROW], 28);
     await settled();
-    expect(await seen()).toEqual([1]);
+    expect(await seen()).toEqual([1, 2]);
   });
 
   it.each([[1440, 810], [1366, 768], [1366, 650], [1920, 1080], [2560, 1300]])('goes on from the last step to the two doors at %i × %i, whole, and back', async (width, height) => {
@@ -500,6 +518,22 @@ describe('the story', () => {
     expect(close).toEqual([]);
   });
 
+  it('points at the airplane itself, and near the middle of a button', async () => {
+    await open(1536, 730);
+    for (const [index, on] of [[0, '#phone .knob'], [1, '#phone .create'], [2, '.scene-code .button'], [3, '.scene-table button.approve'], [4, '.scene-refused .button'], [5, '#phone .knob'], [6, '.scene-morning .button']] as const) {
+      await goTo(index);
+      const at = await until(() => page.run((selector) => {
+        if (document.querySelector('.press-pointer.blinks') || !document.querySelector('.press-pointer.seen')) return null;
+        const [ring, box] = [document.querySelector('.press-pointer i')!.getBoundingClientRect(), document.querySelector(selector)!.getBoundingClientRect()];
+        return { across: (ring.left + ring.width / 2 - box.left) / box.width, down: (ring.top + ring.height / 2 - box.top) / box.height };
+      }, on), `the pointer at rest at ${on}`);
+      expect(at.across, on).toBeGreaterThan(0.2);
+      expect(at.across, on).toBeLessThan(0.9);
+      expect(at.down, on).toBeGreaterThan(0.2);
+      expect(at.down, on).toBeLessThan(0.75);
+    }
+  });
+
   it('has the switch on while the phone is offline and off again at both ends', async () => {
     await open();
     expect(await switches()).toEqual(['false', 'false']);
@@ -515,14 +549,118 @@ describe('the story', () => {
     expect(await page.run(() => document.querySelector('.scene-table button')!.textContent)).toBe('Approve');
   });
 
-  it('goes back to the evening when the switch is turned off at night', async () => {
+  it('opens the page over the phone’s own screen, and goes back to that screen with the evening', async () => {
     await open();
+    const screens = () => page.run(() => ['.home', '.home .switch', '.welcome', '.registration', '.account'].filter((name) => {
+      const node = document.querySelector(`#phone ${name}`)!;
+      const [box, glass] = [node.getBoundingClientRect(), document.querySelector('.scene-evening .glass')!.getBoundingClientRect()];
+      return getComputedStyle(node).visibility === 'visible' && box.top < glass.bottom && box.bottom > glass.top;
+    }));
+    const bar = () => page.run(() => [...document.querySelectorAll<HTMLElement>('#phone .status')].filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => e.innerText.trim()));
+    expect([await screens(), await bar()]).toEqual([['.home', '.home .switch'], ['Online']]);
     await point('#phone .switch');
     await waitStep(1);
     await settled();
-    await point('#phone .switch');
+    expect([await screens(), await bar()]).toEqual([['.welcome'], ['No internet']]);
+    await wheel([-120]);
     await waitStep(0);
+    await settled();
+    expect([await screens(), await bar()]).toEqual([['.home', '.home .switch'], ['Online']]);
     expect(await switches()).toEqual(['false', 'false']);
+    // At the end the same switch brings the signal back.
+    await goTo(5);
+    expect([await screens(), await bar()]).toEqual([['.home', '.home .switch'], ['No internet']]);
+    expect(await page.run(() => document.querySelector<HTMLElement>('#phone .switch')!.innerText.replace(/\s+/g, ' ').trim())).toMatch(/^Bring the signal back/);
+    await goTo(LAST);
+    expect([await screens(), await bar()]).toEqual([['.account'], ['Online']]);
+  });
+
+  it.each([[1536, 730], [1920, 960], [1366, 650], [1024, 768], [768, 1024], [390, 844], [360, 640], [320, 640]])('fits the screen into the phone at %i × %i, and everything on it into the screen', async (width, height) => {
+    await open(width, height);
+    const found: Record<string, unknown> = {};
+    for (const index of [0, 1, 2, 5, 6]) {
+      await goTo(index);
+      await pause(500);
+      const problems = await page.run(() => {
+        type Box = { left: number; right: number; top: number; bottom: number };
+        const box = (e: Element): Box => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; };
+        const shown = (e: Element) => getComputedStyle(e).visibility === 'visible' && e.getClientRects().length > 0;
+        const name = (e: Element) => `${String((e as HTMLElement).className) || e.tagName} ${e.textContent!.trim().slice(0, 24)}`;
+        const [glass, photo, phone] = ['.glass', '.hand > img', '.phone'].map((part) => box(document.querySelector(`.scene-evening ${part}`)!)) as [Box, Box, Box];
+        const problems: string[] = [];
+        // The opening of the frame, measured on the photograph: 1048 pixels wide.
+        const one = (photo.right - photo.left) / 1048;
+        const opening = { left: photo.left + 440.5 * one, right: photo.left + 910 * one, top: photo.top + 25 * one };
+        for (const [side, over] of [['left', opening.left - glass.left], ['right', glass.right - opening.right], ['top', opening.top - glass.top]] as const) {
+          if (over < 0 || over > 4 * one + 0.5) problems.push(`the glass reaches ${over.toFixed(1)} px under the frame at its ${side}`);
+        }
+        const texts = (e: Element) => {
+          const [range, walk, lines] = [document.createRange(), document.createTreeWalker(e, NodeFilter.SHOW_TEXT), [] as Box[]];
+          while (walk.nextNode()) if (walk.currentNode.textContent!.trim()) {
+            range.selectNodeContents(walk.currentNode);
+            lines.push(...[...range.getClientRects()].filter((line) => line.width > 1));
+          }
+          return lines;
+        };
+        const parts = [...document.querySelectorAll('#phone .status, #phone .page-top, #phone .need, #phone .ready, #phone .create, #phone .try, #phone .home .switch, #phone .show-code, #phone .giant-code, #phone .qr, #phone h3, #phone .money, #phone .received')].filter(shown);
+        const words = parts.map((e) => ({
+          e,
+          // A line is as high as it is drawn, not as the font would have it.
+          lines: e.matches('.create, .switch, .qr') ? [box(e)] : texts(e).map((line) => ({ ...line, top: Math.max(line.top, box(e).top), bottom: Math.min(line.bottom, box(e).bottom) })),
+        }));
+        const inner = (phone.right - phone.left) * 0.045;
+        for (const { e, lines } of words) for (const line of lines) {
+          if (e.matches('.create, .qr')) continue;
+          if (line.left < phone.left + inner || line.right > phone.right - inner) problems.push(`${name(e)} is at the edge: ${Math.round(line.left - phone.left)} and ${Math.round(phone.right - line.right)}`);
+        }
+        words.forEach(({ e, lines }, i) => words.slice(i + 1).forEach((other) => {
+          for (const a of lines) for (const b of other.lines) {
+            if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 5 && b.top < a.bottom - 5) problems.push(`${name(e)} meets ${name(other.e)}`);
+          }
+        }));
+        // The words of a button stay in it.
+        for (const button of parts.filter((e) => e.matches('.create, .switch'))) for (const line of texts(button)) {
+          const around = box(button);
+          if (line.left < around.left || line.right > around.right || line.top < around.top || line.bottom > around.bottom) problems.push(`the words of ${name(button)} leave it`);
+        }
+        // What is on the screen cannot lie over the frame.
+        if (getComputedStyle(document.querySelector('.scene-evening .glass')!).zIndex !== '0') problems.push('the glass is no layer of its own');
+        return [...new Set(problems)];
+      });
+      if (problems.length) found[SCENES[index]!] = problems;
+    }
+    expect(found).toEqual({});
+  });
+
+  it.each([[1536, 730], [1920, 960], [768, 1024], [390, 844], [360, 640], [320, 640]])('lays the photograph of the table from edge to edge at %i × %i', async (width, height) => {
+    await open(width, height);
+    await goTo(3);
+    const { left, right, window } = await page.run(() => {
+      const box = document.querySelector('.scene-table .far img')!.getBoundingClientRect();
+      return { left: box.left, right: box.right, window: document.documentElement.clientWidth };
+    });
+    expect(left).toBeLessThanOrEqual(0);
+    expect(right).toBeGreaterThanOrEqual(window);
+  });
+
+  it.each([[1536, 730], [390, 844], [360, 640], [320, 640]])('offers the way past the demo in sight at %i × %i, off the heading', async (width, height) => {
+    await open(width, height);
+    for (const index of [0, 1, 3]) {
+      await goTo(index);
+      const { link, small, title, bar } = await page.run(() => {
+        const box = (e: Element | Range) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; };
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('.scene.on .title')!);
+        const button = document.querySelector('#bar .button')!;
+        return { link: box(button), small: box(button.querySelector('small')!), title: box(range), bar: box(document.querySelector('#bar')!) };
+      });
+      expect(small.bottom - small.top, SCENES[index]).toBeGreaterThan(8);
+      expect(link.right).toBeLessThanOrEqual(width);
+      expect(link.bottom).toBeLessThanOrEqual(bar.bottom);
+      expect(link.bottom <= title.top || link.left >= title.right, `${SCENES[index]}: ${JSON.stringify({ link, title })}`).toBe(true);
+    }
+    await goTo(LAST);
+    expect(await page.run(() => document.querySelector('#bar small')!.getClientRects().length), 'nothing left to skip').toBe(0);
   });
 
   it('does not skip a scene on a double click or a held key', async () => {
@@ -553,7 +691,7 @@ describe('the story', () => {
       expect(await page.run(ring), SCENES[index]).toMatchObject({ visible: true });
     }
     expect(told).toEqual([
-      expect.stringMatching(/^her phone has no signal$/i), expect.stringMatching(/1755$/), expect.stringMatching(/same four digits$/i),
+      expect.stringMatching(/^no internet\. it still works$/i), expect.stringMatching(/1755$/), expect.stringMatching(/same four digits$/i),
       expect.stringMatching(/^a plain payment is refused$/i), expect.stringMatching(/^one farfield transaction paid$/i), expect.stringMatching(/the money is there$/i),
     ]);
     expect(await page.run(() => document.activeElement!.getAttribute('href'))).toBe('org.html');

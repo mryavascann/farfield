@@ -75,7 +75,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
     <section class="section how-it-works" id="top" aria-labelledby="how-title">
       <h1 class="display" id="how-title">How it works.</h1>
       <ol class="three">
-        <li><h2>Register</h2><p>Her phone, in airplane mode.</p>
+        <li><h2>Register</h2><p>Her phone, with no signal.</p>
           ${more('What happens', `<p>The page is opened while online, or in the field it comes from the officer’s laptop over local ${WIFI}. Her phone makes its own key, offline. She saves a private backup, then signs one thing: her account may accept USDC. The screen shows a registration QR and four digits.</p>`)}</li>
         <li><h2>${APPROVE}</h2><p>The field officer, face to face.</p>
           ${more('What is checked', '<p>The officer compares the four digits on both screens and sees what she signed: no amount, no sender, no spending permission. Approving signs an attestation that links the programme number to her address. Her phone can now be switched off.</p>')}</li>
@@ -177,13 +177,13 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
             </ol>`)}
         ${more('With your phone and this site', `<ol>
               <li>On your phone, open the ${ext(phonePage, 'recipient page')} while online. The first visit needs internet. Wait for <b>${phoneCopy.readyOffline}</b>.</li>
-              <li>Turn on airplane mode and switch off ${WIFI} if it stays on. Close the tab and reopen the same address to try the page offline.</li>
+              <li>To see it work with no signal, turn on airplane mode and switch off ${WIFI} if it stays on. Close the tab and reopen the same address.</li>
               <li>On the phone, ${KEY}.</li>
               <li>With the phone still in airplane mode, leave the registration QR on screen. On your laptop, open <a href="${APP_PAGE}">the app</a>, choose <b>Start</b>, then <b>Scan their code</b>, and hold the QR in front of the camera. Match the four digits, choose <b>${APPROVE}</b>, then <b>${pay}</b>.</li>
             </ol>`)}
         ${more('Field setup, no internet at all', `<ol>
               <li>While the laptop is online, install the dependencies and start <code>npm run kiosk</code>. Leave it running, open the app at the address it prints and choose <b>Start</b>. The app sets up its own test keys, contract and test USDC.</li>
-              <li>Disconnect the internet but keep local Wi-Fi running. Put the phone in airplane mode, turn ${WIFI} back on, join the local network and scan the QR code on the laptop’s <b>Register</b> step.</li>
+              <li>Disconnect the internet but keep local Wi-Fi running. To stand in for a village with no signal, put the phone in airplane mode and turn ${WIFI} back on. Then join the local network and scan the QR code on the laptop’s <b>Register</b> step.</li>
               <li>On the phone, ${KEY}. It sends the registration to the laptop, and the app goes on to <b>${APPROVE}</b> by itself.</li>
               <li>Match the four digits, enter a programme number and choose <b>${APPROVE}</b>. With the laptop back online, choose <b>${pay}</b>.</li>
             </ol>${repo ? `

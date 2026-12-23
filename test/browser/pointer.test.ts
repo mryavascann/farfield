@@ -61,18 +61,104 @@ const over = (selector: string) => until(async () => {
 }, `the pointer over ${selector}`, 2_000);
 const gone = () => until(async () => !(await seen()), 'no pointer', 2_000);
 const show = (selector: string, step?: string) => page.run((s, options) => window.Pointer.pointAt(document.querySelector(s), options), selector, step === undefined ? {} : { step });
-const blinking = () => page.run(() => document.querySelector('.press-pointer')!.getAnimations({ subtree: true }).map((animation) => animation.effect!.getTiming().iterations));
+const animations = (name: string) => page.run((part) => document.querySelector('.press-pointer')!.getAnimations({ subtree: true })
+  .filter((animation) => (animation as CSSAnimation).animationName.includes(part)).map((animation) => animation.effect!.getTiming().iterations), name);
+const blinking = () => animations('blink');
+/** Where the arrow itself is drawn: its tip, on its way as well. */
+const tip = () => page.run(() => {
+  const ring = document.querySelector('.press-pointer i')!.getBoundingClientRect();
+  return { x: ring.left + ring.width / 2, y: ring.top + ring.height / 2 };
+});
 
 it('stands over the thing to press, blinks three times and then stays', async () => {
   await show('#first');
   await over('#first');
   expect((await seen())!.words).toBe('Click here');
   expect(new Set(await blinking())).toEqual(new Set([3]));
-  await until(async () => (await blinking()).length === 0, 'the end of the blinking', 5_000);
+  await until(async () => (await blinking()).length === 0, 'the end of the blinking', 6_000);
   await over('#first');
   // The same place again is nothing new.
   await show('#first');
   expect(await blinking()).toEqual([]);
+});
+
+it('comes gliding from the right of the window, and its words come when it is there', async () => {
+  const way = await page.run(async () => {
+    window.Pointer.pointAt(document.querySelector('#first'));
+    const [ring, words] = [document.querySelector('.press-pointer i')!, document.querySelector('.press-pointer b')!];
+    const seen: { x: number; right: number; words: number; top: number; bottom: number }[] = [];
+    for (const start = performance.now(); performance.now() - start < 1_400;) {
+      const box = ring.getBoundingClientRect();
+      seen.push({ x: box.left + box.width / 2, right: words.getBoundingClientRect().right, words: +getComputedStyle(words).opacity, top: box.top, bottom: box.bottom });
+      await new Promise(requestAnimationFrame);
+    }
+    return { seen, width: innerWidth, height: innerHeight };
+  });
+  const [first, last] = [way.seen[0]!, way.seen.at(-1)!];
+  expect(first.x).toBeGreaterThan(way.width * 0.6);
+  expect(last.x).toBeLessThan(380);
+  for (const [i, { x, right, top, bottom }] of way.seen.entries()) {
+    if (i) expect(x).toBeLessThanOrEqual(way.seen[i - 1]!.x + 1);
+    expect(x).toBeLessThan(way.width);
+    expect(right).toBeLessThan(way.width);
+    expect(top).toBeGreaterThan(0);
+    expect(bottom).toBeLessThan(way.height);
+  }
+  expect(first.words).toBeLessThan(0.1);
+  expect(last.words).toBeGreaterThan(0.9);
+});
+
+it('stays in the window on its way when the page moves what it goes to', async () => {
+  const way = await page.run(async () => {
+    const target = document.querySelector<HTMLElement>('#first')!;
+    window.Pointer.pointAt(target);
+    // As when the page's own letters arrive and take another width.
+    target.style.left = `${innerWidth - 200}px`;
+    const arrow = document.querySelector('.press-pointer svg')!;
+    let right = 0;
+    for (const start = performance.now(); performance.now() - start < 1_100;) {
+      await new Promise(requestAnimationFrame);
+      right = Math.max(right, arrow.getBoundingClientRect().right);
+    }
+    return { right, width: document.documentElement.clientWidth };
+  });
+  expect(way.right).toBeGreaterThan(way.width * 0.8);
+  expect(way.right).toBeLessThanOrEqual(way.width);
+});
+
+it('puts its tip where it is told, and on the box of something to tick', async () => {
+  const on = async (selector: string) => {
+    const at = await tip();
+    return page.run((s, { x, y }) => {
+      const box = document.querySelector(s)!.getBoundingClientRect();
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    }, selector, at);
+  };
+  await page.run(() => {
+    document.querySelector('#first')!.innerHTML = '<i id="knob" style="position:absolute;left:8px;top:16px;width:28px;height:28px"></i>First';
+    window.Pointer.pointAt(document.querySelector('#first'), { at: document.querySelector('#knob')! });
+  });
+  await until(() => on('#knob'), 'the tip at the knob', 3_000);
+  await page.run(() => {
+    document.querySelector('#second')!.outerHTML = '<label id="second" style="position:absolute;top:320px;left:200px;width:300px"><input type="checkbox" id="tick"> I saved my backup card and can find it again without this phone</label>';
+    window.Pointer.pointAt(document.querySelector('#second'));
+  });
+  await until(() => on('#tick'), 'the tip at the box', 3_000);
+});
+
+it('keeps its tip off the words of a button', async () => {
+  await page.run(() => { document.querySelector<HTMLElement>('#first')!.style.cssText = 'width:300px;font-size:20px'; });
+  await show('#first');
+  await until(async () => (await blinking()).length === 0, 'the end of the blinking', 6_000);
+  const { ring, words, button } = await page.run(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector('#first')!);
+    const box = ({ left, right, top, bottom }: DOMRect) => ({ left, right, top, bottom });
+    return { ring: box(document.querySelector('.press-pointer i')!.getBoundingClientRect()), words: box(range.getBoundingClientRect()), button: box(document.querySelector('#first')!.getBoundingClientRect()) };
+  });
+  expect(ring.left).toBeGreaterThanOrEqual(words.right);
+  expect(ring.right).toBeLessThan(button.right);
+  expect(Math.abs((ring.top + ring.bottom) / 2 - (button.top + button.bottom) / 2)).toBeLessThan(12);
 });
 
 it('is one pointer that goes from place to place', async () => {
@@ -142,7 +228,8 @@ it('keeps its words on the part of the page it is told, and off the text there',
   await show('#third');
   await over('#third');
   const button = await box('#third');
-  expect((await label()).left, 'beside the button, over the edge of the sheet').toBeGreaterThan(button.right);
+  const usual = await label();
+  expect(usual.left < button.right && usual.right > button.left && usual.top < button.bottom && usual.bottom > button.top, 'its words over the button').toBe(false);
 
   await page.run(() => window.Pointer.pointAt(document.querySelector('#third'), { step: 'sheet', within: document.querySelector('#sheet')! }));
   await until(async () => (await label()).right < 420, 'the words on the sheet', 2_000);
@@ -158,6 +245,66 @@ it('keeps its words on the part of the page it is told, and off the text there',
   await over('#third');
 });
 
+it('covers no other button with its words while the page is scrolled', async () => {
+  await open({ touch: true });
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 640, deviceScaleFactor: 1, mobile: true });
+  try {
+    await page.run(() => {
+      // One button under the other, as wide as the phone, with nothing between them.
+      const sheet = document.querySelector<HTMLElement>('#sheet')!;
+      sheet.style.cssText = 'top:0;width:360px;height:1800px';
+      sheet.innerHTML = Array.from({ length: 12 }, (_, i) => `<button id="b${i}" style="top:${40 + i * 92}px;left:16px;width:328px;height:90px;font-size:28px">Create my key</button>`).join('');
+      document.querySelector('#first')!.remove();
+      document.querySelector('#second')!.remove();
+      window.Pointer.pointAt(document.querySelector('#b5'), { within: sheet });
+    });
+    for (let top = 0; top <= 480; top += 40) {
+      await page.run((y) => scrollTo(0, y), top);
+      await new Promise((done) => { setTimeout(done, 330); });
+      const covered = await page.run(() => {
+        const [words, pointer] = [document.querySelector('.press-pointer b')!, document.querySelector('.press-pointer')!];
+        if (getComputedStyle(pointer).visibility !== 'visible' || getComputedStyle(words).visibility !== 'visible') return [];
+        const a = words.getBoundingClientRect();
+        return [...document.querySelectorAll('#sheet button')].filter((button) => {
+          const b = button.getBoundingClientRect();
+          return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        }).map((button) => button.id);
+      });
+      expect(covered, `scrolled by ${top}`).toEqual([]);
+    }
+    await over('#b5');
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+  }
+});
+
+it('stands at the end of words that run from right to left', async () => {
+  await page.run(() => {
+    document.documentElement.dir = 'rtl';
+    document.querySelector<HTMLElement>('#first')!.style.cssText = 'width:236px;text-align:right;font-size:24px;padding:0 12px';
+    document.querySelector('#first')!.textContent = 'أنشئ مفتاحي الآن';
+  });
+  await show('#first');
+  await until(async () => (await blinking()).length === 0, 'the end of the blinking', 6_000);
+  const { x, left, width, covered } = await page.run(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector('#first')!);
+    const [ring, words, button, arrow] = [document.querySelector('.press-pointer i')!, range, document.querySelector('#first')!, document.querySelector('.press-pointer svg')!].map((part) => part.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect, DOMRect];
+    // How much of the first half of the words is under the arrow, as a share.
+    const [across, down] = [arrow.right - (words.right - words.width / 2), Math.min(arrow.bottom, words.bottom) - Math.max(arrow.top, words.top)];
+    return { x: ring.left + ring.width / 2, left: button.left, width: button.width, covered: (Math.max(0, across) * Math.max(0, down)) / (words.width * words.height * 0.5) };
+  });
+  expect(x).toBeGreaterThan(left);
+  expect(x).toBeLessThanOrEqual(left + width / 2 + 1);
+  expect(covered, 'the first half of the words is free').toBeLessThan(0.02);
+});
+
+it('draws no empty words where it is given none', async () => {
+  await page.run(() => window.Pointer.pointAt(document.querySelector('#first'), { label: '' }));
+  await over('#first');
+  expect(await page.run(() => document.querySelector('.press-pointer b')!.getClientRects().length)).toBe(0);
+});
+
 it('is a fingertip on a touch screen', async () => {
   await open({ touch: true });
   await show('#first');
@@ -170,5 +317,7 @@ it('stands still when motion is reduced', async () => {
   await open({ calm: true });
   await show('#first');
   await over('#first');
-  expect(await blinking()).toEqual([]);
+  expect(await animations('')).toEqual([]);
+  expect((await tip()).x, 'there at once').toBeLessThan(380);
+  expect(await page.run(() => getComputedStyle(document.querySelector('.press-pointer b')!).opacity)).toBe('1');
 });
