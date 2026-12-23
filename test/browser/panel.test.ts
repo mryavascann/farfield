@@ -429,6 +429,16 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   await panel.waitText(fill(copy.trancheSent, { tranche: '2', amount: displayUsdc(50_000_000n) }), 20_000);
   await phoneShows('42.42 USDC', 40_000);
 
+  // Its screen goes on under the edge of the phone, and says so until the end is reached. The top strip stays free.
+  const edge = () => panel.run((selector) => {
+    const inside = document.querySelector<HTMLIFrameElement>(selector)!.contentDocument!;
+    const style = (part: string) => inside.defaultView!.getComputedStyle(inside.body, part);
+    return { more: inside.documentElement.classList.contains('more'), strip: style('::before').position, press: style('::after').pointerEvents };
+  }, PHONE);
+  expect(await edge()).toEqual({ more: true, strip: 'fixed', press: 'none' });
+  await panel.run((selector) => { document.querySelector<HTMLIFrameElement>(selector)!.contentWindow!.scrollTo(0, 1e5); }, PHONE);
+  await until(async () => !(await edge()).more, 'the end of the phone’s screen');
+
   // And the phone is there for the next person.
   await panel.click({ text: copy.nextPerson });
   await phoneShows(words.createKey);
@@ -438,6 +448,70 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   expect(await panel.run(() => (window as unknown as { most: number }).most)).toBe(1);
   expect([...panel.errors, ...browser.refused]).toEqual([]);
 }, 120_000);
+
+it('takes the pointer away while the menu is open over it', async () => {
+  await openPanel(organisation());
+  await pressHere(1, 0, [copy.practiceOpen]);
+  await panel.click({ selector: '#menu > summary' });
+  await pressHere(0, 0, [copy.practiceOpen]);
+  await panel.click({ selector: '#menu > summary' });
+  await pressHere(1, 0, [copy.practiceOpen]);
+}, 60_000);
+
+it('goes from the practice phone to a real one, and lets the backup card be read large in between', async () => {
+  await openPanel(organisation());
+  await panel.click({ text: copy.practiceOpen });
+  await phoneShows(words.createKey);
+  await panel.click({ text: words.createKey, frame: PHONE });
+  await phoneShows(words.backupTitle);
+
+  const large = () => panel.run((selector) => {
+    const frame = document.querySelector<HTMLIFrameElement>(selector)!;
+    const inside = frame.contentDocument!;
+    const box = inside.querySelector('dialog')?.getBoundingClientRect();
+    return box && { fills: [box.left, box.top, box.width - frame.clientWidth, box.height - frame.clientHeight].map(Math.round), beside: document.querySelector('.panel-sheet h2')!.textContent };
+  }, PHONE);
+  // The button is in view, so nothing has to say that the screen goes on. In a language with longer words it is not.
+  const goesOn = (language: string) => panel.run((selector, code) => {
+    const inside = document.querySelector<HTMLIFrameElement>(selector)!.contentDocument!;
+    const list = inside.querySelector<HTMLSelectElement>('.language-selector select, select.language-selector')!;
+    if (list.value !== code) {
+      list.value = code;
+      list.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return inside.documentElement.lang === code && inside.documentElement.classList.contains('more');
+  }, PHONE, language);
+  await panel.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 650, deviceScaleFactor: 1, mobile: false });
+  await until(() => goesOn('ru'), 'the sign that the screen goes on');
+  await until(async () => !await goesOn('en'), 'no sign where the button is in view');
+  await panel.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 810, deviceScaleFactor: 1, mobile: false });
+  await phoneShows(words.backupTitle);
+
+  const address = await panel.run(() => location.href);
+  await panel.click({ selector: '.backup-card .larger', frame: PHONE });
+  expect(await large(), 'inside the phone, over all of its screen').toEqual({ fills: [0, 0, 0, 0], beside: copy.practiceTitle });
+  await panel.run(() => history.back());
+  await until(async () => !await large(), 'the way back to close the card');
+  expect(await panel.run(() => location.href), 'the panel stays').toBe(address);
+  await panel.click({ selector: '.backup-card .larger', frame: PHONE });
+  await panel.click({ selector: 'dialog button', frame: PHONE });
+  await until(async () => !await large(), 'the card to close');
+  await phoneShows(words.backupTitle);
+
+  await panel.click({ selector: '.confirm-check', frame: PHONE });
+  await panel.click({ text: words.continue, frame: PHONE });
+  await panel.click({ text: words.sendToPanel, frame: PHONE });
+  await panel.click({ text: copy.attest });
+  await panel.click({ text: fill(copy.paySelected, { total: '37.42' }) });
+  await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+  await panel.waitText(copy.appItself);
+  await panel.click({ text: copy.realPhone });
+  await until(async () => await title() === copy.registerTitle, 'the code for a real phone');
+  expect(await panel.run((selector) => !!document.querySelector<HTMLElement>(selector)?.offsetParent, PHONE), 'the practice phone is away').toBe(false);
+  await until(() => panel.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code');
+  await pressHere(1, 0, [copy.scan]);
+  expect([...panel.errors, ...browser.refused]).toEqual([]);
+}, 90_000);
 
 it.each(['no-preference', 'reduce'])('moves the practice phone from the middle to the side without starting its page over (motion: %s)', async (motion) => {
   await openPanel(organisation());

@@ -11,5 +11,5 @@ export function showWhereToPress(root: HTMLElement, step: 'welcome' | 'backup' |
   const target = step && (waiting?.closest('label') ?? root.querySelector('.primary:not(:disabled)'));
   if (!target) return stopPointing();
   // Its two words are English; in the other languages the ring says enough.
-  pointAt(target, { step: waiting ? `${step}/tick` : step, ...(language === 'en' ? {} : { label: '' }) });
+  pointAt(target, { step: waiting ? `${step}/tick` : step, within: root, ...(language === 'en' ? {} : { label: '' }) });
 }

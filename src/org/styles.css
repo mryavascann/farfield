@@ -367,13 +367,14 @@ details[open] > summary::before { transform: rotate(135deg); }
 .phone-qr { width: 100%; border: 4px solid var(--c2); border-radius: var(--radius); background: #fff; image-rendering: pixelated; }
 figcaption { margin-top: 10px; font-weight: 800; text-align: center; overflow-wrap: break-word; overflow-wrap: anywhere; }
 .phone-pictures { display: flex; margin-top: clamp(16px, 1.8vw, 36px); }
-.phone-pictures li { flex: 0 1 9.5em; margin-right: clamp(10px, 1.4vw, 28px); font-size: 0.94em; font-weight: 800; line-height: 1.25; }
+.phone-pictures li { flex: 0 1 10.5em; margin-right: clamp(10px, 1.4vw, 28px); font-size: 0.94em; font-weight: 800; line-height: 1.25; }
 .phone-picture { display: block; }
 .phone-picture svg { display: block; width: 74px; width: clamp(60px, 5.4vw, 96px); height: auto; margin-bottom: 8px; }
 .phone { fill: #fff; stroke: var(--c2); stroke-width: 4; }
 .ink { fill: none; stroke: var(--c2); stroke-width: 4; }
 .dot { fill: var(--c2); }
 .sun { fill: var(--c3); }
+.faint { fill: var(--line); }
 .arrives { margin-top: 18px; font-size: 1.1em; font-weight: 800; }
 .camera { margin-top: clamp(18px, 2vw, 40px); }
 .camera > * + * { margin-top: 12px; }
@@ -389,6 +390,7 @@ video { display: block; width: 100%; max-width: 640px; max-height: 46vh; backgro
 .at-the-phone { display: block; }
 .with-phone .at-the-phone h2 { max-width: 6em; font-size: 5rem; font-size: min(9.4vw, 19vh, 190px); line-height: 0.88; letter-spacing: -0.01em; }
 .at-the-phone .primary { margin-top: clamp(20px, 2.4vw, 44px); }
+.at-the-phone #real-phone { display: block; margin-top: 14px; }
 
 /* ---------------------------------------------------------------- approve: one person */
 
@@ -459,6 +461,10 @@ video { display: block; width: 100%; max-width: 640px; max-height: 46vh; backgro
 .paid-on-phone { grid-column: 1; margin-top: clamp(18px, 1.8vw, 34px); font-size: 1.15em; }
 .paid-on-phone .code { font-size: 1.35em; }
 #next-person { grid-column: 2; grid-row: 1; }
+/* The second way on lies right under the first, as wide and without its colour. */
+#real-phone { min-height: 60px; font-size: 1.25rem; }
+.paid-done > #real-phone { grid-column: 2; grid-row: 2 / 4; align-self: start; margin-top: 14px; }
+.app-itself { grid-column: 1; margin-top: 6px; font-size: 1.05em; font-weight: 800; }
 .with-phone .paid-sum { font-size: calc(var(--giant) * 0.62); }
 
 /* Where it was paid and who may be paid again. */
@@ -614,7 +620,7 @@ details.paid { padding-top: 0; border-top: 0; }
   .practice-bar, .practice-sorry { width: 372px; margin-left: auto; }
   .phone-leads .practice-phone { width: var(--field); margin-left: calc(412px - var(--field)); }
   .phone-leads .practice-phone iframe { top: 20px; right: calc(50vw - var(--large) / 2); width: var(--large); height: calc(100% - 40px); }
-  .phone-leads .practice-bar { width: 270px; margin-right: calc(50vw - var(--large) / 2 - 24px - 270px - 20px); }
+  .phone-leads .practice-bar { width: 300px; margin-right: calc(50vw - var(--large) / 2 - 24px - 300px - 20px); }
   .phone-leads .setup, .phone-leads .panel-sheet { margin-right: calc(var(--field) - 412px); padding-right: 24px; }
   .phone-leads .at-the-phone h2 { font-size: min(7.2vw, 17vh, 170px); }
 }
@@ -652,9 +658,11 @@ details.paid { padding-top: 0; border-top: 0; }
   .register-side > .camera, .register-side > .arrives, #practice-open { order: 2; }
   .at-the-phone { display: block; }
   .phone-pictures li { flex: 1 1 0; margin-right: 10px; }
-  .primary { width: 100%; min-height: 96px; padding: 14px 20px 8px; font-size: 2.75rem; text-align: left; }
+  .primary { width: 100%; min-height: 96px; padding: 14px 20px 8px; font-size: min(2.75rem, 11.3vw); text-align: left; }
   .attest { margin-top: 24px; }
   .pay-form .primary, #next-person { margin-top: 44px; }
+  #real-phone { width: 100%; }
+  .app-itself { margin-top: 14px; }
   #practice-open, #scan-start { width: 100%; }
   .paid-sum, .with-phone .paid-sum { font-size: 21vw; }
   .paid-people > li { display: block; }

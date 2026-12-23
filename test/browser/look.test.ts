@@ -193,10 +193,10 @@ describe('the recipient page', () => {
         const main = box(document.querySelector('main')!), way = box(document.querySelector('.progress')!);
         return {
           qr: qr.width, bottom: Math.max(qr.bottom, send.bottom), apart: qr.left >= code.right || qr.right <= code.left,
-          inside: qr.left >= main.left && qr.right <= main.right, way: way.left === main.left && way.right === main.right,
+          inside: qr.left >= main.left && qr.right <= main.right, way: [Math.round(way.left - main.left), Math.round(main.right - way.right)],
         };
       }, strings[language].sendToPanel);
-      expect(seen, language).toMatchObject({ qr: 540, apart: true, inside: true, way: true });
+      expect(seen, language).toMatchObject({ qr: 540, apart: true, inside: true, way: [20, 20] });
       expect(seen.bottom, language).toBeLessThanOrEqual(760);
     }
   });
@@ -247,11 +247,28 @@ describe('the recipient page', () => {
         const code = document.querySelector('.address-code strong')!;
         return {
           page: getComputedStyle(document.querySelector('main')!).direction, language: side('.language-selector'), name: side('.top > :first-child'), walked: side('.progress i'),
-          code: getComputedStyle(code).direction, digits: code.textContent, ridge: getComputedStyle(document.querySelector('.progress')!).transform,
+          code: getComputedStyle(code).direction, digits: code.textContent,
         };
       });
-      expect(seen, language).toMatchObject(rtl ? { page: 'rtl', language: 'left', name: 'right', walked: 'right', ridge: 'matrix(-1, 0, 0, 1, 0, 0)' } : { page: 'ltr', language: 'right', name: 'left', walked: 'left', ridge: 'none' });
+      expect(seen, language).toMatchObject(rtl ? { page: 'rtl', language: 'left', name: 'right', walked: 'right' } : { page: 'ltr', language: 'right', name: 'left', walked: 'left' });
       expect(seen, language).toMatchObject({ code: 'ltr', digits: '4997' });
+    }
+  });
+
+  it('shows how far somebody has come in four equal straight pieces between the margins', async () => {
+    await open('recipient', 390, 844);
+    for (const [screen, language, walked] of [['welcome', 'en', 1], ['backup', 'en', 2], ['registration', 'ar', 3], ['account', 'en', 4]] as const) {
+      await show(screen, language);
+      const seen = await page.run(() => {
+        const pieces = [...document.querySelectorAll('.progress i')].map((piece) => ({ box: piece.getBoundingClientRect(), color: getComputedStyle(piece).backgroundColor }));
+        const ink = getComputedStyle(document.body).color;
+        const all = document.querySelector('.progress')!.getBoundingClientRect();
+        return {
+          wide: new Set(pieces.map(({ box }) => Math.round(box.width))).size, straight: new Set(pieces.map(({ box }) => box.top)).size, high: pieces[0]!.box.height,
+          dark: pieces.map(({ color }) => color === ink), left: all.left, right: innerWidth - all.right, picture: getComputedStyle(document.querySelector('.progress')!).backgroundImage,
+        };
+      });
+      expect(seen, screen).toEqual({ wide: 1, straight: 1, high: 6, dark: [0, 1, 2, 3].map((i) => i < walked), left: 20, right: 20, picture: 'none' });
     }
   });
 
@@ -269,6 +286,116 @@ describe('the recipient page', () => {
       expect(seen.gap).toBeLessThan(40);
       expect(seen.digits).toBeGreaterThan(width * 0.3);
     }
+  });
+
+  describe('the backup card set large', () => {
+    const LARGE = 'dialog.large-card';
+    const button = () => page.click({ selector: '.backup-card .larger' });
+    const isOpen = () => page.run((selector) => !!document.querySelector<HTMLDialogElement>(selector)?.open, LARGE);
+    const closed = async () => {
+      await until(async () => !await page.run((selector) => !!document.querySelector(selector), LARGE), 'the large card to go');
+      // The card and its picture can be gone from the page only with the secret words in them.
+      expect(await page.run(() => document.activeElement?.className)).toBe('larger');
+    };
+    const card = async (screen = 'backup', language: Language = 'en') => {
+      await show(screen, language);
+      await until(() => page.run(() => !!document.querySelector<HTMLImageElement>('.backup-card > img')?.naturalWidth), 'the picture of the backup card');
+    };
+    const key = async (name: string, code: number) => {
+      for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
+    };
+
+    it('opens over the whole screen by a press on the card, and closes by its button, Escape and Back', async () => {
+      await open('recipient', 390, 844);
+      await card();
+      expect(await page.run(() => {
+        const sign = document.querySelector('.backup-card .larger')!;
+        const box = sign.getBoundingClientRect(), around = sign.parentElement!.getBoundingClientRect();
+        return { name: sign.getAttribute('aria-label'), opens: sign.getAttribute('aria-haspopup'), size: [box.width, box.height], inside: box.right <= around.right && box.top >= around.top };
+      })).toEqual({ name: strings.en.backupCard, opens: 'dialog', size: [48, 48], inside: true });
+      const address = await page.run(() => location.href);
+      // Anywhere on the card, as somebody would press it to read the words.
+      await page.click({ selector: '.backup-card > img' });
+      const seen = await page.run((selector) => {
+        const large = document.querySelector<HTMLDialogElement>(selector)!;
+        const box = large.getBoundingClientRect();
+        const size = (part: string) => parseFloat(getComputedStyle(large.querySelector(part)!).fontSize);
+        return {
+          box: [box.left, box.top, box.width, box.height], modal: large.matches(':modal'), name: document.getElementById(large.getAttribute('aria-labelledby')!)?.textContent,
+          words: [...large.querySelectorAll('li')].map((word) => word.textContent).join(' '), word: size('li'), digits: size('strong'), key: size('code'),
+          qr: large.querySelector('img')!.getBoundingClientRect().width, focus: large.contains(document.activeElement), scrolls: large.scrollHeight > large.clientHeight,
+          state: JSON.stringify(history.state), title: document.title,
+        };
+      }, LARGE);
+      expect(seen).toMatchObject({ box: [0, 0, 390, 844], modal: true, name: strings.en.backupCard, words: expect.stringMatching(/^(abandon ){11}about$/), focus: true, scrolls: true });
+      expect(seen.word, 'the words').toBeGreaterThanOrEqual(24);
+      expect(seen.digits, 'the code').toBeGreaterThanOrEqual(90);
+      expect(seen.key, 'the secret key').toBeGreaterThanOrEqual(17);
+      expect(seen.qr, 'the QR').toBeGreaterThanOrEqual(300);
+      expect(seen.state + seen.title, 'nothing secret in the history').not.toMatch(/abandon|\bS[A-Z2-7]{10}/);
+      expect(await page.run(() => location.href)).toBe(address);
+
+      await page.click({ selector: `${LARGE} button` });
+      await closed();
+      await button();
+      // The focus stays in it.
+      for (let i = 0; i < 3; i++) await key('Tab', 9);
+      expect(await page.run((selector) => {
+        const at = document.activeElement;
+        return at === document.body || !!at?.closest(selector);
+      }, LARGE)).toBe(true);
+      await key('Escape', 27);
+      await closed();
+      await button();
+      expect(await isOpen()).toBe(true);
+      await page.run(() => history.back());
+      await closed();
+      expect(await page.run(() => location.href)).toBe(address);
+      // Closing it any way leaves no second step on the way back.
+      expect(await page.run(() => history.state)).toBeNull();
+      expect(page.errors).toEqual([]);
+      expect(await page.run(() => window.blocked)).toEqual([]);
+    });
+
+    it.each([[320, 568], [360, 640], [390, 844], [1536, 730]])('fits a window of %i×%i in every language, whole words and nothing cut', async (width, height) => {
+      await open('recipient', width, height);
+      const wrong: Record<string, unknown> = {};
+      for (const language of width < 700 ? LANGUAGES : ['en', 'ar'] as const) {
+        await card('backup', language);
+        await button();
+        const seen = await page.run((selector) => {
+          const large = document.querySelector<HTMLDialogElement>(selector)!;
+          // The widest words of the list.
+          large.querySelectorAll('li').forEach((word, i) => { word.textContent = ['mushroom', 'uncommon', 'umbrella', 'swamp'][i % 4]!; });
+          const right = large.clientWidth;
+          const problems = [...large.querySelectorAll<HTMLElement>('*')].filter((e) => {
+            const box = e.getBoundingClientRect();
+            return box.width > 0 && (box.left < -1 || box.right > right + 1 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline');
+          }).map((e) => `${e.tagName} ${e.className}`);
+          const columns = [...large.querySelectorAll('li')].map((e) => { const range = document.createRange(); range.selectNodeContents(e); return range.getBoundingClientRect(); });
+          if (columns.some((a) => columns.some((b) => a !== b && a.left < b.right && b.left < a.right && a.top < b.bottom - 2 && b.top < a.bottom - 2))) problems.push('words over words');
+          const close = large.querySelector('button')!.getBoundingClientRect();
+          if (close.width < 48 || close.height < 48 || close.right > right || close.left < 0) problems.push('the close button');
+          if (large.scrollWidth > large.clientWidth) problems.push('sideways');
+          return { problems, start: getComputedStyle(large.querySelector('h2')!).direction, words: getComputedStyle(large.querySelector('ol')!).direction };
+        }, LARGE);
+        const want = { problems: [], start: direction(language), words: 'ltr' };
+        if (JSON.stringify(seen) !== JSON.stringify(want)) wrong[language] = seen;
+        await key('Escape', 27);
+        await closed();
+      }
+      expect(wrong).toEqual({});
+    });
+
+    it('leaves the card as it was where the browser has no dialog', async () => {
+      await open('recipient', 390, 844);
+      await page.run(() => { delete (HTMLDialogElement.prototype as Partial<HTMLDialogElement>).showModal; });
+      await card();
+      expect(await page.run(() => document.querySelector('.larger'))).toBeNull();
+      await page.click({ selector: '.backup-card > img' });
+      expect(await isOpen()).toBe(false);
+      expect(page.errors).toEqual([]);
+    });
   });
 
   it('keeps the main action in one full-width block at the end of the first two steps', async () => {
@@ -298,6 +425,7 @@ describe('the organisation panel', () => {
     'register-kiosk': { button: null, also: ['.phone-qr', '#register-title', '.arrives', '#scan-start', '#practice-open'] },
     practice: { button: null, also: ['#register-title', '.practice-phone iframe'] },
     'practice-owed': { button: '#go-pay', also: ['#register-title', '.practice-phone iframe'] },
+    'practice-registered': { button: '#practice-new', also: ['#register-title', '#real-phone', '.practice-phone iframe'] },
     'approve-one': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.signed-short'] },
     'approve-practice': { button: '[id^="attest-"]', also: ['.ask-code .code', '[id^="ref-"]', '.practice-phone iframe'] },
     'approve-none': { button: '#go-pay', also: ['#approve-title'] },
@@ -306,6 +434,7 @@ describe('the organisation panel', () => {
     'pay-own': { button: '#send-selected', also: ['.own-amount:not([hidden])', '#default-amount'] },
     'pay-practice': { button: '#send-selected', also: ['[id^="sel-"]', '#default-amount', '.practice-phone iframe'] },
     paid: { button: '#next-person', also: ['#pay-title', '.paid-sum', '.paid-on-phone', '[id^="pay-G"]'] },
+    'paid-practice': { button: '#next-person', also: ['#pay-title', '.paid-sum', '.paid-on-phone', '.app-itself', '#real-phone', '.practice-phone iframe'] },
     'compare-ready': { button: '#compare-today', also: ['#compare-title', '#compare-farfield'] },
     'compare-refused': { button: '#compare-farfield', also: ['#compare-title', '.verdict'] },
     'compare-paid': { button: '#compare-back', also: ['.compare-farfield .verdict'] },

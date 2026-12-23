@@ -66,7 +66,8 @@ export async function backupPng(
   context.fillRect(0, 0, width, band);
   context.fillStyle = '#fff';
   context.font = `bold 24px ${HEAD}`;
-  context.fillText(copy.backupCard, start, 30, width - 36);
+  // The end of the band is left free: on the page the sign that opens the card large stands there.
+  context.fillText(copy.backupCard, start, 30, width - 36 - band);
 
   context.direction = 'ltr';
   // QR: black modules on white with the full quiet zone, unchanged scale.

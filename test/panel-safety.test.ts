@@ -874,6 +874,41 @@ it('says that a phone shows its money once it is online, and at once only of the
   expect(both.text()).not.toMatch(/shows? it now/);
 });
 
+it('says after a payment to the practice phone that this was the app, and goes on with a real phone', async () => {
+  const p = await boot(await org(true));
+  p.h.showView('pay');
+  expect(p.text()).not.toContain(copy.appItself);
+  expect(p.field('real-phone')).toBeUndefined();
+
+  inPractice(p);
+  p.h.showView('pay');
+  expect(p.text()).toContain(copy.appItself);
+  expect(p.field('real-phone')?.textContent).toBe(copy.realPhone);
+  expect(p.main(), 'one main button').toBe('next-person');
+  p.h.showView('register');
+  expect(p.field('real-phone')?.textContent).toBe(copy.realPhone);
+
+  p.field('real-phone')!.dispatchEvent(new Event('click'));
+  expect(p.vm().ui.view).toBe('register');
+  expect(p.vm().practice?.open).toBe(false);
+  expect(p.data.has(PRACTICE_STORAGE_KEY), 'the paid person has left the practice phone').toBe(false);
+  expect(p.text()).toContain(copy.registerTitle);
+  expect(p.main()).toBe('scan-start');
+});
+
+it('offers no real phone while the person in the practice phone waits for money or somebody else waits', async () => {
+  const p = await boot(await waiting(key));
+  inPractice(p);
+  p.h.showView('register');
+  expect(p.field('real-phone')).toBeUndefined();
+  const both = await boot(addRegistration(await org(true), await token(Keypair.random(), 200), 'tab', now, check).state);
+  inPractice(both);
+  both.h.showView('pay');
+  expect(both.main()).toBe('next-person');
+  expect(both.field('next-person')?.textContent).toBe(copy.goApprove);
+  expect(both.field('real-phone')).toBeUndefined();
+});
+
 it('hands the practice phone on only after its person is paid', async () => {
   const p = await boot(await waiting(key));
   const inPhone = () => p.data.has(PRACTICE_STORAGE_KEY);

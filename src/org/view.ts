@@ -130,6 +130,8 @@ export interface Handlers {
   openStep(view: View): void;
   openPractice(): void;
   newPractice(): void;
+  /** Put the practice phone away and show the code a phone of their own scans. */
+  realPhone(): void;
   nextPerson(): void;
   bringForward(recipient: string): void;
   pasteDraft(text: string): void;
@@ -556,10 +558,10 @@ function phoneQr(url: string): HTMLElement {
 const PHONE_DRAWINGS = {
   page: '<path class="ink" d="M15 21h26M15 29h26M15 37h16"/><rect class="sun" x="14" y="66" width="28" height="12" rx="3"/>',
   wifi: '<path class="ink" d="M13 46a21 21 0 0 1 30 0M18.500 52.500a13.500 13.500 0 0 1 19 0"/><circle class="dot" cx="28" cy="60" r="3.500"/>',
-  plane: '<path class="dot" d="M28 29c2 0 3 2.500 3 5.500V43l15 9v4.500l-15-4.500v9l4.500 3.500V68L28 66l-7.500 2v-3.500L25 61v-9l-15 4.500V52l15-9v-8.500c0-3 1-5.500 3-5.500z"/>',
+  noSignal: '<path class="faint" d="M13 44h6v8h-6zM21 38h6v14h-6zM29 31h6v21h-6zM37 24h6v28h-6z"/><path class="ink" d="M13 24l30 28"/><rect class="sun" x="14" y="66" width="28" height="12" rx="3"/>',
   code: '<rect class="sun" x="12" y="27" width="32" height="32" rx="2"/><path class="dot" d="M16 31h8v8h-8zM32 31h8v8h-8zM16 47h8v8h-8zM28 43h4v4h-4zM34 45h6v4h-6zM30 51h4v4h-4zM36 52h4v3h-4zM26 31h3v6h-3z"/><path class="ink" d="M16 68h24"/>',
 };
-const PICTURES = { hosted: ['page', 'plane', 'code'], kiosk: ['wifi', 'page', 'code'] } as const;
+const PICTURES = { hosted: ['page', 'noSignal', 'code'], kiosk: ['wifi', 'page', 'code'] } as const;
 
 function pictures(served: PanelConfig['served']): HTMLElement {
   const list = el('ol', undefined, 'phone-pictures');
@@ -573,6 +575,9 @@ function pictures(served: PanelConfig['served']): HTMLElement {
   });
   return list;
 }
+
+/** The way on from the practice phone, once its person is paid. */
+const realPhone = (h: Handlers) => btn(copy.realPhone, h.realPhone, { id: 'real-phone' });
 
 function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   const { ui, config, practice } = vm;
@@ -588,7 +593,7 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
       const line = para('', undefined, 'lead');
       withCode(line, fill(copy.practiceOwed, { code: practice.registered }), practice.registered);
       section.append(line, btn(owed === 'pay' ? copy.goPay : copy.goApprove, () => h.showView(owed), { primary: !stopped(vm), id: `go-${owed}` }));
-    } else if (practice.registered) section.append(btn(copy.practiceNew, h.newPractice, { primary: !stopped(vm), id: 'practice-new' }));
+    } else if (practice.registered) section.append(btn(copy.practiceNew, h.newPractice, { primary: !stopped(vm), id: 'practice-new' }), realPhone(h));
     else section.append(para(copy.practiceText, undefined, 'lead'));
     return section;
   }
@@ -631,6 +636,7 @@ function drawRegister(vm: ViewModel, h: Handlers): HTMLElement {
   tab.id = 'open-recipient';
   side.append(disclosure('register-details', copy.details, [form, tab,
     para(config.served === 'kiosk' ? copy.phoneWifi : copy.inboxHosted, undefined, 'hint'),
+    config.served === 'kiosk' ? null : para(copy.testOffline, undefined, 'hint'),
     other.length ? disclosure('phone-other-addresses', copy.phoneOther, other.map(phoneQr)) : null]));
   section.append(side);
   return section;
@@ -897,7 +903,7 @@ function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   title.className = 'paid-now';
   const onPhone = para('', 'status', 'paid-on-phone');
   const [code] = last.codes;
-  // A phone elsewhere may be in airplane mode, and a kiosk's own page shows no balance. The practice phone is online.
+  // A phone elsewhere may have no signal, and a kiosk's own page shows no balance. The practice phone is online.
   const here = !!vm.practice?.open && vm.practice.registered === code && !vm.practice.owed;
   if (last.codes.length === 1) withCode(onPhone, fill(here ? copy.paidOnPhone.practice : copy.paidOnPhone.one, { code: code! }), code!);
   else onPhone.textContent = fill(copy.paidOnPhone.other, { count: last.codes.length });
@@ -905,6 +911,8 @@ function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   const done = el('div', undefined, 'paid-done');
   done.append(el('p', `${displayUsdc(last.amount)} USDC`, 'paid-sum'), onPhone,
     btn(waiting ? copy.goApprove : copy.nextPerson, waiting ? () => h.showView('approve') : h.nextPerson, { primary: !stopped(vm), id: 'next-person' }));
+  // Whoever tried it with the practice phone has used the app itself: say so, and where it goes on.
+  if (here && !waiting) done.append(realPhone(h), para(copy.appItself, undefined, 'app-itself'));
   return [title, done];
 }
 
