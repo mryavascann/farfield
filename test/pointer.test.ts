@@ -5,8 +5,8 @@ const VIEW: Size = { width: 1440, height: 810 };
 const LABEL: Size = { width: 96, height: 30 };
 const box = (left: number, top: number, width: number, height: number): Box => ({ left, top, width, height });
 /** Everything the pointer draws around its tip, for one kind of pointer. */
-const drawn = (target: Box, view: Size, kind: 'mouse' | 'touch') => {
-  const { x, y, label } = placePointer(target, view, LABEL, kind);
+const drawn = (target: Box, view: Size, kind: 'mouse' | 'touch', free?: (label: Box) => boolean) => {
+  const { x, y, label } = placePointer(target, view, LABEL, kind, free);
   const mark = kind === 'mouse' ? box(x, y, 33, 49) : box(x - 22, y - 22, 44, 44);
   return { x, y, mark, label: box(x + label.x, y + label.y, LABEL.width, LABEL.height) };
 };
@@ -38,6 +38,21 @@ describe.each(['mouse', 'touch'] as const)('the %s pointer', (kind) => {
     expect(inside(mark, view)).toBe(true);
     expect(inside(label, view)).toBe(true);
     expect(overlap(mark, label)).toBe(0);
+  });
+
+  it.each(TARGETS)('moves its words off what stands beside %s', (_name, target, view) => {
+    const usual = drawn(target, view, kind);
+    const free = (label: Box) => overlap(label, usual.label) === 0;
+    const { x, y, mark, label } = drawn(target, view, kind, free);
+    expect([x, y]).toEqual([usual.x, usual.y]);
+    expect(overlap(label, usual.label)).toBe(0);
+    expect(overlap(label, target)).toBe(0);
+    expect(overlap(label, mark)).toBe(0);
+    expect(inside(label, view)).toBe(true);
+  });
+
+  it.each(TARGETS)('keeps its usual place at %s when there is no free one', (_name, target, view) => {
+    expect(drawn(target, view, kind, () => false)).toEqual(drawn(target, view, kind));
   });
 
   it('leaves the words of a button free', () => {

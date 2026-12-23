@@ -6,6 +6,7 @@
  *   pointAt(button)              show it at the button
  *   pointAt(button, { step })    the same step does not blink again and stays away once it was pressed,
  *                                also when the page has drawn its button anew
+ *   pointAt(button, { within })  its words stay on this part of the page and off the text there
  *   stopPointing()               take it away
  *
  * It brings its own style and needs nothing from the page. It never takes a press, and screen readers
@@ -19,6 +20,8 @@ export interface PointOptions {
   step?: string;
   /** Other words than "Click here" and "Tap here". */
   label?: string;
+  /** The part of the page its words may stand on. They keep off its text, its other controls and whatever lies over it. */
+  within?: Element;
 }
 
 const ARROW: Size = { width: 33, height: 49 };
@@ -29,28 +32,42 @@ const BLINKS = 3;
 
 const between = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
-/** The tip in the window, and the label's corner seen from the tip. The words of the target stay free. */
-export function placePointer(target: Box, view: Size, label: Size, kind: PointerKind): { x: number; y: number; label: { x: number; y: number } } {
+/**
+ * The tip in the window, and the label's corner seen from the tip. The words of the target stay free.
+ * The label takes the first place in the window that is `free`; without one it stands where it would anyway.
+ */
+export function placePointer(
+  target: Box, view: Size, label: Size, kind: PointerKind, free: (label: Box) => boolean = () => true,
+): { x: number; y: number; label: { x: number; y: number } } {
   const right = target.left + target.width;
   const bottom = target.top + target.height;
   const labelLeft = (wanted: number) => between(wanted, EDGE, Math.max(EDGE, view.width - EDGE - label.width));
+  const over = target.top - GAP - label.height;
+  type Corner = [left: number, top: number];
+  const before: Corner = [target.left - GAP - label.width, target.top + (target.height - label.height) / 2];
+  const pick = (places: Corner[], usual: Corner): Corner => places.find(([left, top]) => left >= EDGE && left + label.width <= view.width - EDGE
+    && top >= EDGE && top + label.height <= view.height - EDGE && free({ left, top, ...label })) ?? usual;
   if (kind === 'touch') {
     const reach = FINGER / 2;
     const x = between(right - between(target.width * 0.1, 10, 26), reach + EDGE, view.width - reach - EDGE);
     const y = between(target.top + target.height / 2, reach + EDGE, view.height - reach - EDGE);
     const above = Math.min(target.top, y - reach) - GAP - label.height;
-    const top = above >= EDGE ? above : Math.max(bottom, y + reach) + GAP;
-    return { x, y, label: { x: labelLeft(x + reach - label.width) - x, y: top - y } };
+    const below = Math.max(bottom, y + reach) + GAP;
+    const left = labelLeft(x + reach - label.width);
+    const [labelX, labelY] = pick([[left, above], [left, below], [labelLeft(target.left), above], [labelLeft(target.left), below], before], [left, above >= EDGE ? above : below]);
+    return { x, y, label: { x: labelX - x, y: labelY - y } };
   }
   // The arrow hangs from the lower right corner, so that most of it is beside the target.
   const x = between(right - between(target.width * 0.16, 8, 30), EDGE, view.width - EDGE - ARROW.width);
   const y = between(bottom - between(target.height * 0.3, 6, 18), EDGE, view.height - EDGE - ARROW.height);
-  const beside = x + ARROW.width + GAP;
-  const lower = Math.max(bottom, y) + GAP;
+  const beside: Corner = [x + ARROW.width + GAP, Math.min(y + 18, view.height - EDGE - label.height)];
   // Right of the arrow; else under the target at its left; else, at the window's edge, over the target.
-  if (beside + label.width <= view.width - EDGE) return { x, y, label: { x: beside - x, y: Math.min(y + 18, view.height - EDGE - label.height) - y } };
-  if (lower + label.height <= view.height - EDGE) return { x, y, label: { x: labelLeft(x - GAP - label.width) - x, y: lower - y } };
-  return { x, y, label: { x: labelLeft(right - label.width) - x, y: Math.max(EDGE, target.top - GAP - label.height) - y } };
+  const lower: Corner = [labelLeft(x - GAP - label.width), Math.max(bottom, y) + GAP];
+  const upper: Corner = [labelLeft(right - label.width), Math.max(EDGE, over)];
+  const usual = beside[0] + label.width <= view.width - EDGE ? beside : lower[1] + label.height <= view.height - EDGE ? lower : upper;
+  const under: Corner = [labelLeft(x + ARROW.width - label.width), Math.max(bottom, y + ARROW.height) + GAP];
+  const [labelX, labelY] = pick([beside, lower, under, [upper[0], over], [labelLeft(target.left), over], [labelLeft(target.left), bottom + GAP], before], usual);
+  return { x, y, label: { x: labelX - x, y: labelY - y } };
 }
 
 export const pointerStyles = `
@@ -74,6 +91,8 @@ export const pointerStyles = `
 @media print { .press-pointer { display: none; } }`;
 
 const CONTROL = 'a, button, summary, label, input, select, textarea, [role="button"], [role="switch"]';
+/** What has a body of its own, with or without words in it. */
+const SOLID = 'button, input, select, textarea, img, svg, video, iframe';
 
 let pointer: HTMLElement | undefined;
 let words: HTMLElement;
@@ -83,9 +102,12 @@ let pressed = false;
 /** Blinks once it can be seen. */
 let fresh = false;
 let own: string | undefined;
+let part: Element | undefined;
 let frame = 0;
 let quiet = 0;
 let place = '';
+/** Where the target was when the place of the words was last looked for, and when that was. */
+let looked = { at: '', time: 0, found: { x: 0, y: 0, label: { x: 0, y: 0 } } };
 
 const mouse = () => matchMedia('(hover: hover) and (pointer: fine)');
 const kindNow = (): PointerKind => (mouse().matches ? 'mouse' : 'touch');
@@ -120,6 +142,29 @@ function open(target: Element, x: number, y: number): boolean {
   return !control.matches(':disabled') && !!hit && control.contains(hit);
 }
 
+/** Drawn text of this element itself in the box. */
+function reads(element: Element, box: Box): boolean {
+  const range = document.createRange();
+  return [...element.childNodes].some((node) => {
+    if (node.nodeType !== Node.TEXT_NODE || !node.textContent!.trim()) return false;
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].some((line) => line.left < box.left + box.width && line.right > box.left && line.top < box.top + box.height && line.bottom > box.top);
+  });
+}
+
+/** Nothing there but the ground of `region`. Looked at in a grid finer than a line of text. */
+function isFree(box: Box, region: Element): boolean {
+  const ground = region.getBoundingClientRect();
+  if (box.left < ground.left + EDGE || box.left + box.width > ground.right - EDGE || box.top < ground.top || box.top + box.height > ground.bottom) return false;
+  for (let i = 0; i <= 8; i++) {
+    for (let j = 0; j <= 3; j++) {
+      const hit = document.elementFromPoint(box.left + (box.width * i) / 8, box.top + (box.height * j) / 3);
+      if (!hit || !region.contains(hit) || hit.closest(SOLID) || reads(hit, box)) return false;
+    }
+  }
+  return true;
+}
+
 function draw(): void {
   if (!pointer) return;
   let next = '';
@@ -130,7 +175,14 @@ function draw(): void {
     const text = own ?? (kind === 'mouse' ? 'Click here' : 'Tap here');
     if (words.textContent !== text) words.textContent = text;
     const box = goal.getBoundingClientRect();
-    const { x, y, label } = placePointer(box, { width: document.documentElement.clientWidth, height: innerHeight }, { width: words.offsetWidth + 2, height: words.offsetHeight + 2 }, kind);
+    const ground = part;
+    const view = { width: document.documentElement.clientWidth, height: innerHeight };
+    const at = [kind, box.left, box.top, box.width, box.height, view.width, view.height, words.offsetWidth].join();
+    // What stands around a target that stays where it is, is looked at a few times a second.
+    if (at !== looked.at || performance.now() - looked.time > 250) {
+      looked = { at, time: performance.now(), found: placePointer(box, view, { width: words.offsetWidth + 2, height: words.offsetHeight + 2 }, kind, ground && ((label) => isFree(label, ground))) };
+    }
+    const { x, y, label } = looked.found;
     // The tip at a round corner is outside it; the middle tells whether something lies over the target.
     if (open(goal, box.left + box.width / 2, box.top + box.height / 2)) next = `translate(${Math.round(x)}px, ${Math.round(y)}px)|translate(${Math.round(label.x)}px, ${Math.round(label.y)}px)`;
   }
@@ -155,7 +207,7 @@ function follow(): void {
   if (goal && quiet < 20) frame = requestAnimationFrame(follow);
 }
 
-export function pointAt(target: Element | null | undefined, { step, label }: PointOptions = {}): void {
+export function pointAt(target: Element | null | undefined, { step, label, within }: PointOptions = {}): void {
   if (!target) return stopPointing();
   const now = step ?? target;
   const known = now === moment;
@@ -163,6 +215,8 @@ export function pointAt(target: Element | null | undefined, { step, label }: Poi
   const node = pointer ?? build();
   goal = target;
   own = label;
+  part = within;
+  looked.at = '';
   moment = now;
   pressed = false;
   // In front of an open dialog as well.
