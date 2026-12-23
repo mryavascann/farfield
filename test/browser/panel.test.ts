@@ -244,7 +244,7 @@ it('offers the recorded run when the live network stops a step, and says there t
   }, copy.recordedRunLink);
   expect(target).toEqual({ href: `${origin}/recorded.html`, tab: '_blank' });
   await page.goto(target.href);
-  const label = 'Recorded run, 22 Dec 2026. Real testnet transactions, not live.';
+  const label = 'Recorded run, 22 Dec 2026, with an earlier version of the screens. Real testnet transactions, not live.';
   await page.waitText(label);
   const screen = () => page.run(() => {
     const at = document.getElementById('recorded-label')!.getBoundingClientRect();
