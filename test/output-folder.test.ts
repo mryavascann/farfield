@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildSite } from '../scripts/build-site';
 import { assertOutputFolder } from '../scripts/lib/output-folder';
 import { ROOT } from '../scripts/lib/page';
 
@@ -30,5 +31,13 @@ describe('the folder a build may empty and fill', () => {
     if (kind === 'folder') await mkdir(join(other, '.git'));
     else await writeFile(join(other, '.git'), 'gitdir: elsewhere\n');
     await expect(assertOutputFolder(other)).rejects.toThrow(/\.git/);
+  });
+
+  it('is checked by the site build before anything is written or removed', async () => {
+    const other = join(folder, 'another-repository');
+    await mkdir(join(other, '.git'), { recursive: true });
+    await writeFile(join(other, 'notes.md'), 'keep me\n');
+    await expect(buildSite(other)).rejects.toThrow(/\.git/);
+    expect((await readdir(other)).sort()).toEqual(['.git', 'notes.md']);
   });
 });

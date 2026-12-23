@@ -20,6 +20,7 @@ import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES, siteIndexCsp, siteIndexHtml
 import { recordedRunHtml, type RecordedRun } from '../src/site/recorded';
 import { storyFacts } from '../src/site/story';
 import { checkFrozen, readFrozen } from './lib/frozen';
+import { assertOutputFolder } from './lib/output-folder';
 import { bundlePage, inlineStyles, ROOT } from './lib/page';
 
 const OUT = resolve(ROOT, 'site');
@@ -163,6 +164,7 @@ async function removeOld(output: string, files: ReadonlyMap<string, SiteFile>): 
 
 /** Writes the site into its own folder, `output`: afterwards it holds the files of this build and no older ones. */
 export async function buildSite(output: string, ledger: LedgerReference | null = null): Promise<void> {
+  await assertOutputFolder(output);
   const wasm = new Uint8Array(await readFile(WASM));
   const sha = wasmSha256Hex(wasm);
   const expected = (await readFile(`${WASM}.sha256`, 'utf8')).trim().split(/\s+/)[0];

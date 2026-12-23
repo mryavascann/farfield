@@ -131,7 +131,7 @@ describe('the site', () => {
     const one = trySection.split('No phone? One computer')[1]!.split('</ol>')[0]!;
     expect(one.match(/<li>/g)!.length).toBeLessThanOrEqual(4);
     expect(names(one)).toEqual([
-      'Start', 'No phone? Use a practice phone.', 'Create my key', 'I saved my backup', 'Continue', 'Send to the organisation panel in this browser',
+      'Start', 'Use a practice phone', 'Create my key', 'I saved my backup', 'Continue', 'Send to the organisation panel in this browser',
       'Approve', `Pay ${story.amount} USDC`, 'See why a plain payment fails',
     ]);
     expect(one).toMatch(/href="org\.html"[\s\S]*practice phone[\s\S]*refused on the ledger/);

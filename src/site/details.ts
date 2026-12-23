@@ -171,7 +171,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
       <div class="opens">
         ${more('No phone? One computer', `<ol>
               <li>Open <a href="${APP_PAGE}">the app</a> and choose <b>Start</b>. It prepares its own test organisation while you go on.</li>
-              <li>Choose <b>No phone? Use a practice phone.</b> The recipient page opens next to it. On it, ${KEY}, then <b>${phoneCopy.sendToPanel}</b>.</li>
+              <li>Choose <b>Use a practice phone</b> The recipient page opens next to it. On it, ${KEY}, then <b>${phoneCopy.sendToPanel}</b>.</li>
               <li>The app goes on by itself. Match the four digits and choose <b>${APPROVE}</b>. An example programme number is filled in.</li>
               <li>Choose <b>${pay}</b>. The balance appears on the practice phone by itself. Before you pay, <b>See why a plain payment fails</b> shows today’s path: a plain payment is refused on the ledger, then one transaction opens the same address and pays it.</li>
             </ol>`)}
