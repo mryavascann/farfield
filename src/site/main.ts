@@ -1,9 +1,10 @@
 /*
  * The landing page's script. The story has seven steps and is always at exactly one of them. A step is
  * a place in the page's height, so the scroll bar, the back button and a reload work as everywhere; but
- * one movement of the wheel, one swipe, one key or one press goes one step and no further, and no step
- * passes by itself. After the last step one more movement goes on to the two doors, and one from there
- * goes back. A part of the line at its foot leads straight to its step. The style draws the rest.
+ * one movement of the wheel, one swipe, one key or one press goes one step and no further. A wheel that
+ * keeps turning goes on step by step, and no step passes by itself. After the last step one more
+ * movement goes on to the two doors, and one from there goes back. A part of the line at its foot leads
+ * straight to its step. The style draws the rest.
  * A page magnified with two fingers scrolls as any other: then the steps follow it, and hold nothing.
  *
  * With reduced motion, or in a window too short for a scene, the scenes stay one below the other and
@@ -37,14 +38,20 @@ const SCREENS = ['waiting', 'welcome', 'registration', 'registration', 'registra
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const tall = matchMedia('(max-aspect-ratio: 3/4)');
+const mouse = matchMedia('(hover: hover) and (pointer: fine)');
 const jump = (top: number) => scrollTo({ top, behavior: 'instant' });
 const visible = (nodes: HTMLElement[]) => nodes.find((node) => node.getClientRects().length && getComputedStyle(node).visibility === 'visible');
 /** The one thing to press in a scene. */
 const nextIn = (index: number) => visible([
   ...(live && index < CODE ? [index === 0 ? phoneSwitch : one('.create', phone)] : []),
   ...(live && index === PAID ? [phoneSwitch] : []),
-  ...all('.phone > .switch, .in-band, button.approve, button.create, .words .go > *', scenes[index]!),
+  ...all('.home .switch, .in-band, button.approve, button.create, .words .go > *', scenes[index]!),
 ]);
+
+/** The pointer stands on the airplane of a switch; a fingertip also on the arrow of a button. Its words keep off the text of the scene. */
+const point = (node: HTMLElement, moment: string) => pointAt(node, {
+  step: moment, within: live ? stage : visit, at: node.querySelector('.knob') ?? (mouse.matches ? null : node.querySelector('svg')) ?? undefined,
+});
 
 let live = false;
 let step = 0;
@@ -60,6 +67,8 @@ function state(index: number, still = false): void {
   const offline = index >= NIGHT && index <= PAID;
   turn(phoneSwitch, offline, index === 0 || index === PAID);
   one('small', phoneSwitch).textContent = offline ? 'On' : 'Off';
+  // First it takes the signal away, and at the end it brings it back.
+  phoneSwitch.setAttribute('aria-describedby', index === PAID ? 'signal-back' : 'try-it');
   turn(bandSwitch, still ? index <= PAID : offline, true);
   for (const { node, before, after } of approvals) {
     node.textContent = index >= REFUSED ? after : before;
@@ -109,7 +118,7 @@ function arrive(byKeys: boolean): void {
   if (started > 0) news.textContent = step === CODE
     ? all('.registration .show-code, .registration .giant-code', phone).map((node) => node.textContent!.trim()).join(' ')
     : one('h1, h2', scenes[step]).innerText.replace(/\s+/g, ' ');
-  if (next) pointAt(next, { step: `step ${step} ${started}` });
+  if (next) point(next, `step ${step} ${started}`);
 }
 
 /** Move the page itself, in the time of a step. Whatever a browser makes of that, it ends in the right place. */
@@ -303,7 +312,7 @@ function readStill(): void {
   state(passed, true);
   phone.dataset.screen = 'waiting';
   const next = nextIn(passed);
-  if (next && visit.getBoundingClientRect().bottom > innerHeight * 0.4) pointAt(next, { step: `scene ${passed}` });
+  if (next && visit.getBoundingClientRect().bottom > innerHeight * 0.4) point(next, `scene ${passed}`);
   else stopPointing();
 }
 function goStill(index: number, byKeys: boolean): void {

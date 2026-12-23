@@ -12,7 +12,7 @@
 }
 .tall { display: none; }
 
-.title, .giant-code, .show-code, .money, .create, .panel .asks, .panel .field b, .panel-top b, .approve, .screen h3, .page-top b, .ticket b, .name {
+.title, .giant-code, .show-code, .money, .create, .panel .asks, .panel .field b, .panel-top b, .approve, .screen h3, .page-top b, .ticket b, .name, .need, .try b {
   font-family: var(--font-head);
   font-weight: 900;
   font-stretch: condensed;
@@ -48,8 +48,8 @@
 
 .scene {
   /* The phone in her hand is drawn 390 units wide. How much of its height can be seen depends on the window. */
-  --u: calc(var(--hand) * 0.0011769);
-  --seen: clamp(calc(var(--u) * 400), calc(var(--vh) * 100 - var(--hand-top) - var(--hand) * 0.017 - var(--strip)), calc(var(--u) * 832));
+  --u: calc(var(--hand) * 0.0011574);
+  --seen: clamp(calc(var(--u) * 400), calc(var(--vh) * 100 - var(--hand-top) - var(--hand) * 0.0223 - var(--strip)), calc(var(--u) * 834));
   --main: clamp(calc(var(--u) * 130), calc(var(--seen) * 0.4), calc(var(--u) * 330));
   position: relative;
   height: calc(var(--vh) * 100);
@@ -122,11 +122,12 @@
 
 /* ---------------------------------------------------------------- the phone in her hand */
 
-.hand { position: absolute; left: calc(50% - var(--hand) * 0.645); top: var(--hand-top); z-index: 10; width: var(--hand); height: calc(var(--hand) * 1.50477); }
+.hand { position: absolute; left: calc(50% - var(--hand) * 0.6444); top: var(--hand-top); z-index: 10; width: var(--hand); height: calc(var(--hand) * 1.50477); }
 .hand > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 .hand > .dimmed { filter: brightness(0.56) saturate(0.86); opacity: 0; }
 .scene-night .dimmed, .scene-code .dimmed { opacity: 1; }
-.glass { position: absolute; left: 41.4%; top: 1.1%; width: 45.9%; height: 64.9%; overflow: hidden; border-radius: calc(var(--hand) * 0.028); background: #fff; }
+/* The screen ends just under the frame, with the frame's own corners. A layer of its own, so nothing on it can lie over the frame; the dark edge fills the frame from behind. */
+.glass { position: absolute; left: 41.87%; top: 1.48%; width: 45.14%; height: 64.13%; z-index: 0; overflow: hidden; border-radius: calc(var(--hand) * 0.0472); background: #fff; box-shadow: 0 0 0 calc(var(--hand) * 0.0185) #0a0d0f; }
 
 /* The recipient page as her phone shows it, in the real page's words and the phone's own font. */
 .phone {
@@ -142,18 +143,23 @@
 }
 
 /* What the phone itself draws above every page. */
-.status { position: absolute; top: 0; left: 0; right: 0; z-index: 6; display: flex; align-items: center; justify-content: flex-end; height: calc(var(--u) * 44); padding: 0 calc(var(--u) * 20); }
-.status svg { width: calc(var(--u) * 24); height: calc(var(--u) * 24); fill: currentColor; }
-.status.airplane { justify-content: center; background: var(--c2); color: #fff; font-size: calc(var(--u) * 19); font-weight: 700; line-height: 1; }
-.status.airplane svg { margin-right: calc(var(--u) * 9); }
+.status { position: absolute; top: 0; left: 0; right: 0; z-index: 6; display: flex; align-items: center; height: calc(var(--u) * 48); padding: calc(var(--u) * 5) calc(var(--u) * 28) 0; background: var(--c2); color: #fff; font-size: calc(var(--u) * 22); font-weight: 700; line-height: 1; }
+.status svg { flex: none; width: calc(var(--u) * 24); height: calc(var(--u) * 24); margin-right: calc(var(--u) * 9); fill: currentColor; }
+.status .battery { width: calc(var(--u) * 34); height: calc(var(--u) * 18); margin: 0 0 0 auto; }
 
-.screen { position: absolute; top: calc(var(--u) * 44); left: 0; right: 0; bottom: 0; padding: 0 calc(var(--u) * 20); overflow: hidden; background: #fff; }
-.page-top { display: flex; align-items: center; height: calc(var(--u) * 62); }
+.screen { position: absolute; top: calc(var(--u) * 48); left: 0; right: 0; bottom: 0; z-index: 5; padding: 0 calc(var(--u) * 24); overflow: hidden; background: #fff; }
+.page-top { display: flex; align-items: center; height: calc(var(--u) * 58); }
 .page-top b { font-size: calc(var(--u) * 36); line-height: 1; }
-.way { display: block; width: calc(100% + var(--u) * 40); height: calc(var(--u) * 34); margin: calc(var(--u) * 6) calc(var(--u) * -20) 0; fill: none; stroke: var(--line); stroke-width: 3; }
-.way .walked { stroke: var(--c2); stroke-width: 5; }
+/* How far she has come, between the margins of the text. */
+.progress { display: flex; margin-bottom: calc(var(--u) * 16); }
+.progress i { flex: 1; height: calc(var(--u) * 6); border-radius: calc(var(--u) * 3); background: var(--line); }
+.progress i + i { margin-left: calc(var(--u) * 6); }
+.progress .walked { background: var(--c2); }
+.registration .progress { margin: calc(var(--u) * 18) 0 0; }
+/* What is left between the name at the top and the button at the foot decides how large it is. */
+.need { --room: calc(var(--seen) - var(--main) - var(--u) * 228); font-size: min(calc(var(--u) * 62), calc(var(--room) / 2.85)); line-height: 0.95; text-wrap: balance; }
 
-.ready { display: flex; align-items: center; margin-top: calc(var(--u) * 26); color: var(--ok); font-size: calc(var(--u) * 24); font-weight: 700; line-height: 1.25; }
+.ready { display: flex; align-items: center; margin-top: calc(var(--u) * 20); color: var(--ok); font-size: calc(var(--u) * 23); white-space: nowrap; font-weight: 700; line-height: 1.25; }
 .create {
   position: absolute;
   left: 0;
@@ -183,20 +189,21 @@
 .create:focus-visible { outline-color: var(--c2); outline-offset: -11px; box-shadow: none; }
 
 /* The code and the QR fill the screen, however much of it can be seen. */
-.show-code { margin-top: calc(var(--u) * 16); font-size: calc(var(--u) * 27); line-height: 1.1; }
-.giant-code { margin-top: calc(var(--u) * 12); font-size: calc(var(--u) * 201); line-height: 0.71; letter-spacing: -0.012em; white-space: nowrap; }
-.qr { display: block; width: calc(var(--u) * 390); height: min(calc(var(--u) * 390), calc(var(--seen) - var(--u) * 244)); margin: 0 calc(var(--u) * -20); }
+.show-code { margin-top: calc(var(--u) * 14); font-size: calc(var(--u) * 27); line-height: 1.1; }
+.giant-code { margin-top: calc(var(--u) * 12); font-size: calc(var(--u) * 211); line-height: 0.71; letter-spacing: -0.012em; white-space: nowrap; }
+/* The pointer's words may stand on its clear margin. */
+.qr { display: block; pointer-events: none; width: calc(var(--u) * 390); height: min(calc(var(--u) * 390), calc(var(--seen) - var(--u) * 277)); margin: 0 calc(var(--u) * -24); }
 
-.screen h3 { margin-top: calc(var(--u) * 18); font-size: calc(var(--u) * 46); line-height: 0.92; }
-.money { margin-top: calc(var(--u) * 20); font-size: calc(var(--u) * 46); line-height: 1; }
-.money b { display: block; margin-bottom: calc(var(--u) * 12); font-size: calc(var(--u) * 175); line-height: 0.76; letter-spacing: -0.02em; }
-.received { display: flex; margin-top: calc(var(--u) * 24); padding-top: calc(var(--u) * 18); border-top: calc(var(--u) * 3) solid var(--c2); color: var(--ok); font-size: calc(var(--u) * 24); font-weight: 700; line-height: 1.25; }
+.screen h3 { margin-top: calc(var(--u) * 26); font-size: calc(var(--u) * 46); line-height: 0.92; }
+.money { margin-top: calc(var(--u) * 24); font-size: calc(var(--u) * 46); line-height: 1; }
+.money b { display: block; margin-bottom: calc(var(--u) * 12); font-size: min(calc(var(--u) * 190), calc((var(--seen) - var(--less, 0px) - var(--u) * 306) * 1.7)); line-height: 0.76; letter-spacing: -0.02em; }
+.received { display: flex; margin-top: calc(var(--u) * 34); padding-top: calc(var(--u) * 24); border-top: calc(var(--u) * 3) solid var(--c2); color: var(--ok); font-size: calc(var(--u) * 24); font-weight: 700; line-height: 1.25; }
 .received time { display: block; margin-top: calc(var(--u) * 4); color: var(--muted); font-size: calc(var(--u) * 18); font-weight: 600; }
 
 /* ---------------------------------------------------------------- the airplane mode switch */
 
 .switch {
-  --track: calc(var(--u) * 98);
+  --track: calc(var(--u) * 88);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -211,8 +218,12 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
-.switch small { display: block; margin-top: 0.22em; font-size: 0.75em; font-weight: 700; }
-.whose { grid-column: 1 / -1; margin-bottom: 0.4em; font-size: 0.64em; font-weight: 700; line-height: 1; }
+.switch small { font-size: 0.72em; font-weight: 700; }
+.mode, .switch small { display: block; }
+.cue { font: inherit; }
+.in-band .cue { display: block; text-wrap: balance; }
+.in-band .mode { margin-top: 0.3em; font-size: max(0.72em, 12px); white-space: nowrap; }
+.switch small { margin-top: 0.25em; }
 .track { position: relative; width: 1.56em; height: 0.86em; border: 0.042em solid #fff; border-radius: 1em; background: rgba(255, 255, 255, 0.1); font-size: var(--track); transition: background-color 0.3s, border-color 0.3s; }
 .knob { position: absolute; left: 0.055em; top: 0.055em; display: flex; align-items: center; justify-content: center; width: 0.666em; height: 0.666em; border-radius: 50%; background: #fff; color: var(--c2); transition: transform 0.34s cubic-bezier(0.3, 1.35, 0.5, 1), background-color 0.3s, color 0.3s; }
 .knob svg { width: 0.46em; height: 0.46em; fill: currentColor; transition: transform 0.34s; }
@@ -230,44 +241,54 @@
 }
 .switch:active .track { transform: scale(0.97); }
 
-/* On the phone: in the middle of the faded page while it waits, then at its top. */
-.phone > .switch {
-  position: absolute;
-  top: calc((var(--seen) - var(--u) * 190) * 0.55);
-  left: calc(var(--u) * 16);
-  z-index: 8;
-  width: calc(var(--u) * 358);
-  height: calc(var(--u) * 190);
-  align-content: center;
-  padding: 0 calc(var(--u) * 20) 0 calc(var(--u) * 24);
-  border-radius: calc(var(--u) * 28);
-  font-size: calc(var(--u) * 34);
-  transition: top 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), height 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), opacity 0.25s, visibility 0s;
-}
-.phone[data-screen="welcome"] > .switch, .phone[data-screen="registration"] > .switch { --track: calc(var(--u) * 84); top: calc(var(--u) * 10); height: calc(var(--u) * 106); font-size: calc(var(--u) * 28); }
-.phone[data-screen="signal"] > .switch, .phone[data-screen="account"] > .switch { top: calc(var(--u) * 18); height: calc(var(--u) * 150); }
-.phone[data-screen="welcome"] .whose, .phone[data-screen="registration"] .whose { display: none; }
-.phone[data-screen="registration"] > .switch, .phone[data-screen="account"] > .switch { visibility: hidden; opacity: 0; transition: top 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), opacity 0.25s, visibility 0s 0.25s; }
-.phone > .switch:focus-visible { outline: 5px solid var(--c2); outline-offset: 5px; border-radius: calc(var(--u) * 28); box-shadow: 0 0 0 5px #fff; }
+/* The phone's own screen, before the page is opened: the valley of the photograph as it is after dusk, and the switch. */
+.home { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center; padding: calc(var(--u) * 48) calc(var(--u) * 24) calc(var(--u) * 48); background: var(--c2); color: #fff; font-family: var(--font-body); }
+.wallpaper, .wallpaper img, .wallpaper::after { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.wallpaper { background: none; pointer-events: none; }
+.wallpaper img { object-fit: cover; object-position: 22% 50%; }
+.wallpaper::after { content: ""; background: linear-gradient(rgba(5, 44, 56, 0.86), rgba(5, 44, 56, 0.62) 60%, rgba(3, 24, 32, 0.8)); }
+.phone[data-screen="waiting"] .status, .phone[data-screen="signal"] .status { background: none; }
+.try { position: relative; font-size: calc(var(--u) * 27); font-weight: 700; line-height: 1.3; }
+.try b { display: block; margin-bottom: calc(var(--u) * 16); font-size: calc(var(--u) * 104); line-height: 0.76; text-transform: uppercase; }
+.try span { display: block; }
+.home .switch { position: relative; width: 100%; margin-top: calc(var(--u) * 30); padding: calc(var(--u) * 30) calc(var(--u) * 22) calc(var(--u) * 30) calc(var(--u) * 24); border-radius: calc(var(--u) * 26); background: var(--c1); color: var(--c2); font-size: calc(var(--u) * 33); }
+.home .cue { display: none; }
+.home .track { border-color: var(--c2); background: var(--c2); }
+.home .switch[aria-checked="true"] .track { border-color: var(--c2); background: var(--c2); }
+.home .switch[aria-checked="true"] .knob { background: var(--c3); color: var(--c2); }
+@media (hover: hover) { .home .switch:hover .track { background-color: var(--dark-line); } }
+.home .switch:focus-visible { outline: 4px solid #fff; outline-offset: 4px; border-radius: calc(var(--u) * 26); box-shadow: 0 0 0 4px var(--c2); }
+/* While the payment is shown only its top can be seen: the same switch, now to bring the signal back. */
+.phone[data-screen="signal"] .home, .phone[data-screen="account"] .home { justify-content: flex-start; }
+.phone[data-screen="signal"] .try, .phone[data-screen="account"] .try { display: none; }
+.phone[data-screen="signal"] .switch, .phone[data-screen="account"] .switch { --track: calc(var(--u) * 74); margin-top: calc(var(--u) * 6); padding-top: calc(var(--u) * 20); padding-bottom: calc(var(--u) * 20); font-size: calc(var(--u) * 29); white-space: nowrap; }
+.phone[data-screen="signal"] .cue, .phone[data-screen="account"] .cue { display: block; margin-bottom: 0.3em; }
+.phone[data-screen="signal"] .mode, .phone[data-screen="signal"] small, .phone[data-screen="account"] .mode, .phone[data-screen="account"] small { display: inline; font-size: max(0.66em, 12px); }
 
-/* One screen at a time: the old one leaves before the next one comes in. */
-.phone[data-screen] .screen, .phone[data-screen] .status, .scrim { visibility: hidden; opacity: 0; transition: opacity 0.14s, visibility 0s 0.14s; }
-.phone[data-screen="waiting"] .welcome, .phone[data-screen="welcome"] .welcome, .phone[data-screen="registration"] .registration, .phone[data-screen="account"] .account,
-.phone[data-screen="waiting"] .bars, .phone[data-screen="registration"] .airplane, .phone[data-screen="account"] .bars, .phone[data-screen="waiting"] .scrim { visibility: visible; opacity: 1; transition: opacity 0.3s 0.13s; }
-.phone[data-screen="waiting"] .weak { opacity: 0.28; }
-.scrim { position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 7; background: rgba(255, 255, 255, 0.78); }
-.phone[data-screen] .create { transition: transform 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), visibility 0s; }
-.phone[data-screen="waiting"] .create { visibility: hidden; transform: translateY(102%); transition: transform 0.5s cubic-bezier(0.2, 0.75, 0.2, 1), visibility 0s 0.5s; }
+/* One screen at a time. The page opens over the phone's own screen; between its parts the old one leaves before the next comes. */
+.phone[data-screen] .screen, .phone[data-screen] .status, .phone[data-screen] .home { visibility: hidden; opacity: 0; transition: opacity 0.14s, visibility 0s 0.14s; }
+.phone[data-screen="waiting"] .home, .phone[data-screen="signal"] .home, .phone[data-screen="welcome"] .welcome, .phone[data-screen="registration"] .registration, .phone[data-screen="account"] .account,
+.phone[data-screen="waiting"] .online, .phone[data-screen="account"] .online, .phone[data-screen="welcome"] .offline, .phone[data-screen="registration"] .offline, .phone[data-screen="signal"] .offline { visibility: visible; opacity: 1; transition: opacity 0.3s 0.13s; }
+.phone[data-screen="welcome"] .home { transition: opacity 0s 0.8s, visibility 0s 0.8s; }
+.phone[data-screen="welcome"] .offline { transition: opacity 0.2s 0.3s, background-color 0.4s 0.35s; }
+.phone[data-screen] .welcome { transform: translateY(104%); }
+.phone[data-screen="welcome"] .welcome { transform: none; transition: transform 0.5s cubic-bezier(0.2, 0.75, 0.2, 1) 0.3s; }
+.phone[data-screen="waiting"] .welcome { transition: transform 0.45s cubic-bezier(0.5, 0, 0.8, 0.4), visibility 0s 0.45s, opacity 0s 0.45s; }
+.phone[data-screen="registration"] .welcome { transform: none; }
 
 /* ---------------------------------------------------------------- wide windows */
 
 @media (min-aspect-ratio: 301/400) {
   .scene-morning, .live .stage[data-step="5"], .live .stage[data-step="6"] { --hand-top: calc(52px + min(11.8vw, calc(var(--vh) * 25)) * 0.95); }
   /* The button reaches the window's edge; where to press is above it, and above the note beside it. */
-  .create { --under: max(calc(var(--u) * 100), 100px); bottom: var(--under); height: calc(var(--main) - var(--u) * 80); }
+  .visit { --under: max(calc(var(--hand) * 0.1157), 100px); }
+  .create { bottom: var(--under); height: calc(var(--main) - var(--u) * 80); }
+  .need { --room: calc(var(--seen) - var(--main) - var(--under) - var(--u) * 148); }
   .create::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--under); background: inherit; }
   /* Room for the pointer beside the words. */
-  .go .button { padding-right: 52px; padding-left: 30px; }
+  .go .button { padding-right: 56px; padding-left: 30px; }
+  button.approve { min-width: 366px; padding-right: 112px; font-size: 76px; }
+  button.approve.done { padding-right: 34px; font-size: 62px; }
   /* The slope behind the words, and the far edge of the table, are a little darker. */
   .scene-evening .photo::after, .after .photo::after, .scene-morning .photo::after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: radial-gradient(ellipse 29vw calc(var(--vh) * 26) at 11vw calc(var(--vh) * 56), rgba(3, 24, 32, 0.7), rgba(3, 24, 32, 0.54) 45%, rgba(3, 24, 32, 0)); }
   .scene-table .far::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 150px; background: linear-gradient(rgba(14, 8, 5, 0.86), rgba(14, 8, 5, 0.62) 48%, rgba(14, 8, 5, 0)); }
@@ -340,7 +361,8 @@
   .visit { --hand-top: calc(90px + var(--title) * 0.7); --words: max(calc(var(--vh) * 37), calc(116px + var(--title) * 0.7)); }
   .scene-morning, .live .stage[data-step="5"], .live .stage[data-step="6"] { --hand-top: calc(90px + min(11.8vw, calc(var(--vh) * 25)) * 0.7); }
   .words { width: 27vw; }
-  .phone > .switch { min-height: 44px; }
+  .home .switch { min-height: 44px; }
+  .scene-evening .title small { font-size: min(30px, 5.4vw); }
   .ticket { left: auto; right: var(--gutter); top: var(--words); padding: 12px 18px 12px 12px; }
   .mark { width: 44px; height: 44px; margin-right: 14px; border-width: 4px; }
   .after .title small { font-size: min(30px, 4.7vw); }
@@ -375,14 +397,19 @@
   /* The heading stands on the sentence, so the sentence and the phone keep their place under one line and under two. */
   .title { top: auto; bottom: calc(100% - var(--words) + 14px); line-height: 0.78; }
   .title small { margin-bottom: 8px; font-size: 26px; }
-  .scene-night .title { --size: min(22.6vw, calc(var(--vh) * 13)); }
+  .scene-evening .title { --size: min(22.6vw, calc(var(--vh) * 13)); }
   .scene-table .title, .scene-morning .title { --size: min(20.8vw, calc(var(--vh) * 11.4)); }
-  .hand { left: calc(50% - var(--hand) * 0.643); }
   .valley-evening, .valley-morning { --sky-ends: var(--hand-top); --land: calc(var(--hand-top) + 120px); }
 
   .words, .scene-table .words { top: var(--words); right: var(--gutter); bottom: 0; width: auto; font-size: 19px; line-height: 1.28; pointer-events: none; }
   .words a, .words button { pointer-events: auto; }
   .words.dark { color: var(--c2); text-shadow: none; }
+
+  /* A small phone: what the switch does is enough beside it. */
+  .phone[data-screen="signal"] small, .phone[data-screen="account"] small { display: none; }
+
+  /* The band is higher under her account than under the first screens: that much less of the phone is seen. */
+  .live .phone { --less: 68px; }
 
   /* The band. */
   .shade, .visit:not(.live) .scene::after { z-index: 19; height: var(--strip); background: var(--c2); }
@@ -407,7 +434,7 @@
   /* The table rises in front of the valley: both codes side by side. */
   .scene-table { --table-height: min(calc(var(--height) - var(--table-top) - var(--strip)), 88vw); }
   .scene-table .photo { top: auto; bottom: var(--strip); height: var(--table-height); overflow: hidden; }
-  .desk { --desk: 0.3; transform: translate(calc(-580px * var(--desk)), min(0px, calc((var(--table-height) - 74.9vw) * 0.5))) scale(var(--desk)); }
+  .desk { --desk: 0.3; transform: translate(calc(-580px * var(--desk)), min(0px, calc((var(--table-height) - 75.9vw) * 0.5))) scale(var(--desk)); }
   .scene-table .sky::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: calc(var(--height) - var(--strip) - var(--table-height)); background: linear-gradient(rgba(5, 44, 56, 0) 42%, rgba(3, 24, 32, 0.8) 80%); }
 
   /* Morning above, night below. */
@@ -424,21 +451,26 @@
   .switch.in-band:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 8px; box-shadow: none; }
 }
 @supports (transform: scale(tan(atan2(1px, 2px)))) {
-  @media (max-aspect-ratio: 3/4) { .desk { --desk: tan(atan2(max(var(--table-height), 74.9vw), 1228px)); } }
+  @media (max-aspect-ratio: 3/4) { .desk { --desk: tan(atan2(max(var(--table-height), 75.9vw), 1228px)); } }
 }
-@media (max-aspect-ratio: 3/4) and (max-width: 360px) {
+@media (max-aspect-ratio: 3/4) and (max-width: 345px) {
   .parts { padding: 0 1px; }
   .parts ol { margin: 0; }
   .parts a::before { left: 3px; right: 3px; }
 }
 @media (max-aspect-ratio: 3/4) and (max-width: 599px) and (max-height: 700px) {
-  .visit { --seam: calc(var(--words) + 170px); }
+  .visit { --seam: calc(var(--words) + 158px); }
+  .ticket, .after .ticket { top: calc(var(--words) + 64px); }
   .before .ticket { top: calc(var(--seam) + 6px); }
+  /* Room for the pointer's words above the button. */
+  .page-top { height: calc(var(--u) * 50); }
+  .progress { margin-bottom: calc(var(--u) * 12); }
+  .ready { margin-top: calc(var(--u) * 10); }
 }
 @media (max-aspect-ratio: 3/4) and (min-width: 600px) {
   .tall { display: none; }
   .visit { --title: 15.2vw; --words: calc(var(--bar) + 76px + var(--title) * 0.78); --hand: min(94vw, calc(var(--vh) * 68)); --hand-top: calc(var(--words) + 74px); --table-top: calc(var(--words) + 74px); }
-  .scene-night .title { --size: var(--title); }
+  .scene-evening .title { --size: var(--title); }
   .scene-table .title { --size: 12.9vw; }
   .scene-morning .title { --size: 11.8vw; }
   .words, .scene-table .words { font-size: 24px; }
@@ -447,24 +479,27 @@
 
 /* A phone held sideways: the scenes stand one below the other, words at the left, phone at the right. */
 @media (max-height: 500px) and (min-aspect-ratio: 301/400) {
-  .visit { --title: min(15.2vw, 120px); --hand: 384px; --words: 206px; }
-  .scene { --seen: calc(var(--u) * 700); height: 480px; min-height: 0; }
+  .visit { --title: min(15.2vw, 120px); --hand: 384px; --words: 206px; --under: 0px; }
+  /* The last letter stays clear of the phone, and the line above the heading of the morning. */
+  .scene-evening .title { --size: min(13.4vw, 120px); }
+  .after .title small { font-size: min(30px, 4vw); }
+  .scene { --seen: calc(480px - var(--hand-top) - var(--hand) * 0.0223); height: 480px; min-height: 0; }
   .valley-evening, .valley-morning { --sky-ends: calc(68px + var(--title) * 0.87); --land: calc(var(--sky-ends) + 24px); }
   .hand { left: auto; right: calc(var(--gutter) * 0.5); }
   .words, .scene-table .words { width: 40vw; font-size: 19px; }
   .button { padding: 16px 20px; font-size: 17px; }
-  .note { left: var(--gutter); right: auto; bottom: 16px; width: auto; font-size: 12.6px; text-align: left; }
+  .note { left: var(--gutter); right: auto; bottom: 14px; width: 47vw; font-size: 12.6px; text-align: left; }
   .scene-evening .photo::after, .after .photo::after, .scene-morning .photo::after { background: radial-gradient(ellipse 56vw 170px at 10vw 320px, rgba(3, 24, 32, 0.82), rgba(3, 24, 32, 0.7) 55%, rgba(3, 24, 32, 0)); }
   .scene-table { background: #120b07; }
   .desk { --desk: 0.4; top: 26px; }
   .scene-table .far::after { background: linear-gradient(#120b07 26px, rgba(14, 8, 5, 0.62) 86px, rgba(14, 8, 5, 0)); }
   .scene-table .near::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: -1; height: 210px; background: linear-gradient(rgba(14, 8, 5, 0), rgba(14, 8, 5, 0.8) 45%); }
-  .scene-table .words { top: auto; bottom: 48px; width: auto; }
+  .scene-table .words { top: auto; bottom: 62px; width: auto; }
   .ticket { padding: 14px 20px 14px 16px; font-size: 15px; }
   .ticket, .before .ticket { top: 206px; }
   .after .ticket { top: 330px; left: var(--gutter); }
   .after .words { width: 50vw; }
-  .switch.in-band { --track: 44px; left: calc(var(--seam) + 4vw); top: 330px; width: 32vw; padding: 12px 16px; border-radius: 16px; font-size: 17px; }
+  .switch.in-band { --track: 44px; left: calc(var(--seam) + 4vw); right: var(--gutter); top: 330px; width: auto; max-width: 260px; padding: 10px 12px 10px 14px; border-radius: 16px; font-size: 15px; }
 }
 @supports (transform: scale(tan(atan2(1px, 2px)))) {
   @media (max-height: 500px) and (min-aspect-ratio: 301/400) { .desk { --desk: tan(atan2(max(107.5vw, 860px), 2200px)); } }
@@ -528,6 +563,9 @@
 .use { --end: 102px; display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(var(--vh) * 100 - var(--bar) - var(--end)); padding: clamp(24px, 2.4vw, 44px) var(--gutter) 0; }
 .end { box-sizing: border-box; min-height: 102px; }
 .use .display { font-size: min(12vw, calc(var(--vh) * 23), 200px); }
+.use-head { display: flex; flex-wrap: wrap; align-items: flex-end; }
+.use-head .display { margin-right: clamp(28px, 4vw, 76px); }
+.real { max-width: 21em; margin: 10px 0 0; font-size: clamp(18px, 1.5vw, 27px); font-weight: 800; line-height: 1.3; text-wrap: balance; }
 .doors { flex: 1 0 auto; display: grid; grid-template-columns: 1fr 1fr; grid-gap: clamp(16px, 1.7vw, 32px); margin-top: clamp(18px, 1.8vw, 34px); }
 .door { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; min-height: 300px; padding: clamp(20px, 2.2vw, 42px); overflow: hidden; border-radius: var(--radius); background: var(--c2); color: #fff; text-decoration: none; }
 .door > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.8s cubic-bezier(0.2, 0.75, 0.2, 1); }

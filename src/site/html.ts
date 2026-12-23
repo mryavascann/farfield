@@ -42,8 +42,8 @@ export function qrSymbol(id: string, qr: Qr, margin = 4): string {
 export type SkyName = 'valley-evening' | 'valley-night' | 'valley-morning';
 
 /** The valley at one time of day: a tall photograph for a phone, two sizes of the wide one for the rest. */
-export function sky(name: SkyName, alt: string, attributes = 'loading="lazy"'): string {
-  return `<picture class="photo ${name}"><source media="(max-aspect-ratio: 3/4)" srcset="img/${name}-phone.webp"><img src="img/${name}-1440.webp" srcset="${skySizes(name)}" sizes="${SKY_WIDTH}" width="2200" height="1527" ${attributes} alt="${escape(alt)}"></picture>`;
+export function sky(name: SkyName, alt: string, attributes = 'loading="lazy"', kind = 'photo'): string {
+  return `<picture class="${kind} ${name}"><source media="(max-aspect-ratio: 3/4)" srcset="img/${name}-phone.webp"><img src="img/${name}-1440.webp" srcset="${skySizes(name)}" sizes="${SKY_WIDTH}" width="2200" height="1527" ${attributes} alt="${escape(alt)}"></picture>`;
 }
 export const skySizes = (name: SkyName) => `img/${name}-1440.webp 1440w, img/${name}.webp 2200w`;
 /** The photograph covers the window, so on a tall one it is wider than the window. */
@@ -52,8 +52,8 @@ export const SKY_WIDTH = 'max(100vw, 144vh)';
 /** The same bar on both pages: where one is, how it works, and the way into the app. */
 export const topBar = (here: 'story' | 'details') => `<header class="bar" id="bar">
       <a class="wordmark" href="${here === 'story' ? '#top' : 'index.html'}">${escape(PRODUCT_NAME)}</a>
-      <p class="badge">Testnet demo</p>
-      <nav aria-label="Site">${here === 'story' ? `<a class="how" href="${DETAILS_PAGE}">How it works</a>` : `<a class="how" href="${RECORDED_PAGE}">Recorded run</a>`}<a class="button" href="${APP_PAGE}">Open the app</a></nav>
+      <p class="badge">Test network</p>
+      <nav aria-label="Site">${here === 'story' ? `<a class="how" href="${DETAILS_PAGE}">How it works</a>` : `<a class="how" href="${RECORDED_PAGE}">Recorded run</a>`}<a class="button" href="${APP_PAGE}">Open the app${here === 'story' ? '<small> Skip the demo</small>' : ''}</a></nav>
     </header>`;
 
-export const foot = `<footer class="end"><p class="wordmark">${escape(PRODUCT_NAME)}</p><p>Testnet demo with fictional names. Photographs are AI-generated illustrations. The phone and laptop screens are shortened and redrawn from the working demo, with values from the recorded run.</p></footer>`;
+export const foot = `<footer class="end"><p class="wordmark">${escape(PRODUCT_NAME)}</p><p>On the Stellar test network, with fictional names. Photographs are AI-generated illustrations. The phone and laptop screens are shortened and redrawn from the working demo, with values from the recorded run.</p></footer>`;
