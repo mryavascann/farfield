@@ -176,7 +176,7 @@ describe('the visit', () => {
     await scrollToPoint(0);
     expect(await switches()).toEqual(['false', 'false']);
     expect(await page.run(() => document.querySelector('.switch small')!.textContent)).toBe('Off');
-    expect(await page.run(() => document.querySelector('.scene-table button')!.textContent)).toBe('Attest');
+    expect(await page.run(() => document.querySelector('.scene-table button')!.textContent)).toBe('Approve');
   });
 
   it('goes back to the evening when the switch is turned off at night', async () => {
