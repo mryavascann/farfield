@@ -18,6 +18,8 @@ const styles = (name: string) => ['base.css', 'common.css', name].map(read).join
 const story = storyFacts(JSON.parse(read('recorded-run.json')) as RecordedRun, (hash) => checkFrozen(hash, readFrozen(hash)));
 const page = (repoUrl = '') => siteIndexHtml({ styles: styles('styles.css'), script: '', repoUrl, story });
 const details = (repoUrl = '') => siteDetailsHtml({ styles: styles('details.css'), script: '', repoUrl, story });
+/** What a text names in bold: the buttons and screens to look for. */
+const names = (html: string) => [...html.matchAll(/<b>([^<]+)<\/b>/g)].map(([, name]) => name!);
 const PAGES = [['the story', page], ['the details', details]] as const;
 /** What the page says, without markup and the pages of code in its head. */
 const words = (html: string) => html.split('<body>').at(-1)!.split('<script>')[0]!.replace(/<symbol[\s\S]*?<\/symbol>/g, '')
@@ -128,18 +130,35 @@ describe('the site', () => {
     ]);
     const one = trySection.split('No phone? One computer')[1]!.split('</ol>')[0]!;
     expect(one.match(/<li>/g)!.length).toBeLessThanOrEqual(4);
-    expect(one).toMatch(/href="org\.html"[\s\S]*Start[\s\S]*Register[\s\S]*recipient\.html[\s\S]*Approve[\s\S]*Pay[\s\S]*fails? on the ledger/);
+    expect(names(one)).toEqual([
+      'Start', 'No phone? Use a practice phone.', 'Create my key', 'I saved my backup', 'Continue', 'Send to the organisation panel in this browser',
+      'Approve', `Pay ${story.amount} USDC`, 'See why a plain payment fails',
+    ]);
+    expect(one).toMatch(/href="org\.html"[\s\S]*practice phone[\s\S]*refused on the ledger/);
     const hosted = trySection.split('With your phone and this site')[1]!.split('</ol>')[0]!;
     expect(hosted.match(/<li>/g)).toHaveLength(4);
     expect(hosted).toMatch(/online[\s\S]*Ready offline on this phone[\s\S]*airplane mode[\s\S]*close the tab and reopen/i);
     const guide = readFileSync(resolve(root, 'docs/TRYING.md'), 'utf8');
     const phone = guide.split('## With your phone and the hosted site')[1]!.split('Follow [steps')[0]!;
     expect(phone).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*HTTPS[\s\S]*Scan QR/i);
-    expect(hosted).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*scan it[\s\S]*HTTPS/i);
+    expect(hosted).toMatch(/Continue[\s\S]*still in airplane mode[\s\S]*registration QR[\s\S]*camera/i);
+    expect(names(hosted)).toEqual(['Ready offline on this phone', 'Create my key', 'I saved my backup', 'Continue', 'Start', 'Scan their code', 'Approve', `Pay ${story.amount} USDC`]);
     for (const steps of [hosted, phone]) expect(steps).not.toMatch(/reconnect|try again/i);
     const field = trySection.split('Field setup, no internet at all')[1]!.split('</ol>')[0]!;
-    expect(field.match(/<li>/g)).toHaveLength(3);
+    expect(field.match(/<li>/g)).toHaveLength(4);
     expect(field).toMatch(/npm run kiosk[\s\S]*local Wi-Fi/);
+    expect(names(field)).toEqual(['Start', 'Register', 'Create my key', 'I saved my backup', 'Continue', 'Approve', 'Approve', `Pay ${story.amount} USDC`]);
+    expect(words(details())).not.toMatch(/\bpanel\b(?! in this browser)|\battest\b/i);
+  });
+
+  // The app gets these names with its three steps. Where it still has the old ones there is nothing to compare.
+  it.runIf('practiceOpen' in panelCopy)('calls every button and screen what the app and the phone call it', () => {
+    const table = (copy: object): string[] => Object.values(copy).flatMap((value) => (typeof value === 'string' ? [value] : value && typeof value === 'object' ? table(value) : []));
+    const known = [...table(panelCopy), ...table(phoneCopy)].filter((text) => /[a-z]{3}/i.test(text.replace(/\{\w+\}/g, '')))
+      .map((text) => new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '[\\d.]+')}$`));
+    const used = [...new Set(names(details()))];
+    expect(used.length).toBeGreaterThan(12);
+    expect(used.filter((name) => !known.some((text) => text.test(name)))).toEqual([]);
   });
 
   it('keeps two routes in the README, the others in docs/TRYING.md, and every local link alive', () => {

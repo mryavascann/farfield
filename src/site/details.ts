@@ -47,6 +47,9 @@ const TODAY = [
   ['Next payments', 'No further registration', 'No further registration'],
 ] as const;
 
+/** What the phone asks for before it shows the code, the same on every way. */
+const KEY = `choose <b>${phoneCopy.createKey}</b>, save the private backup card, tick <b>${phoneCopy.backupSaved}</b> and choose <b>${phoneCopy.continue}</b>`;
+
 /** A short line that opens into the long text. */
 const more = (title: string, text: string, id = '') => `<details${id && ` id="${id}"`}><summary>${title}</summary><div class="more">${text}</div></details>`;
 
@@ -54,6 +57,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
   const repo = repoUrl.replace(/\/+$/, '');
   const phonePage = `${SITE_URL}/recipient.html`;
   const name = escape(PRODUCT_NAME);
+  const pay = `Pay ${escape(story.amount)} USDC`;
   const check = (refused: boolean, result: string, label: string, url: string, hash: string) =>
     `<li${refused ? ' class="refused"' : ''}><strong>${result}</strong><span>${label}</span>${txLink(url, hash)}</li>`;
   const explorer = (hash: string) => `${TESTNET.explorerTxBase}${hash}`;
@@ -132,7 +136,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
         ${more('Where these numbers come from', `<dl class="measured">
           <div><dt>1 transaction per person</dt><dd>Account, trustline and payment together. In mainnet samples of 100, 90 and 60 recipient accounts, today’s path took 2–3 transactions per person.</dd></div>
           <div><dt>0 accounts waiting empty</dt><dd>Of 1,039 accounts opened by one mainnet funder, 538 received a payment from the distribution accounts we identified. The other 501 (48%) received none from those sources. ${name} opens an account with its first payment.</dd></div>
-          <div><dt>29 accounts in one transaction</dt><dd>Measured on testnet. The panel splits larger selections into groups of at most 29.</dd></div>
+          <div><dt>29 accounts in one transaction</dt><dd>Measured on testnet. The app splits larger selections into groups of at most 29.</dd></div>
           <div><dt>3 signatures, three decisions</dt><dd>She accepts USDC, the officer approves the registration, the manager authorises the amount. The contract allows one address per claim and enforces opening limits and payment order.</dd></div>
           <div><dt>≈${batchCost} XLM per new recipient</dt><dd>The organisation paid this much per person in the <span class="nowrap">29-account</span> batch of 18 December 2026. The next payment cost ≈${nextCost} XLM and required no return visit. Testnet’s prices rise with the data it stores, so a live run today can cost many times more.</dd></div>
         </dl>`)}
@@ -166,21 +170,22 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
       <h2 class="display" id="try-title">Try it.</h2>
       <div class="opens">
         ${more('No phone? One computer', `<ol>
-              <li>Open <a href="${APP_PAGE}">the app</a> and choose <b>Start</b>. It sets up its own test organisation while you go on.</li>
-              <li>In <b>Register</b>, use the practice phone, or open the <a href="recipient.html" target="_blank" rel="noopener">recipient page</a> in a second tab. Create a key, save the backup card and send the registration.</li>
-              <li>In <b>${APPROVE}</b>, match the four digits, check the programme number and choose <b>${APPROVE}</b>.</li>
-              <li>In <b>Pay</b>, send the payment. Then compare with today’s path: a plain payment fails on the ledger, and one transaction opens the same address and pays it.</li>
+              <li>Open <a href="${APP_PAGE}">the app</a> and choose <b>Start</b>. It prepares its own test organisation while you go on.</li>
+              <li>Choose <b>No phone? Use a practice phone.</b> The recipient page opens next to it. On it, ${KEY}, then <b>${phoneCopy.sendToPanel}</b>.</li>
+              <li>The app goes on by itself. Match the four digits and choose <b>${APPROVE}</b>. An example programme number is filled in.</li>
+              <li>Choose <b>${pay}</b>. The balance appears on the practice phone by itself. Before you pay, <b>See why a plain payment fails</b> shows today’s path: a plain payment is refused on the ledger, then one transaction opens the same address and pays it.</li>
             </ol>`)}
         ${more('With your phone and this site', `<ol>
               <li>On your phone, open the ${ext(phonePage, 'recipient page')} while online. The first visit needs internet. Wait for <b>${phoneCopy.readyOffline}</b>.</li>
               <li>Turn on airplane mode and switch off ${WIFI} if it stays on. Close the tab and reopen the same address to try the page offline.</li>
-              <li>Create a key and save the private backup card. Tick <b>I saved my backup</b> and choose <b>Continue</b>.</li>
-              <li>With the phone still in airplane mode, leave the registration QR on screen. On your laptop, open <a href="${APP_PAGE}">the app</a> and scan it with the camera. The camera needs this site’s HTTPS address.</li>
+              <li>On the phone, ${KEY}.</li>
+              <li>With the phone still in airplane mode, leave the registration QR on screen. On your laptop, open <a href="${APP_PAGE}">the app</a>, choose <b>Start</b>, then <b>Scan their code</b>, and hold the QR in front of the camera. Match the four digits, choose <b>${APPROVE}</b>, then <b>${pay}</b>.</li>
             </ol>`)}
         ${more('Field setup, no internet at all', `<ol>
-              <li>Install the dependencies and start <code>npm run kiosk</code> while the laptop is online. Set up the demo organisation and leave the kiosk running. On testnet, the app sets up its own test keys, contract and test USDC.</li>
-              <li>Disconnect the internet but keep local Wi-Fi running. Put the phone in airplane mode, turn ${WIFI} back on, join the local network and open the kiosk address.</li>
-              <li>Create a key, save the private backup card and show the registration QR to the officer. After the four digits match and the officer approves, pay with the laptop back online.</li>
+              <li>While the laptop is online, install the dependencies and start <code>npm run kiosk</code>. Leave it running, open the app at the address it prints and choose <b>Start</b>. The app sets up its own test keys, contract and test USDC.</li>
+              <li>Disconnect the internet but keep local Wi-Fi running. Put the phone in airplane mode, turn ${WIFI} back on, join the local network and scan the QR code on the laptop’s <b>Register</b> step.</li>
+              <li>On the phone, ${KEY}. It sends the registration to the laptop, and the app goes on to <b>${APPROVE}</b> by itself.</li>
+              <li>Match the four digits, enter a programme number and choose <b>${APPROVE}</b>. With the laptop back online, choose <b>${pay}</b>.</li>
             </ol>${repo ? `
             <p>${ext(`${repo}#try-it-yourself`, 'Instructions in the README')}</p>` : ''}`)}
       </div>
@@ -204,7 +209,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
             </table>
             <p>One XLM equals 10,000,000 stroops. Separately, the contract transfers 1.6 XLM to each new account: 1.5 XLM is the account and trustline reserve, ${escape(story.allowance)} XLM pays her own network fees.</p>`)}
         ${more('For wallets: generate an FF1 token', `<p>The phone authorises <code>USDC_SAC.trust(recipient)</code> with no subcalls. The <code>FF1.</code> token carries a version, network tag, asset contract ID, recipient public key, nonce, expiration ledger and signature. It contains no amount, sender, organisation contract or spending permission.</p>
-            <p>Sign the trust call with the recipient’s own key and a recent ledger reference. Encode the 145-byte payload in uppercase base32 without padding, prepend <code>FF1.</code> and show the 236 characters as a registration QR. The officer can scan it or paste the token into the panel.</p>${repo ? `
+            <p>Sign the trust call with the recipient’s own key and a recent ledger reference. Encode the 145-byte payload in uppercase base32 without padding, prepend <code>FF1.</code> and show the 236 characters as a registration QR. The officer can scan it, or paste the token under Details in the app’s Register step.</p>${repo ? `
             <p>${ext(`${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet`, 'The token format in full')}</p>` : ''}`, 'wallets')}
         ${more('Roadmap', '<p>A mainnet pilot would need a programme partner and security review. A local anchor or MoneyGram agreement could let recipients collect cash. Local review of Kreyòl translations and field testing of CSV and Kobo imports would help teams register people in their own language and reuse existing lists.</p>', 'roadmap')}
       </div>
