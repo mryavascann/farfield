@@ -8,6 +8,7 @@ import { FEE_SHARE_XLM, moveFee, type PaymentMemo } from './move';
 import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy as english, fill, strings, type CopyKey, type Language, type RecipientCopy } from './strings';
+import { showWhereToPress } from './where-to-press';
 import { backupCard, button, element, lead, localized, ltr, registrationCode, screenTop, textSize, warning, whatISigned, type Look } from './view';
 
 export type AccountView =
@@ -71,9 +72,11 @@ interface ViewModel {
   person?: PersonAction;
   language?: LanguagePreference;
   draft?: OnlineDraft;
+  /** Beside the panel in this browser: handing the registration over is the thing to do, not one of two ways. */
+  practice?: boolean;
 }
 
-function drawRegistration(section: HTMLElement, registration: RegistrationPanel, dispatch: Dispatch, copy: RecipientCopy): void {
+function drawRegistration(section: HTMLElement, registration: RegistrationPanel, dispatch: Dispatch, copy: RecipientCopy, practice = false): void {
   const title = element('h2', copy.registrationOnlineTitle);
   if (registration.step !== 'ready') {
     section.append(title);
@@ -82,7 +85,7 @@ function drawRegistration(section: HTMLElement, registration: RegistrationPanel,
       actionButton(copy.tryAgain, dispatch, 'retry-registration'));
     return;
   }
-  const send = actionButton(copy.sendToPanel, dispatch, 'send-panel');
+  const send = actionButton(copy.sendToPanel, dispatch, 'send-panel', practice && registration.handoff !== 'received' ? 'primary' : 'plain');
   send.disabled = registration.handoff === 'sending';
   const status = registration.handoff === 'received'
     ? localized('p', copy.panelReceived, { code: registration.panelCode ?? registration.code })
@@ -294,7 +297,7 @@ function drawAccount(section: HTMLElement, model: ViewModel, dispatch: Dispatch,
     none.className = 'empty';
     section.append(list.childElementCount ? list : none);
   } else {
-    if (registration) drawRegistration(section, registration, dispatch, copy);
+    if (registration) drawRegistration(section, registration, dispatch, copy, model.practice);
     if (account.step === 'unopened') section.append(paragraph(copy.accountNotOpen), codeParagraph(copy.askCode, code ?? '', 'ask-code'));
     else if (account.step === 'loading' && !registration) section.append(loading(copy.accountLoading));
     else if (failed) section.append(paragraph(copy.networkError, 'alert'));
@@ -551,6 +554,7 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
       checkbox.addEventListener('change', () => {
         draft.backupAcknowledged = checkbox.checked;
         next.disabled = !checkbox.checked;
+        showWhereToPress(root, 'backup', language?.language ?? 'en');
       });
       const card = backupCard(screen.record.mnemonic, screen.code, language?.language ?? 'en');
       section.append(warning(copy.backupWarning), paragraph(copy.backupInstruction), card, label, next);

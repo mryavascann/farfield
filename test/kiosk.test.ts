@@ -12,6 +12,9 @@ import { signTrustAuthorization } from '../src/core/trust-auth';
 import { readPanelConfig, testnetPanelConfig } from '../src/org/config';
 
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** The panel may hold a page of its own origin, and only the recipient page may be held. */
+const PANEL_CSP = (policy: string) => policy.replace("base-uri 'none'", "frame-src 'self'; base-uri 'none'");
+const PHONE_CSP = (policy: string) => policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
 const HTML = '<!doctype html><title>Recipient</title><script type="application/json" id="farfield-config">null</script>';
 const REFERENCE = { ledger: 1_000_000, unixSeconds: 1_700_000_000 };
 const EXPIRY = 2_555_200;
@@ -104,7 +107,7 @@ describe('kiosk server', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/html');
     expect(response.headers.get('cache-control')).toBe('no-store');
-    expect(response.headers.get('content-security-policy')).toBe(CSP);
+    expect(response.headers.get('content-security-policy')).toBe(PHONE_CSP(CSP));
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
     const html = await response.text();
@@ -119,7 +122,7 @@ describe('kiosk server', () => {
     expect(JSON.parse(await readFile(join(stateDir, 'ledger-ref.json'), 'utf8'))).toEqual(REFERENCE);
   });
 
-  it('requires a local management Host with the listening port and denies framing on every response', async () => {
+  it('requires a local management Host with the listening port and denies framing of everything but the recipient page', async () => {
     const base = await start({ orgHtml: HTML, wasm: new Uint8Array([0]) });
     const port = new URL(base).port;
     const get = (path: string, host: string) => new Promise<{ status?: number; frame: unknown; csp: unknown }>((resolve, reject) => {
@@ -130,13 +133,17 @@ describe('kiosk server', () => {
     });
     for (const path of ['/org', '/api/registrations', '/disburser.wasm']) {
       for (const host of ['localhost', '127.0.0.1', '[::1]']) {
-        expect(await get(path, `${host}:${port}`)).toEqual({ status: 200, frame: 'DENY', csp: CSP });
+        expect(await get(path, `${host}:${port}`)).toEqual({ status: 200, frame: 'DENY', csp: path === '/org' ? PANEL_CSP(CSP) : CSP });
       }
       for (const host of [`unlisted.example:${port}`, 'localhost:1']) {
         expect(await get(path, host)).toEqual({ status: 403, frame: 'DENY', csp: CSP });
       }
     }
     expect(await get('/missing', 'anything')).toEqual({ status: 404, frame: 'DENY', csp: CSP });
+    // The practice phone in the panel is the recipient page of this machine itself.
+    for (const path of ['/', '/?practice']) {
+      expect(await get(path, `localhost:${port}`)).toEqual({ status: 200, frame: 'SAMEORIGIN', csp: PHONE_CSP(CSP) });
+    }
   });
 
   it('limits inbox capacity, expires old records and reads changes since a timestamp', async () => {
@@ -272,7 +279,7 @@ describe('kiosk server', () => {
       const base = await panel();
       const org = await fetch(`${base}/org`);
       expect(org.status).toBe(200);
-      expect(org.headers.get('content-security-policy')).toBe(LOOPBACK_CSP);
+      expect(org.headers.get('content-security-policy')).toBe(PANEL_CSP(LOOPBACK_CSP));
       expect(org.headers.get('cache-control')).toBe('no-store');
       const html = await org.text();
       expect(html).toContain('"note":"\\u003c/script>"');
@@ -286,7 +293,7 @@ describe('kiosk server', () => {
       expect(wasm.headers.get('content-type')).toBe('application/wasm');
       expect(new Uint8Array(await wasm.arrayBuffer())).toEqual(WASM);
       const page = await fetch(`${base}/`);
-      expect(page.headers.get('content-security-policy')).toBe(LOOPBACK_CSP);
+      expect(page.headers.get('content-security-policy')).toBe(PHONE_CSP(LOOPBACK_CSP));
       const config = JSON.parse((await page.text()).match(/id="farfield-config">(.*?)<\/script>/)![1]!);
       expect(config).toMatchObject({
         served: 'kiosk', horizonUrl: TESTNET.horizonUrl, usdcIssuer: USDC.issuer,
@@ -310,6 +317,7 @@ describe('kiosk server', () => {
       const page = await fetch(`${base}/`);
       expect(page.status).toBe(200);
       expect(page.headers.get('content-security-policy')).toBe(CSP);
+      expect(page.headers.get('x-frame-options'), 'no panel there to hold it').toBe('DENY');
     });
 
     it('answers 404 for the panel when the kiosk has none', async () => {

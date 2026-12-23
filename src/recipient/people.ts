@@ -1,3 +1,4 @@
+import { PRACTICE_STORAGE_KEY } from '../shared/practice';
 import { createRecipientStorage, STORAGE_KEY, type RegistrationNetwork, type StorageAccess } from './storage';
 
 /** The second person of the two-tab demo. The first person's record stays where it always was. */
@@ -8,10 +9,11 @@ export type Person = 'first' | 'second';
 
 /**
  * The saved key on this device and, in the hosted demo, one more person next to it. Each has a
- * storage key of its own: nothing written, replaced or restored for one can reach the other.
+ * storage key of its own: nothing written, replaced or restored for one can reach the other. The
+ * practice phone holds one person, and neither of these two.
  */
-export function createPeople(getStorage: () => StorageAccess, network: RegistrationNetwork, demo: boolean) {
-  const first = createRecipientStorage(getStorage, network);
+export function createPeople(getStorage: () => StorageAccess, network: RegistrationNetwork, demo: boolean, practice = false) {
+  const first = createRecipientStorage(getStorage, network, practice ? PRACTICE_STORAGE_KEY : undefined);
   const second = demo ? createRecipientStorage(getStorage, network, SECOND_STORAGE_KEY) : undefined;
   const exists = () => second?.status === 'corrupt' || !!second?.load();
   let shown: Person = 'first';

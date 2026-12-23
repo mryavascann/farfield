@@ -30,7 +30,8 @@ const ICON_SIZES = [192, 512];
 type SiteFile = string | Uint8Array;
 type LedgerReference = { ledger: number; unixSeconds: number };
 
-export function siteCsp(installable = false): string {
+/** `installable`: the recipient page as an app. `frames`: the panel, which holds the practice phone. */
+export function siteCsp({ installable = false, frames = false } = {}): string {
   return [
     "default-src 'none'",
     "script-src 'unsafe-inline'",
@@ -39,6 +40,7 @@ export function siteCsp(installable = false): string {
     'font-src data:',
     `connect-src 'self' ${testnetConnectSources().join(' ')}`,
     ...(installable ? ["worker-src 'self'", "manifest-src 'self'"] : []),
+    ...(frames ? ["frame-src 'self'"] : []),
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; ');
@@ -168,8 +170,8 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
   };
   const files = new Map<string, SiteFile>([
     ['index.html', index],
-    ['org.html', withCsp(embedConfig(org, testnetPanelConfig('hosted', sha, 'recipient.html')))],
-    ['recipient.html', withManifest(withCsp(embedConfig(recipient, recipientConfig), siteCsp(true)))],
+    ['org.html', withCsp(embedConfig(org, testnetPanelConfig('hosted', sha, 'recipient.html')), siteCsp({ frames: true }))],
+    ['recipient.html', withManifest(withCsp(embedConfig(recipient, recipientConfig), siteCsp({ installable: true })))],
     ['disburser.wasm', wasm],
     ['manifest.webmanifest', `${JSON.stringify(manifest, null, 2)}\n`],
   ]);
