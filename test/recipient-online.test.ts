@@ -737,7 +737,7 @@ describe('recipient startup and recovery', () => {
 
   async function page(saved: string | null, referenceLedger = 1_000_000, secure = true, languages: string[] = [], serviceWorker?: object,
     memory = new Map<string, string>(), connection: 'online' | 'offline' | 'stalled' | 'failed' | 'history-error' = 'online',
-    served: 'hosted' | 'kiosk' = 'hosted', search = '') {
+    served: 'hosted' | 'kiosk' = 'hosted', search = '', framed = false) {
     const root = new TestElement('main');
     const body = new TestElement('body');
     body.append(root);
@@ -753,14 +753,15 @@ describe('recipient startup and recovery', () => {
     });
     vi.stubGlobal('document', doc);
     const open = new Set<string>();
-    vi.stubGlobal('window', {
+    const own = {
       isSecureContext: secure, addEventListener() {}, ...pageTimers, location: { search },
       localStorage: {
         getItem: (key: string) => memory.get(key) ?? null,
         setItem: (key: string, value: string) => memory.set(key, value),
         removeItem: (key: string) => memory.delete(key),
       },
-    });
+    };
+    vi.stubGlobal('window', Object.assign(own, { parent: framed ? {} : own }));
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
       if (connection === 'stalled') return new Promise<Response>(() => {});
       if (connection === 'offline' || connection === 'failed') throw new Error('unreachable');
@@ -1303,8 +1304,8 @@ describe('recipient startup and recovery', () => {
 
   describe('the practice phone', () => {
     const slot = 'farfield/v1/practice';
-    const open = (memory = new Map<string, string>(), container: object = worker()) =>
-      page(null, undefined, true, [], container, memory, 'online', 'hosted', '?practice');
+    const open = (memory = new Map<string, string>(), container: object = worker(), framed = true) =>
+      page(null, undefined, true, [], container, memory, 'online', 'hosted', '?practice', framed);
 
     it('keeps its one person apart from the people of this browser', async () => {
       const memory = new Map([['farfield/v1', backedUp]]);
@@ -1338,6 +1339,16 @@ describe('recipient startup and recovery', () => {
       expect(p.root.querySelector('.primary:not(:disabled)'), 'nothing left to press').toBeNull();
       expect(p.root.text, 'one phone, one person').not.toContain(copy.registerAnother);
       panel.close();
+    });
+
+    it('is a practice phone only in the frame of the panel; its address opened by itself is the page itself', async () => {
+      const container = worker();
+      const memory = new Map([['farfield/v1', backedUp], [slot, 'somebody else']]);
+      const p = await open(memory, container, false);
+      expect(p.html.classList.has('practice')).toBe(false);
+      await vi.waitFor(() => expect(p.root.text).toContain('FF1.'));
+      expect(memory.get(slot)).toBe('somebody else');
+      expect(container.register).toHaveBeenCalled();
     });
 
     it('does not install itself for offline use', async () => {
