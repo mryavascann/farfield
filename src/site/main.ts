@@ -148,6 +148,7 @@ window.addEventListener('wheel', (event) => {
 /** One finger on the screen: where it began, whose movement it is, and whether it has made its step. */
 let finger: { y: number; story: boolean | null; done: boolean } | null = null;
 window.addEventListener('touchstart', ({ touches }) => {
+  if (live) inside = scrollY <= place(LAST) + 1;
   finger = live && inside && touches.length === 1 && !zoomed() ? { y: touches[0]!.clientY, story: null, done: false } : null;
 }, { passive: true });
 window.addEventListener('touchmove', (event) => {

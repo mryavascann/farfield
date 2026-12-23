@@ -232,6 +232,15 @@ describe('one movement is one step', () => {
       await goTo(LAST);
       await settled();
       const end = await page.run(() => scrollY);
+      // A finger that turns back at once has not left the story.
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 8, y: 400 }] });
+      for (const y of [399, 398]) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 8, y }] });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await pause(300);
+      await swipe(300, 420);
+      expect(await step()).toBe(LAST - 1);
+      await goTo(LAST);
+      await settled();
       await swipe(700, 200);
       await until(async () => !(await moving()), 'the page to rest');
       expect(await page.run(() => scrollY)).toBeGreaterThan(end + 100);
