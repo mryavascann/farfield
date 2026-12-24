@@ -183,6 +183,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     paid: () => panel(organisation([paid]), {
       ...pay, results: [{ title: 'Transaction 1 of 1: 1 account opened', hash: HASHES[1]!, rows: [{ code: a!.code, amount: '37.42' }] }],
     }),
+    'paid-export-failed': () => panel(organisation([paid]), { ...pay, report: { text: panelCopy.exportFailed, kind: 'alert' } }),
     'paid-practice': () => panel(organisation([paid]), pay, { practice: { open: true, registered: a!.code } }),
     'paid-many': () => panel(organisation([
       { ...paid, payments: [payment(1, 1), payment(2, 2)] }, row(b!, 'paid', { ref: 'HH-0002', payments: [payment(1, 1)] }),

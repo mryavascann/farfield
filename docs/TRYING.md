@@ -7,6 +7,7 @@ The [README](../README.md#try-it-yourself) has the two shortest routes: one tab 
 - [Two tabs instead of the practice phone](#two-tabs-instead-of-the-practice-phone)
 - [One computer, two local tabs](#one-computer-two-local-tabs)
 - [Several people at once](#several-people-at-once)
+- [Export the payments](#export-the-payments)
 - [A second person in the same browser](#a-second-person-in-the-same-browser)
 - [Six phone checks for the field demo](#six-phone-checks-for-the-field-demo)
 - [When testnet is expensive](#when-testnet-is-expensive)
@@ -68,6 +69,14 @@ Everyone who is approved comes selected to the **Pay** step, and the button show
 *The Pay step: who is paid, one amount for each, and the total on the button.*
 
 The comparison needs someone who is approved and not paid yet, so open it before you pay or register one more person.
+
+## Export the payments
+
+Once somebody is paid, choose **Export payments (CSV)** at the foot of the **Pay** step. The app looks up every payment on Horizon and writes one row for each. If any payment cannot be read, it makes no file.
+
+The first seven columns have the names used by the Stellar Disbursement Platform's payment export: `Receiver.ExternalID` (the programme number), `ReceiverWallet.Address`, `Amount`, `Asset.Code`, `Asset.Issuer`, `StellarTransactionID` and `Status`. `Tranche` and `LedgerClosedAt` are added. The programme number and amount come from the app; success and time come from the ledger. People opened in one batch share a transaction ID, so the ID and the address together identify a row.
+
+The file links programme numbers to public addresses. Keep it private.
 
 ## A second person in the same browser
 

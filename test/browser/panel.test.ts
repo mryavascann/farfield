@@ -2,7 +2,7 @@
  * The built demo site in a real browser, with its real stylesheets: `npm run test:browser`.
  * Horizon and RPC answers are canned and the browser cannot reach any other host.
  */
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -19,7 +19,7 @@ import { STORAGE_KEY, addRegistration, displayUsdc, newOrgState, type OrgState }
 import { copy, fill } from '../../src/org/strings';
 import { copy as words } from '../../src/recipient/strings';
 import { launch, until, type Browser, type Page } from './chrome';
-import { LEDGER, cannedNetwork } from './network';
+import { CLOSED_AT, LEDGER, cannedNetwork } from './network';
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.wasm': 'application/wasm', '.webp': 'image/webp',
@@ -605,6 +605,38 @@ it('shows on the test ledger why a plain payment fails, and pays the same person
   await panel.waitText(copy.effectSummary, 20_000);
   expect(await panel.run(drawnByMistake)).toEqual([]);
   expect(opened.has(recipient)).toBe(true);
+  expect([...panel.errors, ...browser.refused]).toEqual([]);
+});
+
+it('gives the organisation its payments as a file, a line for each, under the ways to pay again', async () => {
+  const { state, recipient } = await withRegistration(organisation());
+  await openPanel(state);
+  await panel.type(`#ref-${recipient}`, 'HH-0042');
+  await panel.click({ text: copy.attest });
+  await panel.waitText(fill(copy.paySelected, { total: '37.42' }));
+  expect(await panel.text()).not.toContain(copy.exportPayments);
+  await panel.click({ selector: '#send-selected' });
+  await panel.waitText(copy.exportPayments, 20_000);
+  await panel.click({ selector: `#pay-${recipient}` });
+  await panel.waitText(fill(copy.trancheSent, { tranche: 2, amount: '37.42' }), 20_000);
+  // The yellow button stays the one for the next person.
+  expect((await panel.run(whereToPress, PHONE)).main).toEqual([copy.nextPerson]);
+
+  const downloads = await mkdtemp(join(tmpdir(), 'farfield-downloads-'));
+  try {
+    await panel.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+    await panel.click({ selector: '#export-payments' });
+    await panel.waitText(fill(copy.exportDone.other, { count: 2 }));
+    const name = await until(async () => (await readdir(downloads)).find((file) => file.endsWith('.csv')), 'the file');
+    expect(name).toMatch(/^farfield-payments-\d{4}-\d\d-\d\d\.csv$/);
+    const lines = (await readFile(join(downloads, name), 'utf8')).trim().split('\r\n').slice(1);
+    expect(lines).toHaveLength(2);
+    for (const [index, line] of lines.entries()) {
+      expect(line).toMatch(new RegExp(`^HH-0042,${recipient},37\\.4200000,USDC,${USDC.issuer},[0-9a-f]{64},SUCCESS,${index + 1},${CLOSED_AT}$`));
+    }
+  } finally {
+    await rm(downloads, { recursive: true, force: true });
+  }
   expect([...panel.errors, ...browser.refused]).toEqual([]);
 });
 

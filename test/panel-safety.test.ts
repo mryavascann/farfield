@@ -72,6 +72,7 @@ class ElementStub extends EventTarget {
   focus() { fake.focused(this.id); }
   remove() { this.id = ''; }
   replaceWith() {}
+  click() {}
   /** The view asks for one thing only: the main button. */
   querySelector(): ElementStub | null { return this.all().find((e) => e.className.split(' ').includes('primary') && !e.disabled) ?? null; }
   async play() {}
@@ -435,6 +436,39 @@ it('stays at the comparison, with the same person, when that person has been pai
   expect(p.vm().ui).toMatchObject({ view: 'compare', compareTarget: who });
   expect(fake.scrollTo, 'nothing moves under the reader').not.toHaveBeenCalled();
   expect(p.main()).toBe('compare-back');
+});
+
+it('exports the payments only when every one can be read from the ledger', async () => {
+  const p = await boot(await org(true));
+  const files: Blob[] = [];
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, {
+    createObjectURL: (file: Blob) => { files.push(file); return 'blob:report'; }, revokeObjectURL() {},
+  }));
+  fake.horizon.mockRejectedValueOnce(Error('Horizon 503'));
+  p.h.exportPayments();
+  expect(p.field('export-payments')?.disabled).toBe(true);
+  await tick();
+  expect(files).toHaveLength(0);
+  expect(p.text()).toContain(copy.exportFailed);
+  fake.horizon.mockResolvedValue({ hash: 'd'.repeat(64), successful: true, created_at: '2026-12-22T09:01:00Z' });
+  p.h.exportPayments();
+  await tick();
+  expect(files).toHaveLength(1);
+  expect(await files[0]!.text()).toContain(`${id.slice(0, 5)},${who},1.0000000,USDC`);
+  expect(p.text()).toMatch(/1 payment exported/i);
+  expect(p.text()).not.toContain(copy.exportFailed);
+  expect(p.field('export-payments')?.disabled).toBe(false);
+});
+
+it('offers the export once somebody is paid, and never as the thing to press', async () => {
+  expect((await boot(await org())).field('export-payments')).toBeUndefined();
+  const paid = await boot(await org(true));
+  expect(paid.field('export-payments')).toBeDefined();
+  expect(paid.main()).toBe('next-person');
+  // Also while somebody else still waits for the first payment.
+  const other = await boot(await register(await org(true), Keypair.random(), false, 'e'.repeat(64)));
+  expect(other.field('export-payments')).toBeDefined();
+  expect(other.main()).toBe('send-selected');
 });
 
 it('rechecks the unopened address when the manager starts the comparison', async () => {

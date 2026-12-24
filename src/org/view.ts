@@ -28,6 +28,7 @@ import {
   type Registration,
   type Step,
 } from './model';
+import { countPayments } from './payment-report';
 import { copy, fill, setupTransactionLabel, setupTransactionsSummary, trancheCount, validUntilLine } from './strings';
 
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
@@ -89,6 +90,8 @@ export interface Ui {
   compareBusy: 'today' | 'farfield' | null;
   compareResult?: { recipient: string; effects?: OpeningEffects };
   compareError?: string;
+  /** Progress or outcome of the last payment export. */
+  report?: Notice | 'reading';
   ledgerRef?: LedgerReference;
 }
 
@@ -152,6 +155,7 @@ export interface Handlers {
   requestUnbind(recipient: string): void;
   cancelUnbind(recipient: string): void;
   confirmUnbind(recipient: string): void;
+  exportPayments(): void;
   compareTarget(recipient: string): void;
   compareToday(): void;
   compareFarfield(): void;
@@ -1035,6 +1039,15 @@ function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
   return section;
 }
 
+/** The payments as a file, for the organisation's own accounts. */
+function drawExport({ report }: Ui, h: Handlers): HTMLElement {
+  const box = el('div', undefined, 'export');
+  box.append(btn(copy.exportPayments, h.exportPayments, { id: 'export-payments', disabled: report === 'reading' }), para(copy.exportNote, undefined, 'hint'));
+  if (report === 'reading') box.append(para(copy.exportReading, 'status', 'hint loading'));
+  else if (report) box.append(notice(report)!);
+  return box;
+}
+
 /** Everyone who was paid, each with the next payment one press away. What else is known of an only one goes to `beside`. */
 function drawPaid(vm: ViewModel, h: Handlers, shown: boolean, beside?: HTMLElement[]): HTMLElement | null {
   const { ui, config } = vm;
@@ -1111,6 +1124,7 @@ function drawPaid(vm: ViewModel, h: Handlers, shown: boolean, beside?: HTMLEleme
     }
     parts.push(disclosure('unbound', `${copy.unboundTitle} (${unbound.length})`, [ul]));
   }
+  if (countPayments(s)) parts.push(drawExport(ui, h));
   // While someone waits for a first payment, the paid ones stay folded away unless something happens there.
   if (!shown && paid.length) {
     const folded = disclosure('paid-list', `${copy.paidTitle} (${paid.length})`, parts, news);

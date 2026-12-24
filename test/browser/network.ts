@@ -10,6 +10,8 @@ import { buildTrustAuthEntry } from '../../src/core/trust-auth';
 import type { PageRequest, Reply } from './chrome';
 
 export const LEDGER = 1_000_000;
+/** When the ledger that takes the transactions closed. */
+export const CLOSED_AT = '2026-12-22T09:01:00Z';
 
 const i128 = (value: bigint) => nativeToScVal(value, { type: 'i128' });
 const struct = (fields: Record<string, xdr.ScVal>) => xdr.ScVal.scvMap(
@@ -186,6 +188,7 @@ export function cannedNetwork({ admin = '', open = new Set(), closing = () => tr
     if (pathname === '/') return { body: { history_latest_ledger: LEDGER, history_latest_ledger_closed_at: new Date().toISOString() } };
     const [, hash, ofIt] = /^\/transactions\/([0-9a-f]{64})(\/effects)?$/.exec(pathname) ?? [];
     if (hash && ofIt && done.has(hash)) return { body: { _embedded: { records: done.get(hash)!.payments.flatMap(effects) }, _links: { next: { href: '' } } } };
+    if (hash && !ofIt && done.has(hash)) return { body: { hash, successful: true, ledger: LEDGER + 1, created_at: CLOSED_AT, result_xdr: RESULT } };
     if (hash && refused.has(hash)) return { body: { hash, successful: false, ledger: LEDGER, result_xdr: NO_DESTINATION } };
     const [, account, history] = /^\/accounts\/(G[A-Z2-7]{55})(\/payments)?$/.exec(pathname) ?? [];
     if (!account) return undefined;

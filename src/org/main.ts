@@ -8,7 +8,7 @@ import { splitBatches } from '../core/limits';
 import { TESTNET, USDC, toStroops } from '../core/network';
 import { nextSetupStep, runSetupStep } from '../core/org-setup';
 import { transactionOutcome, TxFailedError, TxUnknownError } from '../core/submit';
-import { accountExists, rpcServer } from '../core/testnet';
+import { accountExists, horizonTransaction, rpcServer } from '../core/testnet';
 import { PRODUCT_NAME } from '../core/brand';
 import { readQrFrame } from '../recipient/qr-scan';
 import { pointAt, stopPointing } from '../shared/pointer';
@@ -59,10 +59,11 @@ import {
   type RegistrationSource,
   type TokenProblem,
 } from './model';
+import { countPayments, paymentReport, reportFileName } from './payment-report';
 import { batchTitle, copy, fill } from './strings';
 import { practicePhone } from './practice';
 import { PanelStorage } from './storage';
-import { drawPanel, initialUi, onlyOne, phonesTurn, screenOf, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type View } from './view';
+import { drawPanel, initialUi, onlyOne, phonesTurn, screenOf, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type Ui, type View } from './view';
 
 const POLL_MS = 3_000;
 /** The second tap of a double tap comes within half a second. */
@@ -591,6 +592,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const org = state!;
     return enqueue(org, async () => {
       ui.recovery = undefined;
+      // What was said about the last export is no longer about every payment.
+      if (ui.report !== 'reading') ui.report = undefined;
       const { prepared, pending } = await prepareWrite(contractId(), keys(), request);
       if (!current(org) || !set({ ...state!, pending })) throw new Error(copy.storageError);
       ui.submitting = true;
@@ -863,6 +866,29 @@ function start(root: HTMLElement, config: PanelConfig): void {
     }
   }
 
+  async function exportPayments(): Promise<void> {
+    if (!state || ui.report === 'reading') return;
+    const org = state;
+    ui.report = 'reading';
+    render();
+    let report: Ui['report'];
+    try {
+      const url = URL.createObjectURL(new Blob([await paymentReport(org, horizonTransaction)], { type: 'text/csv' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = reportFileName(new Date());
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      const count = countPayments(org);
+      report = { text: fill(count === 1 ? copy.exportDone.one : copy.exportDone.other, { count }), kind: 'status' };
+    } catch {
+      report = { text: copy.exportFailed, kind: 'alert' };
+    }
+    if (!current(org)) return;
+    ui.report = report;
+    render();
+  }
+
   // ---------------------------------------------------------------- comparison
 
   function compareRegistration() {
@@ -1065,6 +1091,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     },
     confirmUnbind: (r) => void confirmUnbind(r),
+    exportPayments: () => void exportPayments(),
     compareTarget(r) {
       ui.compareTarget = r;
       ui.compareError = undefined;

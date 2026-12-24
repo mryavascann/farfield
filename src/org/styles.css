@@ -487,6 +487,10 @@ details.paid { padding-top: 0; border-top: 0; }
 .unit { margin: 0.15em 14px 0 8px; font-size: 1.35rem; }
 .tranche button { min-height: 52px; }
 
+.export { display: flex; flex-wrap: wrap; align-items: center; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--line); }
+.export .hint { flex: 1 1 15em; margin: 6px 0 6px 18px; }
+.export .loading, .export .notice { flex: 1 0 100%; margin: 12px 0 0; }
+
 .results { margin-top: 18px; }
 .result { padding: 10px 0; }
 .result .notice { margin: 8px 0 0; }
@@ -677,6 +681,8 @@ details.paid { padding-top: 0; border-top: 0; }
   .paid-people > li { display: block; }
   .tranche { margin: 6px 0; }
   .tranche button { flex: 1 1 auto; }
+  .export button { width: 100%; }
+  .export .hint { margin-left: 0; }
   .verdict, .with-phone .verdict { font-size: 25vw; overflow-wrap: break-word; overflow-wrap: anywhere; white-space: normal; }
   .ready-table, .ready-table tbody { display: block; }
   .ready-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
