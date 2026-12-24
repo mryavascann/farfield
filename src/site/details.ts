@@ -6,8 +6,8 @@
 import evidence from '../../docs/evidence.json';
 import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
 import { TESTNET } from '../core/network';
-import { copy as phoneCopy } from '../recipient/strings';
-import { AI_LABEL, APP_PAGE, escape, ext, foot, topBar, txLink } from './html';
+import { copy as phoneCopy, strings as phoneLanguages } from '../recipient/strings';
+import { AI_LABEL, APP_PAGE, escape, ext, foot, REPORT_PAGE, topBar, txLink } from './html';
 import { headOf, type SiteInput } from './page';
 import { APPROVE } from './visit';
 
@@ -34,6 +34,23 @@ export const EVIDENCE_TXS = [
   { result: 'Refused', label: 'A plain payment to a new address fails with op_no_destination', ...tx.todayFailed },
   { result: 'Opened', label: 'Farfield opens that same address and pays 1 USDC', ...tx.todayOpened },
   { result: 'Refused', label: 'The network refuses a repeat payment for the same tranche', ...tx['rejection.a'] },
+] as const;
+
+/** What anybody can check now, each with the one thing that shows it. */
+const WORKS = [
+  [`Sign-up with no signal, in ${Object.keys(phoneLanguages).length} languages`, '<a href="recipient.html">Open the page</a>'],
+  ['Account, trustline and first payment in one transaction', txLink(tx.opening.url, tx.opening.hash)],
+  ['29 people opened and paid together', txLink(tx.batch29.url, tx.batch29.hash)],
+  ['Later payments without a new signature', txLink(tx.nextTranche.url, tx.nextTranche.hash)],
+  ['Payment report as a CSV file', `<a href="${REPORT_PAGE}">See an example</a>`],
+  ['Cash-out through the SDF test anchor', txLink(tx.cashOut.url, tx.cashOut.hash)],
+] as const;
+/** The roadmap of the README, word for word. */
+const NEXT = [
+  ['Mainnet pilot', 'With a programme partner and an independent security review, test registration and first payments in the field.'],
+  ['Local cash collection', 'With an agreement and tested withdrawal flow through a local anchor or MoneyGram, recipients could collect cash near home.'],
+  ['Kreyòl', 'Have local speakers review the registration and recovery screens so recipients can use them in their own language.'],
+  ['CSV and Kobo', 'Map and validate programme numbers before import so officers can reuse existing lists without retyping them.'],
 ] as const;
 
 /** Local Wi-Fi keeps on one line. */
@@ -82,7 +99,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
         <li><h2>Pay</h2><p>The programme manager, back online.</p>
           ${more('What is sent', `<p>One Stellar transaction opens her account and pays her. She paid nothing and signed nothing new. Once online, a recipient page opened from this site shows the payment by itself. After the field setup, <a href="recipient.html">open it here</a> and choose <b>${phoneCopy.restore}</b>. The next payment needs no visit.</p>`)}</li>
       </ol>
-      <nav class="contents" aria-label="Contents"><a href="#signal">Why</a><a href="#account">Her account</a><a href="#programmes">For programmes</a><a href="#ledger">On the ledger</a><a href="#try">Try it</a><a href="#tech">Technical</a><a href="${RECORDED_PAGE}">Recorded run</a></nav>
+      <nav class="contents" aria-label="Contents"><a href="#signal">Why</a><a href="#account">Her account</a><a href="#programmes">For programmes</a><a href="#ledger">On the ledger</a><a href="#try">Try it</a><a href="#today">Works today</a><a href="#tech">Technical</a><a href="${RECORDED_PAGE}">Recorded run</a></nav>
     </section>
 
     <section class="section signal" id="signal" aria-labelledby="signal-title">
@@ -191,6 +208,21 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
       </div>
     </section>
 
+    <section class="section now-next" id="today" aria-labelledby="today-title">
+      <div>
+        <h2 class="display" id="today-title">Works today.</h2>
+        <ul class="works">
+          ${WORKS.map(([what, proof]) => `<li><span>${what}</span>${proof}</li>`).join('\n          ')}
+        </ul>
+      </div>
+      <div class="next" id="roadmap">
+        <h2 class="display">Next.</h2>
+        <ul>
+          ${NEXT.map(([title, text]) => `<li${/[^ -~]/.test(title) ? ' class="spelled"' : ''}><h3>${title}</h3><p>${text}</p></li>`).join('\n          ')}
+        </ul>
+      </div>
+    </section>
+
     <section class="section tech" id="tech" aria-labelledby="tech-title">
       <h2 class="display" id="tech-title">Technical.</h2>
       <div class="opens">
@@ -211,7 +243,6 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
         ${more('For wallets: generate an FF1 token', `<p>The phone authorises <code>USDC_SAC.trust(recipient)</code> with no subcalls. The <code>FF1.</code> token carries a version, network tag, asset contract ID, recipient public key, nonce, expiration ledger and signature. It contains no amount, sender, organisation contract or spending permission.</p>
             <p>Sign the trust call with the recipient’s own key and a recent ledger reference. Encode the 145-byte payload in uppercase base32 without padding, prepend <code>FF1.</code> and show the 236 characters as a registration QR. The officer can scan it, or paste the token under Details in the app’s Register step.</p>${repo ? `
             <p>${ext(`${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet`, 'The token format in full')}</p>` : ''}`, 'wallets')}
-        ${more('Roadmap', '<p>A mainnet pilot would need a programme partner and security review. A local anchor or MoneyGram agreement could let recipients collect cash. Local review of Kreyòl translations and field testing of CSV and Kobo imports would help teams register people in their own language and reuse existing lists.</p>', 'roadmap')}
       </div>
     </section>
     </main>

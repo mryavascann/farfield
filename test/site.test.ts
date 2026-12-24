@@ -5,7 +5,7 @@ import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
 import { PRODUCT_NAME, SITE_URL } from '../src/core/brand';
 import { copy as panelCopy, fill } from '../src/org/strings';
 import { pageMode } from '../src/recipient/config';
-import { copy as phoneCopy } from '../src/recipient/strings';
+import { copy as phoneCopy, strings as phoneStrings } from '../src/recipient/strings';
 import { EVIDENCE_TXS, siteDetailsHtml } from '../src/site/details';
 import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES, siteIndexCsp, siteIndexHtml } from '../src/site/page';
 import type { RecordedRun } from '../src/site/recorded';
@@ -363,7 +363,7 @@ describe('the site', () => {
     expect(intro).toContain(SITE_URL);
     for (const path of ['/org.html', '/recipient.html']) expect(readme).toContain(SITE_URL + path);
     for (const text of [readme, details()]) {
-      expect(text).toContain('Roadmap');
+      expect(text).toMatch(/roadmap/i);
       expect(text).toContain('Mocked');
       expect(text).toContain('≈0.17 XLM');
       expect(text).toMatch(/≈0\.00\d XLM/);
@@ -381,6 +381,27 @@ describe('the site', () => {
     }
   });
 
+  it('says what works today, each line with its proof, and what comes next in the words of the README', () => {
+    const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+    const section = details('https://example.org/farfield').split('id="today"')[1]!.split('</section>')[0]!;
+    const [today, next] = section.split('id="roadmap"') as [string, string];
+    const lines = [...today.matchAll(/<li>([\s\S]*?)<\/li>/g)].map(([, line]) => line!);
+    expect(lines.length).toBeGreaterThan(3);
+    expect(lines.length).toBeLessThanOrEqual(6);
+    for (const line of lines) {
+      const targets = [...line.matchAll(/<a href="([^"]+)"/g)].map(([, href]) => href!);
+      expect(targets, line).toHaveLength(1);
+      expect(targets[0], line).toMatch(/^(?:recipient|report)\.html$|^https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}$/);
+    }
+    expect(words(today)).toContain(`${Object.keys(phoneStrings).length} languages`);
+    const roadmap = [...readme.split('## Roadmap\n')[1]!.split('\n## ')[0]!.matchAll(/^- \*\*(.+?)\.\*\* (.+)$/gm)].map(([, title, text]) => [title, text]);
+    expect(roadmap).toHaveLength(4);
+    expect([...next.matchAll(/<li[^>]*><h3>([^<]+)<\/h3><p>([^<]+)<\/p><\/li>/g)].map(([, title, text]) => [title, text])).toEqual(roadmap);
+    // No dates and no promises.
+    expect(words(section)).not.toMatch(/coming soon|20\d\d|\bsoon\b/i);
+    expect(details().split('class="contents"')[1]!.split('</nav>')[0]).toContain('href="#today"');
+  });
+
   it('links only transactions recorded in the evidence file', () => {
     const evidence = readFileSync(resolve(root, 'docs/EVIDENCE.md'), 'utf8');
     for (const tx of EVIDENCE_TXS) expect(evidence, tx.label).toContain(tx.hash);
@@ -391,7 +412,7 @@ describe('the site', () => {
     const batch = JSON.parse(readFileSync(resolve(root, 'docs/measurements/batch.json'), 'utf8'));
     const html = details();
     const hashes = [...new Set([...html.matchAll(/\b[a-f0-9]{64}\b/g)].map(([hash]) => hash))];
-    const keys = ['opening', 'nextTranche', 'todayFailed', 'todayOpened', 'rejection.a'];
+    const keys = ['opening', 'nextTranche', 'todayFailed', 'todayOpened', 'rejection.a', 'cashOut'];
     expect(hashes.sort()).toEqual([...keys.map((key) => transactions[key].hash), batch.real.hash, story.refused.hash, story.paid.hash].sort());
     expect(html).toContain(transactions.opening.feeStroops.toLocaleString('en-US'));
     for (const name of ['page.ts', 'details.ts', 'visit.ts', 'story.ts']) expect(read(name)).not.toMatch(/[a-f0-9]{64}/);
