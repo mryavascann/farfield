@@ -100,7 +100,7 @@ describe('hosted offline build', () => {
     await mkdir(resolve(again, 'img/own'), { recursive: true });
     for (const name of ['img/shot-old.webp', 'old.html', 'img/own/kept.txt', '.kept']) await writeFile(resolve(again, name), 'old');
     await buildSite(again, reference);
-    const pages = ['index.html', 'details.html', 'recorded.html', 'org.html', 'recipient.html', 'sw.js', 'manifest.webmanifest', 'disburser.wasm', 'icon-192.png', 'icon-512.png'];
+    const pages = ['index.html', 'details.html', 'recorded.html', 'report.html', 'farfield-payments-2026-12-24.csv', 'org.html', 'recipient.html', 'sw.js', 'manifest.webmanifest', 'disburser.wasm', 'icon-192.png', 'icon-512.png'];
     expect((await readdir(again)).sort()).toEqual([...pages, 'img', '.kept'].sort());
     expect((await readdir(resolve(again, 'img'))).sort()).toEqual([...SITE_IMAGES, 'own'].sort());
   }, 60_000);

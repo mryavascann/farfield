@@ -47,7 +47,7 @@ About two minutes on the hosted site. The app has three steps: **Register**, **A
 3. The app goes on by itself. Match the four digits and choose **Approve**. An example programme number is filled in.
 4. Choose **Pay 37.42 USDC**. The balance appears on the practice phone by itself. **Pay again** sends the next payment.
 
-Once somebody is paid, **Export payments (CSV)** gives the organisation [one row per payment](docs/TRYING.md#export-the-payments), with its time read from the ledger.
+Once somebody is paid, **Export payments (CSV)** gives the organisation [one row per payment](docs/TRYING.md#export-the-payments), with its time read from the ledger. See [an example report](https://www.farfield.cash/report.html): fictional people, real testnet transactions.
 
 Before you pay, **See why a plain payment fails** shows the difference on the ledger: **Send a plain USDC payment** is refused, and **Open and pay in one transaction** then opens the same address and pays it.
 

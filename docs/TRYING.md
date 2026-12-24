@@ -78,6 +78,8 @@ The first seven columns have the names used by the Stellar Disbursement Platform
 
 The file links programme numbers to public addresses. Keep it private.
 
+The [example report](https://www.farfield.cash/report.html) shows the same file for eight fictional households on testnet. `npm run evidence:verify` checks its transactions, and `npm run example:programme` runs a programme like it.
+
 ## A second person in the same browser
 
 On the hosted site, once the panel has the first registration, the recipient page offers **Register another person (demo)** while the panel is open in another tab. The first person's key stays where it is: **Back to the first person** returns to it, and both people are still there after the tab is closed and opened again. It is offered only where a panel in the same browser has answered, and never on the kiosk page.
