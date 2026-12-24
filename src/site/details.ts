@@ -7,7 +7,7 @@ import evidence from '../../docs/evidence.json';
 import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
 import { TESTNET } from '../core/network';
 import { copy as phoneCopy, strings as phoneLanguages } from '../recipient/strings';
-import { AI_LABEL, APP_PAGE, escape, ext, foot, REPORT_PAGE, topBar, txLink } from './html';
+import { AI_LABEL, APP_PAGE, escape, ext, foot, REPORT_PAGE, short, topBar, txLink } from './html';
 import { headOf, type SiteInput } from './page';
 import { APPROVE } from './visit';
 
@@ -36,14 +36,17 @@ export const EVIDENCE_TXS = [
   { result: 'Refused', label: 'The network refuses a repeat payment for the same tranche', ...tx['rejection.a'] },
 ] as const;
 
+/** A line that a transaction shows: the link says what it opens, and to a screen reader also for which line. */
+const shownBy = (what: string, { url, hash }: { url: string; hash: string }) =>
+  [what, `<a href="${escape(url)}" title="Transaction ${short(hash)}" rel="noopener noreferrer">See the transaction<span class="visually-hidden">: ${what}</span></a>`] as const;
 /** What anybody can check now, each with the one thing that shows it. */
 const WORKS = [
   [`Sign-up with no signal, in ${Object.keys(phoneLanguages).length} languages`, '<a href="recipient.html">Open the page</a>'],
-  ['Account, trustline and first payment in one transaction', txLink(tx.opening.url, tx.opening.hash)],
-  ['29 accounts opened and paid together', txLink(tx.batch29.url, tx.batch29.hash)],
-  ['Later payments without a new signature from the recipient', txLink(tx.nextTranche.url, tx.nextTranche.hash)],
+  shownBy('Account, trustline and first payment in one transaction', tx.opening),
+  shownBy('29 accounts opened and paid together', tx.batch29),
+  shownBy('Later payments without a new signature from the recipient', tx.nextTranche),
   ['Payment report as a CSV file', `<a href="${REPORT_PAGE}">See an example</a>`],
-  ['Cash-out payment to the SDF test anchor', txLink(tx.cashOut.url, tx.cashOut.hash)],
+  shownBy('Cash-out payment to the SDF test anchor', tx.cashOut),
 ] as const;
 /** The roadmap of the README, word for word. */
 const NEXT = [

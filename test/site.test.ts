@@ -397,7 +397,12 @@ describe('the site', () => {
     expect(words(today)).toContain('On the Stellar test network.');
     const { transactions } = JSON.parse(readFileSync(resolve(root, 'docs/evidence.json'), 'utf8'));
     for (const [says, key] of [['Account, trustline', 'opening'], ['29 accounts', 'batch29'], ['Later payments', 'nextTranche'], ['Cash-out payment', 'cashOut']] as const) {
-      expect(lines.find((line) => line.includes(says)), says).toContain(transactions[key].hash);
+      const line = lines.find((text) => text.includes(says))!;
+      expect(line, says).toContain(transactions[key].hash);
+      // No bare number: the link says what it opens, and to a screen reader also for which line.
+      const what = line.match(/^<span>([^<]+)</)![1]!;
+      expect(line).toContain(`>See the transaction<span class="visually-hidden">: ${what}</span></a>`);
+      expect(words(line)).not.toMatch(/[0-9a-f]{6}/);
     }
     const roadmap = [...readme.split('## Roadmap\n')[1]!.split('\n## ')[0]!.matchAll(/^- \*\*(.+?)\.\*\* (.+)$/gm)].map(([, title, text]) => [title, text]);
     expect(roadmap).toHaveLength(4);
