@@ -346,6 +346,28 @@ visit.addEventListener('click', (event) => {
   else goStill(to, byKeys);
 });
 
+/** From the last scene the page glides on to the doors; from any other it is there at once. */
+for (const link of all('a[href="#use"]')) link.addEventListener('click', (event) => {
+  if (!live) return;
+  event.preventDefault();
+  if (event.timeStamp - pressed < 450 || (held && !event.detail)) return;
+  pressed = event.timeStamp;
+  if (step === LAST && spot === 'story') goToDoors();
+  else {
+    leave();
+    showOnly(LAST);
+    clearTimeout(arrival);
+    spot = 'doors';
+    jump(threshold());
+  }
+  // The next key goes on from here, to the first door.
+  one('#use-title').focus({ preventScroll: true });
+});
+// They arrive under the finger: what was meant for the button before opens none of them.
+doors.addEventListener('click', (event) => {
+  if (live && (gliding || event.timeStamp - pressed < 450)) event.preventDefault();
+}, true);
+
 /* ---------------------------------------------------------------- one of the two, by the window */
 
 const fits = () => !calm.matches && document.documentElement.clientHeight >= (tall.matches ? 600 : 500);

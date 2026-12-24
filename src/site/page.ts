@@ -88,11 +88,11 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
 
     <section class="use" id="use" aria-labelledby="use-title">
       <div class="use-head">
-        <h2 class="display" id="use-title">Now use it.</h2>
-        <p class="real">The demo ends here. Below is the working app, on the Stellar test network.</p>
+        <h2 class="display" id="use-title" tabindex="-1">Now use it.</h2>
+        <p class="real">The demo ends here. Choose your role. The app works on the Stellar test network.</p>
       </div>
       <div class="doors">
-        <a class="door door-team" href="${APP_PAGE}">
+        <a class="door door-team" href="${APP_PAGE}#register">
           <img src="img/team-table.webp" width="1760" height="1181" loading="lazy" alt="A wooden table on a shaded veranda with a stack of blank forms, a pen, a small white Wi-Fi router and a closed laptop.">
           <span class="name">I run a programme</span>
           <span class="does">Register people, approve and pay.</span>

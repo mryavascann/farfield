@@ -41,8 +41,8 @@ ul { list-style: none; }
 .how:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
 .bar .button { display: inline-flex; flex-direction: column; justify-content: center; min-height: 46px; margin-left: clamp(14px, 2vw, 30px); padding: 7px 18px; font-size: 17px; white-space: nowrap; }
 .button small { margin-top: 4px; font-size: 13px; font-weight: 700; line-height: 1; }
-/* The story is over: there is nothing left to skip. */
-.bar[data-step="6"] small { display: none; }
+/* The story is over: there is nothing left to skip, and the way on is in the page. */
+.bar[data-step="6"] .button { display: none; }
 .bar.filled { --bar-left: var(--c2) !important; --bar-right: var(--c2) !important; background: var(--c1); transition-duration: 0.12s; }
 
 .button { display: inline-block; padding: 20px 26px; border: 0; border-radius: var(--radius); background: var(--c3); color: var(--c2); font: 800 clamp(19px, 1.3vw, 25px)/1 var(--font-body); text-align: center; text-decoration: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color 0.2s; }

@@ -149,6 +149,20 @@ it('draws an error box only when there is an error to read', async () => {
   expect(browser.refused).toEqual([]);
 });
 
+it('begins at the first step for whoever comes from the end of the demo, also when somebody still waits from the last visit', async () => {
+  const { state } = await withRegistration(organisation());
+  await browser.pages[0]!.goto(`${origin}/index.html`);
+  const door = await browser.pages[0]!.run(() => document.querySelector('.door-team')!.getAttribute('href')!);
+  await openPanel(state, door);
+  expect(await title()).toBe(copy.registerTitle);
+  expect(await panel.run(() => document.querySelector('.panel-steps [aria-current="step"]')!.id)).toBe('step-register');
+  // The one from before is a step further, and counted there.
+  expect(await panel.run(() => document.querySelector('#step-approve')!.textContent)).toContain('1 waiting');
+  // The first visit has the start before it, and then the same step.
+  await openPanel(null, door);
+  expect(await title()).toBe(copy.startTitle.join(' '));
+});
+
 it('approves one person per decision, not per double click or held key', async () => {
   let state = organisation();
   const people: string[] = [];

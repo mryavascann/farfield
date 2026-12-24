@@ -121,7 +121,7 @@ describe('the site', () => {
     const html = page();
     const where: Record<string, RegExp> = {
       evening: /role="switch"/, night: /class="create"/, code: /<button class="button"[^>]*data-to="table">Show the officer</, table: /<button class="approve"[^>]*data-to="refused"/,
-      refused: /<button class="button"[^>]*data-to="paid">Pay with Farfield</, paid: /role="switch"/, morning: /<a class="button" href="org\.html">Open the app</,
+      refused: /<button class="button"[^>]*data-to="paid">Pay with Farfield</, paid: /role="switch"/, morning: /<a class="button" href="#use">Now use it yourself</,
     };
     for (const { id, body } of scenes(html)) expect(body, id).toMatch(where[id]!);
     const parts = html.split('<nav class="parts"')[1]!.split('</nav>')[0]!;
@@ -136,18 +136,19 @@ describe('the site', () => {
     const use = end.split('<section class="use" id="use"')[1]!.split('</section>')[0]!;
     expect(use).toContain('Now use it.');
     // The demo and the app are two things, and this is where the one ends and the other begins.
-    expect(words(use)).toContain('The demo ends here. Below is the working app, on the Stellar test network.');
+    expect(words(use)).toContain('The demo ends here. Choose your role. The app works on the Stellar test network.');
     expect([...use.matchAll(/<a class="door[^"]*" href="([^"]+)">[\s\S]*?<span class="name">([^<]+)</g)].map(([, href, name]) => [href, name]))
-      .toEqual([['org.html', 'I run a programme'], ['recorded.html#approve', 'I am the officer'], ['recipient.html', 'I am signing up']]);
+      .toEqual([['org.html#register', 'I run a programme'], ['recorded.html#approve', 'I am the officer'], ['recipient.html', 'I am signing up']]);
     // The officer's step needs somebody who has just registered, so that door says that it shows a recording.
     expect(words(use.split('href="recorded.html#approve"')[1]!.split('</a>')[0]!)).toMatch(/recorded example/i);
     expect(use).toMatch(/href="report\.html">See an example payment report</);
     expect(use).toContain('QR code that opens www.farfield.cash/recipient.html');
     expect(use).toMatch(/href="recorded\.html">Watch the recorded run<[\s\S]*href="details\.html">How it works</);
-    // One way into the app is always in sight.
-    for (const [name, build] of PAGES) expect(build().split('<header')[1]!.split('</header>')[0], name).toMatch(/<a class="button" href="org\.html">Open the app</);
-    // Whoever does not want the story is told so at that button; the details page has no story to skip.
-    expect(html.split('<header')[1]!.split('</header>')[0]).toMatch(/Open the app<small> Skip the demo<\/small><\/a>/);
+    // The details page has a way into the app. The story leads to the doors, also for whoever does not want it: the app opens from there.
+    const top = (from: string) => from.split('<header')[1]!.split('</header>')[0]!;
+    expect(top(details())).toMatch(/<a class="button" href="org\.html">Open the app<\/a>/);
+    expect(top(html)).toMatch(/<a class="button" href="#use">Now use it<small> Skip the demo<\/small><\/a>/);
+    expect(html.split('<section class="use"')[0]).not.toContain('org.html');
     expect(details()).not.toContain('Skip the demo');
     expect(words(html)).not.toMatch(/trustline|claim hash|tranche|op_no_destination|Press the switch|Attest/i);
   });

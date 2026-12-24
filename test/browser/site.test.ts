@@ -134,6 +134,12 @@ const doors = () => page.run(() => {
     top: Math.round(scrollY), left: Math.round(document.documentElement.scrollHeight - innerHeight - scrollY),
   };
 });
+/** The bright buttons that can be seen and pressed in the window, by their words. */
+const bright = () => page.run(() => [...document.querySelectorAll<HTMLElement>('.button')].filter((node) => {
+  const { left, top, width, height } = node.getBoundingClientRect();
+  const hit = width > 0 && document.elementFromPoint(left + width / 2, top + height / 2);
+  return !!hit && (node.contains(hit) || hit.contains(node)) && getComputedStyle(node).visibility === 'visible';
+}).map((node) => node.innerText.trim()));
 const switches = () => page.run(() => [...document.querySelectorAll('.switch')].map((e) => e.getAttribute('aria-checked')));
 const press = async (key: string, code = key, windowsVirtualKeyCode = 13, text?: string, modifiers = 0) => {
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, modifiers, ...(text && { text }) });
@@ -442,7 +448,7 @@ describe('one movement is one step', () => {
 });
 
 describe('the story', () => {
-  it.each([[1440, 900], [390, 844]])('goes on by pressing what the pointer shows at %i × %i', async (width, height) => {
+  it.each([[1536, 730], [390, 844]])('leads by its bright buttons alone to the three ways into the app at %i × %i', async (width, height) => {
     await open(width, height);
     expect(await live()).toBe(true);
     await watchSteps();
@@ -462,10 +468,52 @@ describe('the story', () => {
       await waitStep(index + 1);
     }
     expect(await seen()).toEqual([1, 2, 3, 4, 5, 6]);
-    await until(() => page.run(() => document.querySelectorAll('.press-pointer.seen').length === 1), 'the pointer at the way into the app');
+    // The story ends at the doors and not in the app: nobody would see that there are three of them.
+    await until(() => page.run(() => {
+      const pointers = [...document.querySelectorAll('.press-pointer.seen')];
+      const button = document.querySelector('.scene-morning .button')!.getBoundingClientRect();
+      const tip = pointers[0]?.getBoundingClientRect();
+      return pointers.length === 1 && tip!.left >= button.left - 2 && tip!.left <= button.right + 2 && tip!.top >= button.top - 2 && tip!.top <= button.bottom + 2;
+    }), 'the pointer at the way to the doors');
+    expect(await bright(), 'one thing to press at the end').toEqual(['Now use it yourself']);
     await point('.scene-morning .button');
+    await until(async () => { const { heading } = await doors(); return heading >= 12 && heading < 60 && !(await moving()); }, 'the three doors');
+    await pause(MOVE + 700);
+    expect(await page.run(() => location.pathname)).toBe('/index.html');
+    // All three names and buttons are in the window, and nothing says that one of them is the one to press.
+    expect(await bright()).toEqual(['Open the app', 'See the step', 'Open the page']);
+    expect(await page.run(() => [...document.querySelectorAll('.door .name, .door .button')].filter((node) => { const { top, bottom } = node.getBoundingClientRect(); return top < 0 || bottom > innerHeight; }).length)).toBe(0);
+    expect(await page.run(() => document.querySelectorAll('.press-pointer.seen').length)).toBe(0);
+    await point('.door-team .button');
     await until(() => page.run(() => location.pathname === '/org.html' && document.readyState === 'complete').catch(() => false), 'the app');
     expect(page.errors).toEqual([]);
+  });
+
+  it('does not open a door with the second click of a double click', async () => {
+    await open();
+    await goTo(LAST);
+    await settled();
+    await point('.scene-morning .button', 2);
+    await pause(MOVE + 300);
+    expect(await page.run(() => location.pathname)).toBe('/index.html');
+    expect((await doors()).heading).toBeLessThan(60);
+  });
+
+  it.each([[1536, 730], [390, 844]])('leads past the demo to the same three doors at %i × %i', async (width, height) => {
+    for (const index of [0, 3]) {
+      await open(width, height);
+      await goTo(index);
+      await settled();
+      await point('#bar .button');
+      await until(async () => { const { heading } = await doors(); return heading >= 12 && heading < 60 && !(await moving()); }, `the three doors from step ${index + 1}`);
+      await pause(MOVE);
+      expect(await bright()).toEqual(['Open the app', 'See the step', 'Open the page']);
+      expect(await page.run(() => document.querySelectorAll('.press-pointer.seen').length)).toBe(0);
+      // Back up is the end of the story, and not the step it was left at.
+      await wheel([-120]);
+      await settled();
+      expect(await step()).toBe(LAST);
+    }
   });
 
   it('goes straight to a step from its part of the line, without the steps between', async () => {
@@ -661,7 +709,7 @@ describe('the story', () => {
       expect(link.bottom <= title.top || link.left >= title.right, `${SCENES[index]}: ${JSON.stringify({ link, title })}`).toBe(true);
     }
     await goTo(LAST);
-    expect(await page.run(() => document.querySelector('#bar small')!.getClientRects().length), 'nothing left to skip').toBe(0);
+    expect(await page.run(() => document.querySelector('#bar .button')!.getClientRects().length), 'nothing left to skip').toBe(0);
   });
 
   it('does not skip a scene on a double click or a held key', async () => {
@@ -695,7 +743,13 @@ describe('the story', () => {
       expect.stringMatching(/^no internet\. it still works$/i), expect.stringMatching(/7467$/), expect.stringMatching(/same four digits$/i),
       expect.stringMatching(/^a plain payment is refused$/i), expect.stringMatching(/^one farfield transaction paid$/i), expect.stringMatching(/the money is there$/i),
     ]);
-    expect(await page.run(() => document.activeElement!.getAttribute('href'))).toBe('org.html');
+    expect(await page.run(() => document.activeElement!.getAttribute('href'))).toBe('#use');
+    await enter();
+    await until(async () => (await doors()).heading < 60 && !(await moving()), 'the three doors');
+    // From there the next key goes to the first door.
+    await tab();
+    expect(await page.run(() => document.activeElement!.classList.contains('door-team'))).toBe(true);
+    expect((await doors()).heading).toBeLessThan(60);
   });
 
   it('can be skipped with the first key', async () => {
@@ -831,6 +885,9 @@ describe('without motion or without room', () => {
       await until(async () => (await at()) === next, `${next} after ${selector}`);
       await pause(450);
     }
+    await page.click({ selector: '#morning .button' });
+    await until(() => page.run(() => { const { top } = document.querySelector('#use-title')!.getBoundingClientRect(); return top > 0 && top < innerHeight / 2; }), 'the doors after the last scene');
+    expect(await page.run(() => location.pathname)).toBe('/index.html');
     await page.run(() => scrollTo({ top: 0, behavior: 'instant' }));
     await until(async () => (await switches())[0] === 'false', 'the switch to be off again');
     expect(page.errors).toEqual([]);

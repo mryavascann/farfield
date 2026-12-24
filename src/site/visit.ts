@@ -10,7 +10,7 @@ import { TESTNET } from '../core/network';
 import { copy as panelCopy, fill } from '../org/strings';
 import { createRegistrationQr } from '../recipient/backup';
 import { copy } from '../recipient/strings';
-import { AI_LABEL, APP_PAGE, escape, ext, qrSymbol, sky } from './html';
+import { AI_LABEL, escape, ext, qrSymbol, sky } from './html';
 import type { Story } from './story';
 
 /** The officer's question, the name of that step and what it says afterwards, in the words of the app. */
@@ -195,7 +195,7 @@ export function visitHtml(story: Story): string {
 
       <article class="scene scene-morning" id="morning">
         ${sky('valley-morning', 'Morning in the same valley. Mist lifts from the valley floor.')}
-        ${words('morning', ' dark', `<p class="go"><a class="button" href="${APP_PAGE}">Open the app</a></p>`)}
+        ${words('morning', ' dark', '<p class="go"><a class="button" href="#use">Now use it yourself</a></p>')}
         ${hand(`<div class="phone">
             ${online}
             ${account(story)}

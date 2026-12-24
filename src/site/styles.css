@@ -563,6 +563,7 @@
 .use { --end: 102px; display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(var(--vh) * 100 - var(--bar) - var(--end)); padding: clamp(24px, 2.4vw, 44px) var(--gutter) 0; }
 .end { box-sizing: border-box; min-height: 102px; }
 .use .display { font-size: min(12vw, calc(var(--vh) * 23), 200px); }
+#use-title:focus { outline: 0; box-shadow: none; }
 .use-head { display: flex; flex-wrap: wrap; align-items: flex-end; }
 .use-head .display { margin-right: clamp(28px, 4vw, 76px); }
 .real { max-width: 21em; margin: 10px 0 0; font-size: clamp(18px, 1.5vw, 27px); font-weight: 800; line-height: 1.3; text-wrap: balance; }
@@ -603,7 +604,13 @@
   .door-phone { grid-column: auto; }
   .use .display { font-size: 15.2vw; }
   .doors { grid-template-columns: minmax(0, 1fr); }
-  .door { min-height: 330px; }
+  /* Low enough for all three to be seen at once: that there is a choice is the first thing to see here. */
+  .real { margin-top: 6px; font-size: 17px; }
+  .doors { grid-gap: 12px; margin-top: 14px; }
+  .door { min-height: 176px; padding: 14px 18px 16px; }
+  .door .name { font-size: 32px; }
+  .door .does { margin: 6px 0 12px; font-size: 17px; line-height: 1.25; }
+  .door .button { padding: 14px 20px; }
   .door .qr-card { display: none; }
   .use-foot { display: block; padding: 14px 0 20px; }
 }
