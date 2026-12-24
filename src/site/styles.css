@@ -608,7 +608,8 @@
   .real { margin-top: 6px; font-size: 17px; }
   .doors { grid-gap: 12px; margin-top: 14px; }
   .door { min-height: 176px; padding: 14px 18px 16px; }
-  .door .name { font-size: 32px; }
+  .door .name { font-size: min(32px, 9.3vw); }
+  .door::after { background: linear-gradient(rgba(3, 24, 32, 0.12), rgba(3, 24, 32, 0.74) 34%, rgba(3, 24, 32, 0.9)); }
   .door .does { margin: 6px 0 12px; font-size: 17px; line-height: 1.25; }
   .door .button { padding: 14px 20px; }
   .door .qr-card { display: none; }
