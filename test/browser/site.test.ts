@@ -851,7 +851,7 @@ describe('without motion or without room', () => {
         doors: [...document.querySelectorAll('.door')].filter(drawn).length,
       };
     });
-    expect(found).toEqual({ scenes: 7, wide: 0, presses: 0, notes: 7, doors: 2 });
+    expect(found).toEqual({ scenes: 7, wide: 0, presses: 0, notes: 7, doors: 3 });
     expect(await page.run(audit, 44, PICTURES, TEXT)).toEqual([]);
     await page.goto(`${origin}/details.html`);
     expect(await page.run(() => [...document.querySelectorAll('.needs li, details > summary')].filter((e) => e.getClientRects().length > 0).length)).toBeGreaterThan(18);
