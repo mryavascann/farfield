@@ -110,6 +110,7 @@ table { width: 100%; border-collapse: collapse; }
 
 .now-next { display: grid; grid-template-columns: 7fr 5fr; grid-gap: 48px clamp(40px, 5vw, 96px); align-items: start; background: #fff; }
 .now-next .display { margin-bottom: 0.3em; font-size: min(6vw, 120px); }
+.where { margin: 0 0 18px; font-size: clamp(17.5px, 1.15vw, 23px); font-weight: 700; }
 .works { border-top: 4px solid var(--c2); }
 .works li { display: flex; align-items: center; justify-content: space-between; min-height: clamp(54px, 4vw, 80px); border-bottom: 1px solid var(--line); font-size: clamp(17px, 1.25vw, 22px); font-weight: 800; line-height: 1.32; }
 .works a { flex: none; margin-left: 24px; padding: 12px 0; white-space: nowrap; }

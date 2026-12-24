@@ -627,6 +627,7 @@ it('gives the organisation its payments as a file, a line for each, under the wa
     await panel.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
     await panel.click({ selector: '#export-payments' });
     await panel.waitText(fill(copy.exportDone.other, { count: 2 }));
+    expect(await panel.run(() => document.activeElement?.id)).toBe('export-payments');
     const name = await until(async () => (await readdir(downloads)).find((file) => file.endsWith('.csv')), 'the file');
     expect(name).toMatch(/^farfield-payments-\d{4}-\d\d-\d\d\.csv$/);
     const lines = (await readFile(join(downloads, name), 'utf8')).trim().split('\r\n').slice(1);

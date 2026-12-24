@@ -44,11 +44,11 @@ describe('payment report', () => {
   });
 
   it('keeps every programme number in one cell and out of the reach of spreadsheet formulas', async () => {
-    const numbers = ['Hané "12", kat 3', '=HYPERLINK("http://x.example")', '+905', '-1', '@cmd', 'HH-0001'];
+    const numbers = ['Hané "12", kat 3', '=HYPERLINK("http://x.example")', '+905', '-1', '@cmd', 'HH;=1+1;x', 'HH-0001'];
     const csv = await paymentReport(org(...numbers.map((ref) => person(ref, [paid(A, 1, '1')]))), ledger());
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(rows(csv).slice(1, -1).map((line) => line.slice(0, line.indexOf(',G')))).toEqual([
-      '"Hané ""12"", kat 3"', '"\'=HYPERLINK(""http://x.example"")"', "'+905", "'-1", "'@cmd", 'HH-0001',
+      '"Hané ""12"", kat 3"', '"\'=HYPERLINK(""http://x.example"")"', "'+905", "'-1", "'@cmd", '"HH;=1+1;x"', 'HH-0001',
     ]);
   });
 

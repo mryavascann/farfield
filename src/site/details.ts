@@ -40,10 +40,10 @@ export const EVIDENCE_TXS = [
 const WORKS = [
   [`Sign-up with no signal, in ${Object.keys(phoneLanguages).length} languages`, '<a href="recipient.html">Open the page</a>'],
   ['Account, trustline and first payment in one transaction', txLink(tx.opening.url, tx.opening.hash)],
-  ['29 people opened and paid together', txLink(tx.batch29.url, tx.batch29.hash)],
-  ['Later payments without a new signature', txLink(tx.nextTranche.url, tx.nextTranche.hash)],
+  ['29 accounts opened and paid together', txLink(tx.batch29.url, tx.batch29.hash)],
+  ['Later payments without a new signature from the recipient', txLink(tx.nextTranche.url, tx.nextTranche.hash)],
   ['Payment report as a CSV file', `<a href="${REPORT_PAGE}">See an example</a>`],
-  ['Cash-out through the SDF test anchor', txLink(tx.cashOut.url, tx.cashOut.hash)],
+  ['Cash-out payment to the SDF test anchor', txLink(tx.cashOut.url, tx.cashOut.hash)],
 ] as const;
 /** The roadmap of the README, word for word. */
 const NEXT = [
@@ -211,6 +211,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
     <section class="section now-next" id="today" aria-labelledby="today-title">
       <div>
         <h2 class="display" id="today-title">Works today.</h2>
+        <p class="where">On the Stellar test network.</p>
         <ul class="works">
           ${WORKS.map(([what, proof]) => `<li><span>${what}</span>${proof}</li>`).join('\n          ')}
         </ul>

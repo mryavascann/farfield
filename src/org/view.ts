@@ -1042,7 +1042,10 @@ function drawCounters(vm: ViewModel, h: Handlers): HTMLElement {
 /** The payments as a file, for the organisation's own accounts. */
 function drawExport({ report }: Ui, h: Handlers): HTMLElement {
   const box = el('div', undefined, 'export');
-  box.append(btn(copy.exportPayments, h.exportPayments, { id: 'export-payments', disabled: report === 'reading' }), para(copy.exportNote, undefined, 'hint'));
+  const button = btn(copy.exportPayments, h.exportPayments, { id: 'export-payments' });
+  // Not `disabled`, which would take the keyboard away from it.
+  if (report === 'reading') button.setAttribute('aria-disabled', 'true');
+  box.append(button, para(copy.exportNote, undefined, 'hint'));
   if (report === 'reading') box.append(para(copy.exportReading, 'status', 'hint loading'));
   else if (report) box.append(notice(report)!);
   return box;

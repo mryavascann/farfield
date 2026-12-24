@@ -95,6 +95,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   function set(next: OrgState): boolean {
     if (!storage.save(next)) return false;
+    // A transaction that starts or ends makes what was said about the last export out of date.
+    if (next.pending !== state?.pending && ui.report !== 'reading') ui.report = undefined;
     state = next;
     return true;
   }
@@ -592,8 +594,6 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const org = state!;
     return enqueue(org, async () => {
       ui.recovery = undefined;
-      // What was said about the last export is no longer about every payment.
-      if (ui.report !== 'reading') ui.report = undefined;
       const { prepared, pending } = await prepareWrite(contractId(), keys(), request);
       if (!current(org) || !set({ ...state!, pending })) throw new Error(copy.storageError);
       ui.submitting = true;
@@ -869,22 +869,31 @@ function start(root: HTMLElement, config: PanelConfig): void {
   async function exportPayments(): Promise<void> {
     if (!state || ui.report === 'reading') return;
     const org = state;
-    ui.report = 'reading';
+    const count = countPayments(org);
+    // A payment whose outcome is open, or one that came in while the others were read, would be missing from the file.
+    const complete = () => !state?.pending && countPayments(state!) === count;
+    ui.report = complete() ? 'reading' : { text: copy.exportBusy, kind: 'alert' };
     render();
+    if (ui.report !== 'reading') return;
     let report: Ui['report'];
     try {
-      const url = URL.createObjectURL(new Blob([await paymentReport(org, horizonTransaction)], { type: 'text/csv' }));
+      const csv = await paymentReport(org, horizonTransaction);
+      if (!current(org)) {
+        ui.report = undefined;
+        render();
+        return;
+      }
+      if (!complete()) throw new Error(copy.exportBusy);
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
       const link = document.createElement('a');
       link.href = url;
       link.download = reportFileName(new Date());
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      const count = countPayments(org);
       report = { text: fill(count === 1 ? copy.exportDone.one : copy.exportDone.other, { count }), kind: 'status' };
     } catch {
-      report = { text: copy.exportFailed, kind: 'alert' };
+      report = !current(org) ? undefined : { text: complete() ? copy.exportFailed : copy.exportBusy, kind: 'alert' };
     }
-    if (!current(org)) return;
     ui.report = report;
     render();
   }

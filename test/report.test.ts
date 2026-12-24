@@ -81,6 +81,7 @@ describe('the example report', () => {
     const html = await page();
     const rows = [...html.split('<tbody>')[1]!.split('</tbody>')[0]!.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) => row!);
     expect(rows).toHaveLength(lines.length);
+    expect(html).toContain('Ledger closed (UTC)');
     for (const [index, [ref, address, amount, , , hash, , tranche, closedAt]] of lines.entries()) {
       const row = rows[index]!;
       expect(row).toContain(ref);
@@ -88,6 +89,8 @@ describe('the example report', () => {
       expect(row).toContain(`>${Number(amount).toFixed(2)}<`);
       expect(row).toContain(tranche === '1' ? 'First' : 'Second');
       expect(row).toContain(`datetime="${closedAt}"`);
+      // The time that is read is the ledger's too, wherever the build runs.
+      expect(row).toContain(`>24 Dec, ${closedAt!.slice(11, 19)}<`);
       expect(row).toContain(`href="${TESTNET.explorerTxBase}${hash}"`);
     }
     expect(html).toContain(`href="${report.fileName}" download`);

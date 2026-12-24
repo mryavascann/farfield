@@ -72,13 +72,13 @@ The comparison needs someone who is approved and not paid yet, so open it before
 
 ## Export the payments
 
-Once somebody is paid, choose **Export payments (CSV)** at the foot of the **Pay** step. The app looks up every payment on Horizon and writes one row for each. If any payment cannot be read, it makes no file.
+Once somebody is paid, choose **Export payments (CSV)** at the foot of the **Pay** step. The app looks up every payment on Horizon and writes one row for each. If any payment cannot be read, or a transaction is still being confirmed, it makes no file.
 
 The first seven columns have the names used by the Stellar Disbursement Platform's payment export: `Receiver.ExternalID` (the programme number), `ReceiverWallet.Address`, `Amount`, `Asset.Code`, `Asset.Issuer`, `StellarTransactionID` and `Status`. `Tranche` and `LedgerClosedAt` are added. The programme number and amount come from the app; success and time come from the ledger. People opened in one batch share a transaction ID, so the ID and the address together identify a row.
 
 The file links programme numbers to public addresses. Keep it private.
 
-The [example report](https://www.farfield.cash/report.html) shows the same file for eight fictional households on testnet. `npm run evidence:verify` checks its transactions, and `npm run example:programme` runs a programme like it.
+The [example report](https://www.farfield.cash/report.html) shows the same file for eight fictional households on testnet. `npm run evidence:verify` checks its transactions, and `npm run example:programme` runs a programme like it. That command replaces `src/site/example-programme.json`; run `npm run evidence:freeze` after it to keep the new ledger records.
 
 ## A second person in the same browser
 

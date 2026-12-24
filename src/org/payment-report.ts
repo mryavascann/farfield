@@ -25,10 +25,10 @@ const COLUMNS = [
 ];
 const READS_AT_ONCE = 5;
 
-/** Spreadsheets run a cell that starts like a formula, so such a programme number gets a leading apostrophe. */
+/** Spreadsheets run a cell that starts like a formula, so such a programme number gets a leading apostrophe. Some split cells at a semicolon. */
 function cell(value: string): string {
   const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  return /[",;\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
 async function closingTimes(hashes: string[], read: (hash: string) => Promise<LedgerRecord>): Promise<Map<string, string>> {

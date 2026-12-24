@@ -446,7 +446,10 @@ it('exports the payments only when every one can be read from the ledger', async
   }));
   fake.horizon.mockRejectedValueOnce(Error('Horizon 503'));
   p.h.exportPayments();
-  expect(p.field('export-payments')?.disabled).toBe(true);
+  expect(p.text()).toContain(copy.exportReading);
+  // Pressed again while it reads: nothing starts anew.
+  p.h.exportPayments();
+  expect(fake.horizon).toHaveBeenCalledOnce();
   await tick();
   expect(files).toHaveLength(0);
   expect(p.text()).toContain(copy.exportFailed);
@@ -457,7 +460,46 @@ it('exports the payments only when every one can be read from the ledger', async
   expect(await files[0]!.text()).toContain(`${id.slice(0, 5)},${who},1.0000000,USDC`);
   expect(p.text()).toMatch(/1 payment exported/i);
   expect(p.text()).not.toContain(copy.exportFailed);
-  expect(p.field('export-payments')?.disabled).toBe(false);
+  // The next payment makes that sentence old.
+  p.h.payTranche(who);
+  await tick();
+  expect(p.saved().registrations[0]!.payments).toHaveLength(2);
+  expect(p.text()).not.toMatch(/1 payment exported/i);
+});
+
+it.each(['a lost answer', 'a new payment', 'another tab'])('makes no file that would leave a payment out (%s)', async (what) => {
+  const p = await boot(await org(true));
+  const made = vi.fn(() => 'blob:report');
+  vi.stubGlobal('URL', Object.assign(class extends URL {}, { createObjectURL: made, revokeObjectURL() {} }));
+  const record = { hash: 'd'.repeat(64), successful: true, created_at: '2026-12-22T09:01:00Z' };
+  if (what === 'a lost answer') {
+    fake.submit.mockRejectedValueOnce(Error('lost response'));
+    p.h.payTranche(who);
+    await tick();
+    expect(p.saved().pending).toBeDefined();
+    p.h.exportPayments();
+    await tick();
+    expect(fake.horizon).not.toHaveBeenCalled();
+    expect(p.text()).toContain(copy.exportBusy);
+    fake.lookup.mockResolvedValue({ status: 'SUCCESS', txHash: hash, ledger: 111 });
+    p.h.refresh();
+    await tick();
+    expect(p.saved().pending).toBeUndefined();
+    expect(p.text()).not.toContain(copy.exportBusy);
+  } else {
+    let answer!: (value: typeof record) => void;
+    fake.horizon.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    p.h.exportPayments();
+    if (what === 'a new payment') p.h.payTranche(who);
+    else p.data.set(STORAGE_KEY, JSON.stringify(recordPayment(p.saved(), who, { hash, kind: 'tranche', amount: '5', tranche: 2, at: now })));
+    await tick();
+    expect(p.saved().registrations[0]!.payments).toHaveLength(2);
+    answer(record);
+    await tick();
+    if (what === 'a new payment') expect(p.text()).toContain(copy.exportBusy);
+  }
+  expect(made).not.toHaveBeenCalled();
+  expect(p.text()).not.toMatch(/payments? exported/i);
 });
 
 it('offers the export once somebody is paid, and never as the thing to press', async () => {

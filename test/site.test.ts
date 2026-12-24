@@ -394,6 +394,11 @@ describe('the site', () => {
       expect(targets[0], line).toMatch(/^(?:recipient|report)\.html$|^https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}$/);
     }
     expect(words(today)).toContain(`${Object.keys(phoneStrings).length} languages`);
+    expect(words(today)).toContain('On the Stellar test network.');
+    const { transactions } = JSON.parse(readFileSync(resolve(root, 'docs/evidence.json'), 'utf8'));
+    for (const [says, key] of [['Account, trustline', 'opening'], ['29 accounts', 'batch29'], ['Later payments', 'nextTranche'], ['Cash-out payment', 'cashOut']] as const) {
+      expect(lines.find((line) => line.includes(says)), says).toContain(transactions[key].hash);
+    }
     const roadmap = [...readme.split('## Roadmap\n')[1]!.split('\n## ')[0]!.matchAll(/^- \*\*(.+?)\.\*\* (.+)$/gm)].map(([, title, text]) => [title, text]);
     expect(roadmap).toHaveLength(4);
     expect([...next.matchAll(/<li[^>]*><h3>([^<]+)<\/h3><p>([^<]+)<\/p><\/li>/g)].map(([, title, text]) => [title, text])).toEqual(roadmap);

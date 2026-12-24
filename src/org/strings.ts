@@ -223,6 +223,7 @@ export const strings = {
     exportNote: 'The file links programme numbers to addresses. Keep it private.',
     exportReading: 'Reading each payment from the ledger…',
     exportDone: { one: '{count} payment exported.', other: '{count} payments exported.' },
+    exportBusy: 'A transaction was still on its way, so no file was made. Export again once it is confirmed.',
     exportFailed: 'Could not read every payment from the ledger, so no file was made. Try again.',
     lastOpening: 'First payment: ',
     lastTranche: 'Payment {tranche}: ',

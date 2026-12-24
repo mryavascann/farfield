@@ -245,7 +245,7 @@ button:active { transform: translateY(1px); }
 .danger { border-color: var(--err); background: var(--err); color: #fff; }
 .danger:hover { background: var(--c2); border-color: var(--c2); }
 
-button:disabled, button:disabled:hover {
+button:disabled, button:disabled:hover, button[aria-disabled="true"], button[aria-disabled="true"]:hover {
   border-color: var(--line);
   background: var(--c1);
   color: var(--muted);
