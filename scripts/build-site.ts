@@ -1,6 +1,6 @@
 /**
  * Static demo site in site/: index.html (the story), details.html (everything behind it), org.html
- * (organisation panel), recipient.html, disburser.wasm, the pages' images, and the offline app files.
+ * (organisation panel), recipient.html, report.html (an example payment report with its CSV file), disburser.wasm, the pages' images, and the offline app files.
  * Relative links only. Pages carry a CSP meta tag that allows the test-network services they call.
  */
 import { createHash } from 'node:crypto';
@@ -15,9 +15,11 @@ import { TEST_ANCHOR, TESTNET, USDC, testnetConnectSources } from '../src/core/n
 import { wasmSha256Hex } from '../src/core/org-setup';
 import { testnetPanelConfig } from '../src/org/config';
 import { siteDetailsHtml } from '../src/site/details';
-import { DETAILS_PAGE } from '../src/site/html';
+import { DETAILS_PAGE, REPORT_PAGE } from '../src/site/html';
 import { DETAILS_IMAGES, LARGE_IMAGES, PHONE_IMAGES, siteIndexCsp, siteIndexHtml, type SiteInput } from '../src/site/page';
 import { recordedRunHtml, type RecordedRun } from '../src/site/recorded';
+import { reportHtml } from '../src/site/report';
+import { reportFacts, type ExampleProgramme, type ReportFacts } from '../src/site/report-facts';
 import { storyFacts } from '../src/site/story';
 import { checkFrozen, readFrozen } from './lib/frozen';
 import { assertOutputFolder } from './lib/output-folder';
@@ -100,6 +102,12 @@ async function indexHtml(): Promise<string> {
 async function recordedHtml(): Promise<string> {
   const [styles, script, run] = await Promise.all([styleSheets('base.css', 'recorded.css'), source('recorded-page.js'), recordedRun()]);
   return recordedRunHtml({ run, outcome, styles, script, repoUrl: REPO_URL });
+}
+
+async function exampleReport(): Promise<{ report: ReportFacts; html: string }> {
+  const [styles, programme] = await Promise.all([styleSheets('base.css', 'common.css', 'report.css'), source('example-programme.json')]);
+  const report = await reportFacts(JSON.parse(programme) as ExampleProgramme, outcome);
+  return { report, html: reportHtml({ styles, repoUrl: REPO_URL, report }) };
 }
 
 function pngChunk(type: string, data: Buffer): Buffer {
@@ -211,6 +219,9 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
   // After the service worker, so a phone does not store them for offline use.
   files.set(RECORDED_PAGE, await recordedHtml());
   files.set(DETAILS_PAGE, await storyPage(siteDetailsHtml, 'details.css', 'details-page.ts'));
+  const { report, html } = await exampleReport();
+  files.set(REPORT_PAGE, html);
+  files.set(report.fileName, report.csv);
   await addImages(LARGE_IMAGES);
   await addImages(DETAILS_IMAGES);
   await mkdir(resolve(output, 'img'), { recursive: true });

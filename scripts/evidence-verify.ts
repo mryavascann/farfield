@@ -1,10 +1,13 @@
 /** Check the published evidence without a network, from the ledger records in docs/ledger. */
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { failureMentions } from '../src/core/host-errors';
 import { linkedTransactions } from './evidence-freeze';
 import { EVIDENCE_JSON, type EvidenceTransaction, type Transactions } from './evidence-sync';
+import type { ExampleProgramme } from '../src/site/report-facts';
 import { checkFrozen, creditsMatchPayments, frozenHashes, readFrozen, type CheckedTransaction, type FrozenTransaction } from './lib/frozen';
+import { verifyProgramme } from './lib/programme';
 
 /** How many accounts each opening opened. */
 const OPENINGS: Record<string, number> = { opening: 1, batch8: 8, todayOpened: 1, batch29: 29 };
@@ -64,6 +67,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const rows = verifyEvidence(JSON.parse(readFileSync(EVIDENCE_JSON, 'utf8')) as { transactions: Transactions },
     [...frozenHashes(), ...linkedTransactions()], readFrozen);
   for (const { key, hash, text, ok } of rows) console.log(`${ok ? 'ok ' : '!! '} ${key.padEnd(20)} ${hash.slice(0, 10)}…  ${text}`);
+  const programme = JSON.parse(readFileSync(resolve(import.meta.dirname, '../src/site/example-programme.json'), 'utf8')) as ExampleProgramme;
+  console.log(`ok  example report       ${verifyProgramme(programme, readFrozen)}`);
   const failed = rows.filter((row) => !row.ok).length;
   console.log(failed ? `\nFAIL: ${failed} of ${rows.length} records do not hold`
     : `\nPASS: ${rows.length} kept records, each followed from its signed envelope to the hash of its ledger header, without a network`);

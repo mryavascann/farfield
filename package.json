@@ -15,6 +15,7 @@
     "setup": "tsx scripts/setup.ts",
     "demo": "tsx scripts/demo.ts",
     "rent": "tsx scripts/rent-price.ts",
+    "example:programme": "tsx scripts/example-programme.ts",
     "evidence:sync": "node --experimental-strip-types scripts/evidence-sync.ts",
     "evidence": "tsx scripts/evidence.ts",
     "evidence:freeze": "tsx scripts/evidence-freeze.ts",

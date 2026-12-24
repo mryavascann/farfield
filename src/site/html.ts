@@ -4,6 +4,8 @@ import { PRODUCT_NAME, RECORDED_PAGE } from '../core/brand';
 
 /** Everything behind the story: sources, figures, transactions, the ways to try it and the technical part. */
 export const DETAILS_PAGE = 'details.html';
+/** What the app exports after paying, shown for one example programme. */
+export const REPORT_PAGE = 'report.html';
 /** The tool a programme works with. */
 export const APP_PAGE = 'org.html';
 

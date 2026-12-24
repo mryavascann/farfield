@@ -12,7 +12,7 @@ import { FROZEN_DIR, checkFrozen, type FrozenTransaction } from './lib/frozen';
 const ROOT = resolve(import.meta.dirname, '..');
 
 export function linkedTransactions(): string[] {
-  const files = ['README.md', 'src/site/recorded-run.json', ...['docs', 'docs/measurements'].flatMap((dir) =>
+  const files = ['README.md', 'src/site/recorded-run.json', 'src/site/example-programme.json', ...['docs', 'docs/measurements'].flatMap((dir) =>
     readdirSync(resolve(ROOT, dir)).filter((name) => /\.(md|json)$/.test(name)).map((name) => `${dir}/${name}`))];
   const text = files.map((file) => readFileSync(resolve(ROOT, file), 'utf8')).join('\n');
   return [...new Set([...text.matchAll(/(?:\/tx\/|"hash":")([0-9a-f]{64})/g)].map((m) => m[1]!))].sort();

@@ -4,7 +4,7 @@
  * reduced motion, no script, and what a phone downloads. The browser can reach nothing but this machine.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -960,6 +960,9 @@ describe('every window', () => {
       await page.run(() => { for (const details of document.querySelectorAll('details')) details.open = true; });
       const problems = await page.run(audit, 44, PICTURES, TEXT);
       if (problems.length) found[`${value}, details open`] = problems;
+      await page.goto(`${origin}/report.html`);
+      const report = await page.run(audit, 44, PICTURES, TEXT);
+      if (report.length) found[`${value}, report`] = report;
       expect(found).toEqual({});
     }
     expect(await page.run(() => window.blocked)).toEqual([]);
@@ -1186,6 +1189,42 @@ describe('every window', () => {
     expect(steps.map((step) => step.page)).toEqual(steps.map(() => 0));
     // Where a screen does not fit, it opens at the part the step is about.
     if (width < 600) expect(steps.some((step) => step.screen > 0)).toBe(true);
+  });
+});
+
+describe('the example report', () => {
+  it('gives the very file the build made with the app’s export, one press from the page', async () => {
+    const downloads = await mkdtemp(join(tmpdir(), 'farfield-downloads-'));
+    try {
+      await open(1536, 730, 'report.html');
+      await page.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+      await page.click({ text: 'Download the CSV' });
+      const name = await until(async () => (await readdir(downloads)).find((file) => file.endsWith('.csv')), 'the file');
+      const got = await readFile(join(downloads, name), 'utf8');
+      expect(got).toBe(await readFile(join(folder, name), 'utf8'));
+      expect(got.trim().split('\r\n')).toHaveLength(1 + await page.run(() => document.querySelectorAll('tbody tr').length));
+    } finally {
+      await rm(downloads, { recursive: true, force: true });
+    }
+  });
+
+  it.each([[360, 640], [390, 844], [820, 1180], [1024, 768], [1536, 730]])('at %i × %i shows the label, the figures and every row inside the window', async (width, height) => {
+    await open(width, height, 'report.html');
+    const found = await page.run(() => {
+      const wide = document.documentElement.clientWidth;
+      const boxes = [...document.querySelectorAll('.totals strong, .rows th, .rows td, .report-label')].map((e) => {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        return { name: e.textContent!.slice(0, 30), box: range.getBoundingClientRect() };
+      }).filter(({ box }) => box.width > 2);
+      const outside = boxes.filter(({ box }) => box.left < 8 || box.right > wide - 8).map(({ name }) => name);
+      const over = [...document.querySelectorAll('tbody tr')].flatMap((row) => {
+        const cells = [...row.children].map((cell) => { const range = document.createRange(); range.selectNodeContents(cell); return range.getBoundingClientRect(); });
+        return cells.some((a, i) => cells.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 3 && b.top < a.bottom - 3)) ? [row.textContent!.slice(0, 20)] : [];
+      });
+      return { outside, over, button: document.querySelector('.button')!.getBoundingClientRect().bottom <= innerHeight };
+    });
+    expect(found).toEqual({ outside: [], over: [], button: true });
   });
 });
 
