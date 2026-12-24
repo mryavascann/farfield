@@ -1,11 +1,11 @@
 /**
- * The demo site's landing page (site/index.html): the story in visit.ts, then two doors into the
- * product. Everything a reader may want to know beyond that is on the details page. Static and
+ * The demo site's landing page (site/index.html): the story in visit.ts, then a door into the
+ * product for each role. Everything a reader may want to know beyond that is on the details page. Static and
  * self-contained: inline style, fonts and script, images from site/img, no CDNs or trackers. The
  * build reads the recorded run once.
  */
 import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
-import { AI_LABEL, APP_PAGE, bytesQr, DETAILS_PAGE, escape, ext, foot, qrSymbol, SKY_WIDTH, skySizes, topBar } from './html';
+import { AI_LABEL, APP_PAGE, bytesQr, DETAILS_PAGE, escape, ext, foot, qrSymbol, REPORT_PAGE, SKY_WIDTH, skySizes, topBar } from './html';
 import type { Story } from './story';
 import { visitHtml, visitSymbols } from './visit';
 
@@ -98,6 +98,12 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
           <span class="does">Register people, approve and pay.</span>
           <span class="button">Open the app</span>
         </a>
+        <a class="door door-officer" href="${RECORDED_PAGE}#approve">
+          <picture><source media="(max-aspect-ratio: 3/4)" srcset="img/table-phone.webp"><img src="img/table.webp" width="2200" height="1228" loading="lazy" alt="The keyboard of the officer’s laptop on a worn wooden table, in the evening light."></picture>
+          <span class="name">I am the officer</span>
+          <span class="does">Compare four digits, approve. <br>A recorded example.</span>
+          <span class="button">See the step</span>
+        </a>
         <a class="door door-phone" href="recipient.html">
           <img src="img/hold.webp" width="1160" height="1440" loading="lazy" alt="Two hands hold a smartphone. Behind, banana leaves and a tin roof are blurred in the evening light.">
           <span class="name">I am signing up</span>
@@ -107,7 +113,7 @@ export function siteIndexHtml({ styles, script, repoUrl, story }: SiteInput): st
         </a>
       </div>
       <div class="use-foot">
-        <ul class="links"><li><a href="${RECORDED_PAGE}">Watch the recorded run</a></li><li><a href="${DETAILS_PAGE}">How it works</a></li>${repo ? `<li>${ext(`${repo}#try-it-yourself`, 'README')}</li>` : ''}</ul>
+        <ul class="links"><li><a href="${REPORT_PAGE}">See an example payment report</a></li><li><a href="${RECORDED_PAGE}">Watch the recorded run</a></li><li><a href="${DETAILS_PAGE}">How it works</a></li>${repo ? `<li>${ext(`${repo}#try-it-yourself`, 'README')}</li>` : ''}</ul>
         <p class="photo-label">${AI_LABEL}</p>
       </div>
     </section>

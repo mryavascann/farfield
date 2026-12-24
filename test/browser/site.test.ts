@@ -1229,6 +1229,17 @@ describe('the example report', () => {
 });
 
 describe('the recorded screens', () => {
+  it('open at the officer’s step from the door of the officer, and at the first one otherwise', async () => {
+    await open(1536, 730);
+    await page.run(() => document.querySelector('#use')!.scrollIntoView({ behavior: 'instant' }));
+    await page.click({ selector: '.door-officer' });
+    await until(() => page.run(() => document.querySelector('#step-title')?.textContent), 'the recorded run');
+    expect(await page.run(() => [location.pathname + location.hash, document.querySelector('#step-count')!.textContent, document.querySelector('#step-title')!.textContent]))
+      .toEqual(['/recorded.html#approve', 'Step 4 of 8', 'The field officer checks the person']);
+    await open(1536, 730, 'recorded.html');
+    expect(await page.run(() => document.querySelector('#step-count')!.textContent)).toBe('Step 1 of 8');
+  });
+
   it.each([[390, 844], [768, 1024], [1440, 900], [1536, 730]])('at %i × %i open at what the step is about, cut no line and leave the buttons in view', async (width, height) => {
     await open(width, height, 'recorded.html');
     const found = await page.run(async () => {

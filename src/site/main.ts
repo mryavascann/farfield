@@ -3,7 +3,7 @@
  * a place in the page's height, so the scroll bar, the back button and a reload work as everywhere; but
  * one movement of the wheel, one swipe, one key or one press goes one step and no further. A wheel that
  * keeps turning goes on step by step, and no step passes by itself. After the last step one more
- * movement goes on to the two doors, and one from there goes back. A part of the line at its foot leads
+ * movement goes on to the doors, and one from there goes back. A part of the line at its foot leads
  * straight to its step. The style draws the rest.
  * A page magnified with two fingers scrolls as any other: then the steps follow it, and hold nothing.
  *

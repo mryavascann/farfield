@@ -64,5 +64,6 @@
     if (event.key === 'ArrowRight') show(index + 1);
     if (event.key === 'ArrowLeft') show(index - 1);
   });
-  show(0);
+  // An address may name a step; anything else opens the first one.
+  show(steps.findIndex(({ id }) => id && location.hash === `#${id}`));
 })();

@@ -1,5 +1,5 @@
 /*
- * The landing page: the story in seven scenes, then the two doors. Loaded after base.css and common.css.
+ * The landing page: the story in seven scenes, then the doors. Loaded after base.css and common.css.
  *
  * Without the script, with reduced motion and on a very short screen the scenes stand one below the
  * other. The rules for that come first; those under `.live` are for the scenes in one place, where
@@ -24,7 +24,7 @@
 .bar[data-step="1"], .bar[data-step="2"], .bar[data-step="3"], .bar[data-step="4"] { --bar-left: #fff; --bar-right: #fff; }
 .bar[data-step="5"] { --bar-right: #fff; }
 @media (max-aspect-ratio: 3/4) { .bar[data-step="5"] { --bar-right: var(--c2); } }
-/* Here the link would be half in the morning and half in the night. It is also under the two doors. */
+/* Here the link would be half in the morning and half in the night. It is also under the doors. */
 @media (max-width: 719px) { .bar .how { display: none; } }
 
 /* ---------------------------------------------------------------- the scenes */
@@ -557,7 +557,7 @@
   .live .stage[data-step="5"] .after { clip-path: inset(0 0 calc(100% - var(--seam)) 0); }
 }
 
-/* ---------------------------------------------------------------- the two doors */
+/* ---------------------------------------------------------------- the doors, one for each role */
 
 /* Under the bar, and with the footer below it, it fills the window: nothing is left to scroll to unless the window is low. */
 .use { --end: 102px; display: flex; flex-direction: column; box-sizing: border-box; min-height: calc(var(--vh) * 100 - var(--bar) - var(--end)); padding: clamp(24px, 2.4vw, 44px) var(--gutter) 0; }
@@ -566,18 +566,21 @@
 .use-head { display: flex; flex-wrap: wrap; align-items: flex-end; }
 .use-head .display { margin-right: clamp(28px, 4vw, 76px); }
 .real { max-width: 21em; margin: 10px 0 0; font-size: clamp(18px, 1.5vw, 27px); font-weight: 800; line-height: 1.3; text-wrap: balance; }
-.doors { flex: 1 0 auto; display: grid; grid-template-columns: 1fr 1fr; grid-gap: clamp(16px, 1.7vw, 32px); margin-top: clamp(18px, 1.8vw, 34px); }
+.doors { flex: 1 0 auto; display: grid; grid-template-columns: 1fr 1fr 1.38fr; grid-gap: clamp(16px, 1.7vw, 32px); margin-top: clamp(18px, 1.8vw, 34px); }
 .door { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; min-height: 300px; padding: clamp(20px, 2.2vw, 42px); overflow: hidden; border-radius: var(--radius); background: var(--c2); color: #fff; text-decoration: none; }
+.door-officer picture { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+.door-officer img { position: absolute; bottom: 0; left: 0; width: auto; max-width: none; height: 290%; transform: translateX(-37%); transform-origin: 50% 100%; transition: transform 0.8s cubic-bezier(0.2, 0.75, 0.2, 1); }
 .door > img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.8s cubic-bezier(0.2, 0.75, 0.2, 1); }
 .door-team > img { object-position: 60% 50%; }
 .door-phone > img { object-position: 20% 82%; }
 .door::after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(rgba(3, 24, 32, 0) 25%, rgba(3, 24, 32, 0.7) 64%, rgba(3, 24, 32, 0.9)); }
 .door > span { position: relative; z-index: 1; }
 .door:hover > img { transform: scale(1.03); }
+.door-officer:hover img { transform: translateX(-37%) scale(1.03); }
 .door:hover .button { background: var(--c3-bright); }
-.name { font-size: clamp(44px, 3.7vw, 78px); line-height: 0.88; text-transform: uppercase; }
-.does { margin: 12px 0 20px; font-size: clamp(18px, 1.4vw, 25px); font-weight: 700; line-height: 1.35; }
-.door .qr-card { position: absolute; right: clamp(20px, 2.2vw, 42px); bottom: clamp(20px, 2.2vw, 42px); width: clamp(150px, 12vw, 230px); padding: 10px 10px 9px; border-radius: var(--radius); background: #fff; color: var(--c2); font-size: 15px; font-weight: 800; line-height: 1.25; text-align: center; }
+.name { font-size: clamp(40px, 2.7vw, 58px); line-height: 0.88; text-transform: uppercase; }
+.does { margin: 12px 0 20px; text-wrap: balance; font-size: clamp(18px, 1.4vw, 25px); font-weight: 700; line-height: 1.35; }
+.door .qr-card { position: absolute; right: clamp(20px, 2.2vw, 42px); bottom: clamp(20px, 2.2vw, 42px); width: clamp(150px, 10.4vw, 210px); padding: 10px 10px 9px; border-radius: var(--radius); background: #fff; color: var(--c2); font-size: 15px; font-weight: 800; line-height: 1.25; text-align: center; }
 .qr-card svg { display: block; width: 100%; height: auto; margin-bottom: 4px; }
 .use-foot { display: flex; align-items: center; justify-content: space-between; min-height: 84px; }
 .links { display: flex; flex-wrap: wrap; }

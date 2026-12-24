@@ -53,7 +53,8 @@ export function recordedRunHtml(input: {
   const { run, outcome, styles, script } = input;
   const repo = input.repoUrl.replace(/\/+$/, '');
   const steps = run.steps.map(({ page, title, text, html, focus, transactions }) => ({
-    page, title, text, focus, html: still(html),
+    // The step that has an address of its own: recorded.html#approve.
+    ...(html.includes('class="ask-code"') && { id: 'approve' }), page, title, text, focus, html: still(html),
     transactions: transactions.map(({ hash, label }) => {
       const { ledger, closedAt, successful } = outcome(hash);
       return {

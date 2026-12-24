@@ -129,7 +129,7 @@ describe('the site', () => {
       STEPS.map(({ id, small, big }, index) => [id, `Step ${index + 1} of 7: ${small} ${big}`.replaceAll('|', '')]));
   });
 
-  it('ends in two doors, and leaves everything else to the details page', () => {
+  it('ends in a door for each of the three roles, and leaves everything else to the details page', () => {
     const html = page();
     const end = html.split('</article>').at(-1)!;
     expect(end.match(/<section/g)).toHaveLength(1);
@@ -138,7 +138,10 @@ describe('the site', () => {
     // The demo and the app are two things, and this is where the one ends and the other begins.
     expect(words(use)).toContain('The demo ends here. Below is the working app, on the Stellar test network.');
     expect([...use.matchAll(/<a class="door[^"]*" href="([^"]+)">[\s\S]*?<span class="name">([^<]+)</g)].map(([, href, name]) => [href, name]))
-      .toEqual([['org.html', 'I run a programme'], ['recipient.html', 'I am signing up']]);
+      .toEqual([['org.html', 'I run a programme'], ['recorded.html#approve', 'I am the officer'], ['recipient.html', 'I am signing up']]);
+    // The officer's step needs somebody who has just registered, so that door says that it shows a recording.
+    expect(words(use.split('href="recorded.html#approve"')[1]!.split('</a>')[0]!)).toMatch(/recorded example/i);
+    expect(use).toMatch(/href="report\.html">See an example payment report</);
     expect(use).toContain('QR code that opens www.farfield.cash/recipient.html');
     expect(use).toMatch(/href="recorded\.html">Watch the recorded run<[\s\S]*href="details\.html">How it works</);
     // One way into the app is always in sight.

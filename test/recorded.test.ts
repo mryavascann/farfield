@@ -36,6 +36,14 @@ describe('recorded run', () => {
     expect(copy.recordedRun).not.toContain('earlier version');
   });
 
+  it('has a place of its own for the officer’s step, which the landing page opens', () => {
+    const { steps } = data(html()) as unknown as { steps: { id?: string; title: string; html: string }[] };
+    const named = steps.filter((step) => step.id);
+    expect(named.map(({ id }) => id)).toEqual(['approve']);
+    expect(named[0]!.html).toContain(copy.approveTitle);
+    expect(source('recorded-page.js')).toContain('location.hash');
+  });
+
   it('needs no airplane mode: it is named once, as a way to try the page', () => {
     const told = run.steps.map(({ title, text }) => `${title}. ${text}`).join('\n');
     expect(told.match(/airplane mode/gi)).toHaveLength(1);
