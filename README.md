@@ -2,18 +2,22 @@
 
 Cash support sign-up that works with no signal.
 
-During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026. A Starlink Mini carried as a contingency became the only source of connectivity, and the pilot still recorded a 100% transaction success rate. Farfield is for the registration visit without that backup. Today, a recipient following the [Stellar Disbursement Platform's SMS registration flow][sdp] needs a signal, a [wallet app][wallet] and an SMS code.
+Before an aid organisation can send someone digital cash, that person has to register. Today that can take a signal, a [wallet app][wallet] and an SMS code ([the Stellar Disbursement Platform's SMS route][sdp]). Farfield is for places with no signal, where a field officer meets people in person.
 
-With Farfield, the recipient's phone needs no signal and no internet. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
-
-When the organisation is back online, it sets the amount and sends **one transaction**: it opens the recipient's Stellar account, creates its trustline (the account's permission to hold USDC) and makes the first payment. The organisation pays the network fee, and later payments need nothing from the recipient.
-
-![Cash support sign-up that works with no signal. A hand holds a phone that shows the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)
+The recipient signs up offline, on their own phone, and the officer scans the QR code it shows. Back online, the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it; a plain payment to a new person would fail. The recipient pays nothing, and once their phone is online it shows the money in their own account.
 
 **Try it** on Stellar testnet
 - **2 minutes, one browser tab, nothing to install:** open [the app](https://www.farfield.cash/org.html), press **Start** and follow the pointer ([the steps](#1-one-tab-no-phone))
 - **4 minutes, one command:** `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
 - [With your own phone, or a field setup with no internet](docs/TRYING.md)
+
+![Cash support sign-up that works with no signal. A hand holds a phone that shows the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)
+
+**It happens.** During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026. A Starlink Mini carried as a contingency became the only source of connectivity, and the pilot still recorded a 100% transaction success rate. Farfield is for the visit without that backup.
+
+**At the visit,** the recipient's phone needs no signal and no internet. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
+
+**Back online,** the organisation sets the amount and sends the transaction: it opens the recipient's Stellar account, creates its trustline (the account's permission to hold USDC) and makes the first payment. The organisation pays the network fee, and later payments need nothing from the recipient.
 
 **Check each claim yourself**
 
