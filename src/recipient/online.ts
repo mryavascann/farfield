@@ -19,6 +19,7 @@ import { scanCamera, scanImage } from './scan-media';
 import type { RecipientRecord } from './state';
 import { createPeople, type Person } from './people';
 import type { CopyKey } from './strings';
+import { afterPress } from '../shared/held-press';
 import { keepFocus, redrawLanguage } from './view';
 import { showWhereToPress } from './where-to-press';
 
@@ -232,8 +233,14 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
     render(focus);
   }
 
+  const whenLifted = afterPress(root);
+  /** News comes whenever it comes, also while a button is being pressed. */
+  const redraw = () => keepFocus(root, render);
+  const redrawAccount = () => {
+    if (screen.step === 'account' && !screen.secret) redraw();
+  };
   function renderAccount(): void {
-    if (screen.step === 'account' && !screen.secret) keepFocus(root, render);
+    whenLifted(redrawAccount);
   }
 
   function forgetAccount(): void {
@@ -650,11 +657,11 @@ export function startOnline(root: HTMLElement, config: OnlineConfig, port?: Cash
       if (!ledger.readyOffline) await ledger.refresh();
       workerReady = true;
       if (ledger.signingReference && registration?.step === 'needs-reference') void prepareRegistration();
-      else render();
+      else whenLifted(redraw);
     },
     workerFailed() {
       offlineFailed = true;
-      render();
+      whenLifted(redraw);
     },
   };
 }

@@ -35,6 +35,8 @@ let site: string;
 let server: Server;
 let origin: string;
 let browser: Browser;
+/** What the service worker's file waits for before it is served. */
+let workerFile: Promise<unknown> = Promise.resolve();
 
 beforeAll(async () => {
   site = await mkdtemp(join(tmpdir(), 'farfield-site-'));
@@ -42,7 +44,7 @@ beforeAll(async () => {
   server = createServer((request, response) => {
     const path = normalize(join(site, new URL(request.url!, 'http://localhost').pathname));
     if (request.url === '/blank') return void response.writeHead(200, { 'content-type': TYPES['.html'] }).end();
-    void (path.startsWith(site + sep) ? readFile(path) : Promise.reject(new Error('outside'))).then(
+    void (path.startsWith(site + sep) ? (path.endsWith('sw.js') ? workerFile : Promise.resolve()).then(() => readFile(path)) : Promise.reject(new Error('outside'))).then(
       (body) => response.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'text/plain' }).end(body),
       () => response.writeHead(404).end(),
     );
@@ -321,7 +323,8 @@ it('leads one person with two tabs from the registration to the comparison, and 
   await panel.click({ text: copy.openRecipient });
   const recipient = await browser.page('/recipient.html');
   await recipient.click({ text: words.createKey });
-  await until(() => recipient.run(() => (document.querySelector<HTMLImageElement>('.backup-card > img')?.naturalWidth ?? 0) > 0), 'the backup card image');
+  await until(() => recipient.run(() => !!document.querySelector('.backup-card')), 'the backup card: the press on “Create my key” did nothing');
+  await until(() => recipient.run(() => (document.querySelector<HTMLImageElement>('.backup-card > img')?.naturalWidth ?? 0) > 0), 'the picture of the backup card, which is there as text');
   await recipient.click({ selector: '.confirm-check' });
   await recipient.click({ text: words.continue });
   await recipient.click({ text: words.sendToPanel });
@@ -604,6 +607,33 @@ it('keeps a press that the page is redrawn under while the setup goes on', async
   await until(() => panel.run((phone) => !!document.querySelector(phone), PHONE), 'the practice phone');
   // What waited for the finger is drawn now.
   await panel.waitText(copy.setupDone);
+  expect(panel.errors).toEqual([]);
+});
+
+it('keeps the first press on the phone’s page when the page becomes ready for offline use under it', async () => {
+  await openPanel(null);
+  // The page as on a first visit: no worker of an earlier test.
+  await panel.send('Storage.clearDataForOrigin', { origin, storageTypes: 'service_workers,cache_storage' });
+  let arrive = () => {};
+  workerFile = new Promise<void>((resolve) => { arrive = resolve; });
+  await panel.goto(`${origin}/recipient.html`);
+  await panel.waitText(words.createKey);
+  const at = await panel.run((text) => {
+    const button = [...document.querySelectorAll('button')].find((one) => one.innerText.trim() === text)!;
+    button.id = 'the-first-one';
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const box = button.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }, words.createKey);
+  const mouse = (type: string) => panel.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  await mouse('mousePressed');
+  arrive();
+  await until(() => panel.run(async () => !!(await navigator.serviceWorker.getRegistration())?.active), 'the page saved for offline use');
+  // Time enough for the page to be drawn again.
+  await pause(1500);
+  expect(await panel.run(() => !!document.getElementById('the-first-one'))).toBe(true);
+  await mouse('mouseReleased');
+  await until(() => panel.run(() => !!document.querySelector('.backup-card')), 'the backup card after the press');
   expect(panel.errors).toEqual([]);
 });
 

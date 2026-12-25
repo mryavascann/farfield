@@ -12,6 +12,7 @@ import { transactionOutcome, TxFailedError, TxUnknownError } from '../core/submi
 import { accountExists, horizonTransaction, rpcServer } from '../core/testnet';
 import { PRODUCT_NAME } from '../core/brand';
 import { readQrFrame } from '../recipient/qr-scan';
+import { afterPress } from '../shared/held-press';
 import { pointAt, stopPointing } from '../shared/pointer';
 import {
   claimIdHex,
@@ -156,19 +157,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
   });
   window.addEventListener('pageshow', () => show());
 
-  /** A button is drawn anew with the page, and a press ends on the button it began on: the page waits for the finger. */
-  let held = false;
-  let late = false;
-  panel.addEventListener('pointerdown', (e) => { held = e.button === 0; });
-  // What the press itself changes is drawn at once.
-  window.addEventListener('click', () => { held = false; }, true);
-  const lifted = () => setTimeout(() => {
-    held = false;
-    if (late) render();
-  });
-  for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, lifted);
-  // The button can also be let go where the page does not hear of it.
-  window.addEventListener('pointermove', (e) => { if (held && !e.buttons) lifted(); });
+  const whenLifted = afterPress(panel);
+  const render = () => whenLifted(draw);
 
   /**
    * Another screen puts other buttons where the last ones were, and some of them pay. A press that was meant
@@ -197,9 +187,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   /** What there is to press on the page as it stands. */
   let main: HTMLElement | null = null;
 
-  function render(): void {
-    late = held;
-    if (held) return;
+  function draw(): void {
     const storageOk = storage.current();
     const result = storage.result;
     const storageError = result.status === 'corrupt' ? (result.backupKey
