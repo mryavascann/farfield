@@ -236,12 +236,7 @@ describe('the site', () => {
     expect(details('https://example.org/farfield/')).toContain('href="https://example.org/farfield/blob/main/docs/EVIDENCE.md"');
   });
 
-  it('labels every generated illustration and describes every photograph once', () => {
-    const label = 'Illustration, AI-generated';
-    for (const { id, body } of scenes(page())) expect(body.split(label), id).toHaveLength(2);
-    const sections = [...page().split('</article>').at(-1)!.split('<section').slice(1), ...details().split('<section').slice(1)].filter((section) => section.includes('<img'));
-    expect(sections).toHaveLength(3);
-    for (const section of sections) expect(section.split(label)).toHaveLength(2);
+  it('describes every photograph once', () => {
     const described = new Set<string>();
     for (const [img] of (page() + details()).matchAll(/<img\b[^>]*>/g)) {
       const [, name = ''] = /src="img\/([a-z-]+?)(?:-1440)?\.webp"/.exec(img)!;
@@ -260,9 +255,10 @@ describe('the site', () => {
     }
   });
 
-  it('says in every scene, in one line, that the run is recorded and the picture is made', () => {
+  it('says in every scene, in one line, that the run is recorded', () => {
     const html = page();
-    for (const { id, body } of scenes(html)) expect(words(body), id).toContain(`${story.label} Illustration, AI-generated.`);
+    for (const { id, body } of scenes(html)) expect(body.split(`<p class="note">${story.label}</p>`), id).toHaveLength(2);
+    expect(page() + details()).not.toContain('AI-generated');
     expect(story.label).toBe('Replay of a real test network run, 23 Dec 2026.');
     const text = words(html);
     for (const value of [story.code, story.programme, receivedOn, `${story.amount} USDC`]) expect(text, value).toContain(value);

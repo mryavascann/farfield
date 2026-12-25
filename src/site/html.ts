@@ -13,7 +13,6 @@ export const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g
 export const ext = (href: string, text: string) => `<a href="${escape(href)}" rel="noopener noreferrer">${text}</a>`;
 export const short = (hash: string) => `${hash.slice(0, 8)}…${hash.slice(-6)}`;
 export const txLink = (href: string, hash: string) => ext(href, `<span class="visually-hidden">View transaction </span><code>${short(hash)}</code>`);
-export const AI_LABEL = 'Illustration, AI-generated';
 
 type Qr = ReturnType<typeof qrcode>;
 
@@ -58,4 +57,4 @@ export const topBar = (here: 'story' | 'details') => `<header class="bar" id="ba
       <nav aria-label="Site">${here === 'story' ? `<a class="how" href="${DETAILS_PAGE}">How it works</a>` : `<a class="how" href="${RECORDED_PAGE}">Recorded run</a>`}${here === 'story' ? '<a class="button" href="#use">Now use it<small> Skip the demo</small></a>' : `<a class="button" href="${APP_PAGE}">Open the app</a>`}</nav>
     </header>`;
 
-export const foot = `<footer class="end"><p class="wordmark">${escape(PRODUCT_NAME)}</p><p>On the Stellar test network, with fictional names. Photographs are AI-generated illustrations. The phone and laptop screens are shortened and redrawn from the working app, with values from the recorded run.</p></footer>`;
+export const foot = `<footer class="end"><p class="wordmark">${escape(PRODUCT_NAME)}</p><p>On the Stellar test network, with fictional names. The phone and laptop screens are shortened and redrawn from the working app, with values from the recorded run.</p></footer>`;

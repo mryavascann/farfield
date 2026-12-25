@@ -267,7 +267,7 @@ Run the networked demo locally with `npm run demo`. The demo checks the bundled 
 | Offline signing | The headless script blocks network calls during signing. The phone uses the officer's local Wi-Fi. |
 | Organisation keys | The panel stores demo keys in the browser. The command-line demo keeps its own keys in local state excluded from Git. |
 | People and setting | Names, programme numbers and the field scenario are fictional. This demo runs outside any live aid programme. No aid organisation operates it. Any field scene in a demo video is a re-enactment. |
-| Site images | The photographs on the demo site's landing page and in the cover above are AI-generated illustrations, labelled where they appear. They show no real person, place or organisation. |
+| Site images | The photographs on the demo site's landing page and in the cover above are AI-generated illustrations. They show no real person, place or organisation. |
 
 ## Built during the hackathon
 

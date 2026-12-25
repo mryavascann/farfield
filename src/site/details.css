@@ -62,7 +62,6 @@ details[open] > summary::after { transform: translateY(5px) rotate(225deg); }
 .signs div:last-child { border-bottom: 0; }
 .signs dd { margin: 0 0 0 16px; font-weight: 800; }
 .signs .yes { color: var(--ok); font-size: 20px; font-weight: 800; }
-.photo-label { position: absolute; right: var(--gutter); bottom: 18px; text-shadow: 0 0 8px rgba(3, 24, 32, 0.95), 0 0 2px rgba(3, 24, 32, 0.9); }
 
 /* ---------------------------------------------------------------- the programme team: what is on the table, and five figures */
 
@@ -71,7 +70,6 @@ details[open] > summary::after { transform: translateY(5px) rotate(225deg); }
 .team::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 58%; background: linear-gradient(rgba(18, 11, 7, 0), rgba(18, 11, 7, 0.62) 46%, rgba(18, 11, 7, 0.9)); }
 .team .display { position: absolute; left: var(--gutter); bottom: clamp(18px, 1.7vw, 36px); z-index: 2; font-size: min(6vw, 122px); text-shadow: 0 0 30px rgba(10, 6, 3, 0.6); }
 .team .first { position: absolute; right: var(--gutter); bottom: clamp(44px, 3.3vw, 62px); z-index: 2; width: min(22vw, 400px); margin: 0; font-size: clamp(16px, 1.2vw, 21px); font-weight: 800; line-height: 1.36; text-shadow: 0 0 16px rgba(10, 6, 3, 0.9); }
-.team .photo-label { z-index: 2; }
 .bring li { position: absolute; z-index: 2; width: max-content; max-width: min(17vw, 270px); padding: 9px 13px; border-radius: 4px; background: #fff; color: var(--c2); font-size: clamp(15px, 1.12vw, 19px); font-weight: 800; line-height: 1.25; }
 .bring li::before { content: ""; position: absolute; left: 22px; width: 2px; background: #fff; }
 .bring-laptop { left: 74vw; top: 6.4vw; }
@@ -146,7 +144,6 @@ table { width: 100%; border-collapse: collapse; }
   .bring { padding: 0 var(--gutter) 30px; }
   .bring li { position: static; width: auto; max-width: none; padding: 13px 0; border-top: 1px solid var(--dark-line); border-radius: 0; background: none; color: #fff; font-size: 18px; }
   .bring li::before { display: none; }
-  .team .photo-label { top: calc(58vw - 28px); bottom: auto; }
   .figures { grid-template-columns: 1fr 1fr; }
   .figures strong { font-size: min(30vw, 280px); }
   .figures .cost { display: block; }
@@ -159,7 +156,6 @@ table { width: 100%; border-collapse: collapse; }
   .account-section .display { height: 118vw; padding-top: 44px; font-size: 15.2vw; }
   .signs { position: relative; right: auto; bottom: auto; order: 1; width: auto; margin: -9vw var(--gutter) 34px; }
   .facts { order: 2; width: auto; margin: 0 var(--gutter) 30px; }
-  .account-section .photo-label { top: calc(118vw - 9vw - 30px); bottom: auto; }
 }
 @media (max-width: 680px) {
   .signal { grid-row-gap: 36px; }

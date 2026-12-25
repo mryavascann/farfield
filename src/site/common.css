@@ -62,7 +62,6 @@ ul { list-style: none; }
 }
 /* A photograph that cannot come is not there at all: its place has a colour of its own. */
 .bare > img { opacity: 0 !important; }
-.photo-label { color: #fff; font-size: clamp(13px, 0.9vw, 16px); font-weight: 700; line-height: 1.4; }
 
 .end { display: flex; flex-wrap: wrap; align-items: center; padding: 26px var(--gutter) 30px; background: var(--deep); color: #fff; font-size: 16px; font-weight: 700; line-height: 1.45; }
 .end p { max-width: 92ch; margin: 0 34px 0 0; }

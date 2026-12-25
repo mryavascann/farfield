@@ -10,7 +10,7 @@ import { TESTNET } from '../core/network';
 import { copy as panelCopy, fill } from '../org/strings';
 import { createRegistrationQr } from '../recipient/backup';
 import { copy } from '../recipient/strings';
-import { AI_LABEL, escape, ext, qrSymbol, sky } from './html';
+import { escape, ext, qrSymbol, sky } from './html';
 import type { Story } from './story';
 
 /** The officer's question, the name of that step and what it says afterwards, in the words of the app. */
@@ -116,7 +116,7 @@ const ticket = (kind: 'no' | 'yes', words: string, link: string, hash: string) =
   `<p class="ticket ${kind}"><span class="mark" aria-hidden="true"></span><span><b>${words}</b>${ext(explorer(hash), link)}</span></p>`;
 
 export function visitHtml(story: Story): string {
-  const note = `<p class="note">${escape(story.label)} <span>${AI_LABEL}.</span></p>`;
+  const note = `<p class="note">${escape(story.label)}</p>`;
   const go = (to: StepId, words: string, attributes = '') => `<p class="go"><button class="button" type="button" data-to="${to}"${attributes}>${words}</button></p>`;
   /** The heading, the sentence and the place to press, always in the same place. */
   const words = (id: StepId, look = '', action = '') => {

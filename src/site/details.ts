@@ -7,7 +7,7 @@ import evidence from '../../docs/evidence.json';
 import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
 import { TESTNET } from '../core/network';
 import { copy as phoneCopy, strings as phoneLanguages } from '../recipient/strings';
-import { AI_LABEL, APP_PAGE, escape, ext, foot, REPORT_PAGE, short, topBar, txLink } from './html';
+import { APP_PAGE, escape, ext, foot, REPORT_PAGE, short, topBar, txLink } from './html';
 import { headOf, type SiteInput } from './page';
 import { APPROVE } from './visit';
 
@@ -130,7 +130,6 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
         ${more('Later payments just arrive.', '<p>No second visit and no new signature from her.</p>')}
       </div>
       <div class="signs"><h3>She signs one thing.</h3><dl><div class="yes"><dt>Accept USDC</dt><dd class="tick"><span class="visually-hidden">yes</span></dd></div><div><dt>Amount</dt><dd>none</dd></div><div><dt>Sender</dt><dd>none</dd></div><div><dt>Spending rights</dt><dd>none</dd></div></dl></div>
-      <p class="photo-label">${AI_LABEL}</p>
     </section>
 
     <section id="programmes" aria-labelledby="programmes-title">
@@ -143,7 +142,6 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
           <li class="bring-network">A local ${WIFI} network, such as a small router</li>
           <li class="bring-connection">A connection later, to send the payments</li>
         </ul>
-        <p class="photo-label">${AI_LABEL}</p>
       </div>
       <div class="section gains">
         <ul class="figures">
