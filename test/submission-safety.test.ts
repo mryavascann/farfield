@@ -7,7 +7,7 @@ import { buildTrustAuthEntry } from '../src/core/trust-auth';
 
 const hash = 'ab'.repeat(32);
 const tx = { hash: () => Buffer.from(hash, 'hex') } as unknown as Transaction;
-const mockServer = (methods: object) => methods as rpc.Server;
+const mockServer = (methods: object) => ({ getLatestLedger: async () => ({ closeTime: '1' }), ...methods }) as unknown as rpc.Server;
 afterEach(() => { vi.useRealTimers(); });
 
 it('treats a timeout as unknown and keeps the local transaction hash', async () => {

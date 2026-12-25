@@ -42,10 +42,19 @@ export interface HandoffEndpoint {
   close(): void;
 }
 
+/** Firefox has BroadcastChannel and still refuses it while the storage of all sites is blocked. */
+function openChannel(): BroadcastChannel | undefined {
+  try {
+    return new BroadcastChannel(HANDOFF_CHANNEL);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Open the channel; `onMessage` receives checked messages only. */
 export function openHandoff(onMessage: (m: HandoffMessage) => void): HandoffEndpoint {
-  if (typeof BroadcastChannel === 'function') {
-    const channel = new BroadcastChannel(HANDOFF_CHANNEL);
+  const channel = openChannel();
+  if (channel) {
     channel.onmessage = (event) => {
       const m = readHandoff(event.data);
       if (m) onMessage(m);

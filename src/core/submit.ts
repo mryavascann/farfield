@@ -4,6 +4,7 @@
  */
 import { rpc, type FeeBumpTransaction, type Transaction, type xdr } from '@stellar/stellar-sdk';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { answer } from './again';
 
 export interface SubmitResult {
   hash: string;
@@ -51,6 +52,8 @@ export async function transactionOutcome(server: rpc.Server, window: Transaction
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** How long to look for a transaction when the answer to sending it was lost. It may have arrived all the same. */
+const LOST_MS = 20_000;
 
 export async function submitAndWait(
   server: rpc.Server,
@@ -59,7 +62,13 @@ export async function submitAndWait(
 ): Promise<SubmitResult> {
   const hash = bytesToHex(tx.hash());
   try {
-    const sent = await server.sendTransaction(tx);
+    let sent: rpc.Api.SendTransactionResponse;
+    try {
+      sent = await answer(server.sendTransaction(tx));
+    } catch (e) {
+      // It is asked for by its hash and never sent again.
+      return await waitForResult(server, hash, Math.min(timeoutMs, LOST_MS), e);
+    }
     if (sent.hash !== hash) throw new TxUnknownError(hash);
     if (sent.status === 'ERROR') throw new TxFailedError('send ERROR', hash, sent.errorResult?.toXdr('base64'));
     // DUPLICATE and TRY_AGAIN_LATER can refer to a transaction already in flight.
@@ -70,11 +79,13 @@ export async function submitAndWait(
   }
 }
 
-async function waitForResult(server: rpc.Server, hash: string, timeoutMs: number): Promise<SubmitResult> {
+async function waitForResult(server: rpc.Server, hash: string, timeoutMs: number, cause?: unknown): Promise<SubmitResult> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     await sleep(1500);
-    const got = await server.getTransaction(hash);
+    // One lost answer says nothing about the transaction.
+    const got = await answer(server.getTransaction(hash)).catch((e: unknown) => { cause = e; });
+    if (!got) continue;
     if (got.txHash !== hash) throw new TxUnknownError(hash);
     if (got.status === rpc.Api.GetTransactionStatus.NOT_FOUND) continue;
     if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) {
@@ -90,5 +101,5 @@ async function waitForResult(server: rpc.Server, hash: string, timeoutMs: number
       throw new TxFailedError(`transaction ${got.status}`, hash, got.resultXdr?.toXdr('base64'));
     }
   }
-  throw new TxUnknownError(hash);
+  throw new TxUnknownError(hash, cause);
 }

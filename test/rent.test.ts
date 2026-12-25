@@ -63,6 +63,7 @@ describe('declared fee', () => {
   const own = () => new xdr.SorobanAuthorizationEntry({ credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(), rootInvocation: root });
   const server = (fee: bigint, balance = 100_000_000_000n) => ({
     getAccount: async () => new Account(admin.publicKey(), '1'),
+    getLatestLedger: async () => ({ closeTime: '1' }),
     simulateTransaction: vi.fn(async () => simulated(fee, [own()])),
     getLedgerEntries: async () => settingsEntries(FULL, balance),
   }) as unknown as rpc.Server;

@@ -27,6 +27,7 @@ import {
   type FeeBumpTransaction,
   type Transaction,
 } from '@stellar/stellar-sdk';
+import { readAgain, validFor } from './again';
 import { contractEventsBytes, type TxMetrics } from './limits';
 import { resourceFeeWithRoom, signForFee, signWithRoom } from './rent';
 import { submitAndWait, type SubmitResult } from './submit';
@@ -262,9 +263,6 @@ export interface DeployResult {
 
 const NON_DISK_KEYS = new Set(['contractData', 'contractCode']);
 
-const READ_ATTEMPTS = 3;
-const READ_RETRY_DELAY_MS = 800;
-
 /** A readable message for anything thrown, including the plain objects RPC clients throw. */
 export function describeError(e: unknown): string {
   if (e instanceof Error) return e.message;
@@ -295,11 +293,10 @@ export class Disburser {
   static async deploy(p: DeployParams): Promise<DeployResult> {
     const wasmHash = hash(p.wasm);
     const codeKey = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: wasmHash }));
-    const existing = await p.server.getLedgerEntries(codeKey);
+    const existing = await readAgain(() => p.server.getLedgerEntries(codeKey));
     const prepareSignSubmit = async (op: xdr.Operation) => {
-      const source = await p.server.getAccount(p.deployer.publicKey());
-      const tx = new TransactionBuilder(source, { fee: '1000', networkPassphrase: p.networkPassphrase })
-        .setTimeout(120)
+      const source = await readAgain(() => p.server.getAccount(p.deployer.publicKey()));
+      const tx = new TransactionBuilder(source, { fee: '1000', networkPassphrase: p.networkPassphrase, timebounds: await validFor(p.server) })
         .addOperation(op)
         .build();
       return submitAndWait(p.server, await signWithRoom(p.server, tx, p.deployer));
@@ -339,28 +336,11 @@ export class Disburser {
       .setTimeout(0)
       .addOperation(Operation.invokeContractFunction({ contract: this.contractId, function: fn, args }))
       .build();
-    const sim = await this.simulateWithRetry(tx);
+    const sim = await readAgain(() => this.server.simulateTransaction(tx));
     if (rpc.Api.isSimulationError(sim)) throw new SimulationFailed('read', sim.error);
     const retval = (sim as rpc.Api.SimulateTransactionSuccessResponse).result?.retval;
     if (!retval) throw new Error(`${fn} returned no value`);
     return retval;
-  }
-
-  /**
-   * Reads are idempotent, so a transport or RPC hiccup is retried a few times.
-   * A simulation that the contract itself rejects is returned, not retried.
-   */
-  private async simulateWithRetry(tx: Parameters<rpc.Server['simulateTransaction']>[0]): Promise<rpc.Api.SimulateTransactionResponse> {
-    let lastError: unknown;
-    for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
-      try {
-        return await this.server.simulateTransaction(tx);
-      } catch (e) {
-        lastError = e;
-        await new Promise((resolve) => setTimeout(resolve, READ_RETRY_DELAY_MS * (attempt + 1)));
-      }
-    }
-    throw new Error(`contract read failed after ${READ_ATTEMPTS} attempts: ${describeError(lastError)}`);
   }
 
   async claim(claimId: Uint8Array): Promise<Claim | null> {
@@ -402,19 +382,19 @@ export class Disburser {
   ): Promise<PreparedCall> {
     const sender = signers.sender ?? signers.admin;
     const admin = signers.admin.publicKey();
-    const loaded = await this.server.getAccount(sender.publicKey());
+    const loaded = await readAgain(() => this.server.getAccount(sender.publicKey()));
     if (loaded.accountId() !== sender.publicKey()) throw new Error('Unexpected source account for admin authorization');
     const seq = loaded.sequenceNumber();
+    const timebounds = await validFor(this.server);
     // TransactionBuilder bumps the sequence on build(), so each build starts from a fresh copy.
     const build = (auth: xdr.SorobanAuthorizationEntry[], data?: xdr.SorobanTransactionData, fee = '100'): Transaction => {
-      const b = new TransactionBuilder(new Account(loaded.accountId(), seq), { fee, networkPassphrase: this.networkPassphrase })
-        .setTimeout(120)
+      const b = new TransactionBuilder(new Account(loaded.accountId(), seq), { fee, networkPassphrase: this.networkPassphrase, timebounds })
         .addOperation(Operation.invokeContractFunction({ contract: this.contractId, function: fn, args, auth }));
       if (data) b.setSorobanData(data);
       return b.build();
     };
 
-    const recorded = await this.server.simulateTransaction(build([]), undefined, 'record_allow_nonroot');
+    const recorded = await readAgain(() => this.server.simulateTransaction(build([]), undefined, 'record_allow_nonroot'));
     if (rpc.Api.isSimulationError(recorded)) throw new SimulationFailed('record', recorded.error);
     const supplied = new Set(extraAuth.map(authEntryAddress));
     const expiration = recorded.latestLedger + this.adminAuthLedgers;
@@ -443,7 +423,7 @@ export class Disburser {
     if (!own) throw new Error(`Missing admin authorization for ${fn}`);
     const signed = sourceAdmin ? own : await authorizeEntry(own, signers.admin, expiration, this.networkPassphrase);
     const auth = [signed, ...extraAuth];
-    const enforced = await this.server.simulateTransaction(build(auth), undefined, 'enforce');
+    const enforced = await readAgain(() => this.server.simulateTransaction(build(auth), undefined, 'enforce'));
     if (rpc.Api.isSimulationError(enforced)) throw new SimulationFailed('enforce', enforced.error);
     if (rpc.Api.isSimulationRestore(enforced)) throw new SimulationFailed('enforce', 'ledger entries must be restored first');
     const ok = enforced as rpc.Api.SimulateTransactionSuccessResponse;

@@ -4,6 +4,7 @@
  * ledgers too, at a price that can have moved. The network refunds what a call does not use.
  */
 import { FeeBumpTransaction, Keypair, Transaction, TransactionBuilder, rpc, xdr } from '@stellar/stellar-sdk';
+import { readAgain } from './again';
 
 /** Transactions are valid for 120 seconds: 24 ledgers of 5 seconds. */
 const LEDGERS_TO_LAND = 24n;
@@ -60,7 +61,7 @@ export function rentPerKb({ low, high, growth, targetBytes, stateBytes }: RentSe
 /** The network's rent settings and what `payer` can spend above its reserve. */
 export async function readPrice(server: rpc.Server, payer?: Keypair): Promise<{ settings: RentSettings; available: bigint }> {
   const account = payer ? [xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: payer.xdrPublicKey() }))] : [];
-  const { entries } = await server.getLedgerEntries(...SETTINGS, ...account);
+  const { entries } = await readAgain(() => server.getLedgerEntries(...SETTINGS, ...account));
   const found: Partial<RentSettings> = {};
   let available = 0n;
   for (const { val } of entries) {
@@ -155,7 +156,7 @@ export function signForFee(
 
 /** The SDK's `prepareTransaction` with room in the declared fee, signed by the account that pays it. */
 export async function signWithRoom(server: rpc.Server, tx: Transaction, payer: Keypair, moved = 0n): Promise<Transaction | FeeBumpTransaction> {
-  const simulation = await server.simulateTransaction(tx);
+  const simulation = await readAgain(() => server.simulateTransaction(tx));
   if (!rpc.Api.isSimulationSuccess(simulation)) throw new Error('error' in simulation ? simulation.error : 'simulation failed');
   const inclusionFee = BigInt(tx.fee);
   const fee = await resourceFeeWithRoom(server, BigInt(simulation.minResourceFee), inclusionFee, payer, moved);

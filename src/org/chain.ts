@@ -3,6 +3,7 @@
  * Secret keys come from the panel state and are only used to sign here.
  */
 import { Keypair, xdr } from '@stellar/stellar-sdk';
+import { answer, readAgain } from '../core/again';
 import { attestationPayload, networkId, signAttestation } from '../core/attestation';
 import { claimId as deriveClaimId } from '../core/claim';
 import { trancheToScVal, type Claim, type Config, type Opening, type PreparedCall, type Stats } from '../core/disburser';
@@ -76,7 +77,7 @@ export interface LedgerReference {
 }
 
 export async function latestLedgerReference(): Promise<LedgerReference> {
-  const res = await fetch(TESTNET.horizonUrl + '/');
+  const res = await answer(fetch(TESTNET.horizonUrl + '/'));
   if (!res.ok) throw new Error(`Horizon ${res.status}`);
   const body = (await res.json()) as { history_latest_ledger?: number; history_latest_ledger_closed_at?: string };
   const ledger = body.history_latest_ledger;
@@ -176,7 +177,7 @@ export async function prepareWrite(contractId: string, keys: LiveKeys, request: 
     ? await prepareOpenings(contractId, keys, request.items)
     : await prepareBound(contractId, keys, request);
   const { maxTime } = prepared;
-  const beforeLedger = (await rpcServer.getLatestLedger()).sequence;
+  const beforeLedger = (await readAgain(() => rpcServer.getLatestLedger())).sequence;
   if (!Number.isSafeInteger(maxTime) || maxTime < 1 || !Number.isSafeInteger(beforeLedger) || beforeLedger < 1) {
     throw new Error(copy.invalidWindow);
   }

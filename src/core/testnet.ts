@@ -10,11 +10,14 @@ import {
   Keypair,
   Operation,
   TransactionBuilder,
+  type Transaction,
   nativeToScVal,
   rpc,
   scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import { answer, readAgain, validFor } from './again';
 import { bestStrictReceivePath, type ChosenPath, type StrictReceiveRecord } from './dex';
 import { TESTNET, USDC, XLM_SAC } from './network';
 import { signWithRoom } from './rent';
@@ -26,7 +29,10 @@ export const rpcServer = new rpc.Server(TESTNET.rpcUrl);
 export const horizonServer = new Horizon.Server(TESTNET.horizonUrl);
 
 const BASE_FEE = '1000';
-const TX_TIMEOUT_SECONDS = 120;
+/** How long to look for a classic transaction when Horizon gave no result for it. */
+const LOST_MS = 30_000;
+/** After this no further attempt is made at friendbot. */
+const FRIENDBOT_MS = 45_000;
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const usdcAsset = () => new Asset(USDC.code, USDC.issuer);
@@ -34,19 +40,26 @@ export const usdcAsset = () => new Asset(USDC.code, USDC.issuer);
 /** Fund a fresh account with test XLM. Retries transient friendbot failures. */
 export async function fundWithFriendbot(publicKey: string, attempts = 4): Promise<void> {
   let last = '';
-  for (let i = 0; i < attempts; i++) {
-    const res = await fetch(`${TESTNET.friendbotUrl}/?addr=${encodeURIComponent(publicKey)}`);
-    if (res.ok) return;
-    last = `${res.status} ${(await res.text()).slice(0, 300)}`;
+  const started = Date.now();
+  for (let i = 0; i < attempts && Date.now() - started < FRIENDBOT_MS; i++) {
+    try {
+      const res = await answer(fetch(`${TESTNET.friendbotUrl}/?addr=${encodeURIComponent(publicKey)}`));
+      if (res.ok) return;
+      last = `${res.status} ${(await res.text()).slice(0, 300)}`;
+    } catch (e) {
+      last = String(e);
+    }
+    // The answer can be lost after the account was opened. Friendbot then refuses to open it again.
+    if (await accountExists(publicKey).catch(() => false)) return;
     await sleep(2000 * (i + 1));
   }
   throw new Error(`friendbot failed for ${publicKey}: ${last}`);
 }
 
 async function horizonGet<T>(path: string): Promise<T> {
-  const res = await fetch(TESTNET.horizonUrl + path);
+  const res = await answer(fetch(TESTNET.horizonUrl + path));
   if (!res.ok) throw new Error(`Horizon ${res.status} for ${path}`);
-  return (await res.json()) as T;
+  return (await answer(res.json())) as T;
 }
 
 /** Ask Horizon how much XLM buys exactly `amount` USDC, and pick the cheapest path. */
@@ -58,7 +71,7 @@ export async function quoteUsdcInXlm(amount: string, slippageBps = 500): Promise
     destination_asset_issuer: USDC.issuer,
     destination_amount: amount,
   });
-  const body = await horizonGet<{ _embedded: { records: StrictReceiveRecord[] } }>(`/paths/strict-receive?${q}`);
+  const body = await readAgain(() => horizonGet<{ _embedded: { records: StrictReceiveRecord[] } }>(`/paths/strict-receive?${q}`));
   return bestStrictReceivePath(body._embedded.records, slippageBps);
 }
 
@@ -69,13 +82,11 @@ export async function quoteUsdcInXlm(amount: string, slippageBps = 500): Promise
 export async function buyUsdc(owner: Keypair, amount: string): Promise<{ hash: string; quote: ChosenPath }> {
   const usdc = usdcAsset();
   const quote = await quoteUsdcInXlm(amount);
-  const account = await horizonServer.loadAccount(owner.publicKey());
+  const account = await readAgain(() => horizonServer.loadAccount(owner.publicKey()));
   const hasTrustline = account.balances.some(
     (b) => 'asset_code' in b && b.asset_code === USDC.code && 'asset_issuer' in b && b.asset_issuer === USDC.issuer,
   );
-  const b = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: TESTNET.networkPassphrase }).setTimeout(
-    TX_TIMEOUT_SECONDS,
-  );
+  const b = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: TESTNET.networkPassphrase, timebounds: await validFor(rpcServer) });
   if (!hasTrustline) b.addOperation(Operation.changeTrust({ asset: usdc }));
   b.addOperation(
     Operation.pathPaymentStrictReceive({
@@ -90,10 +101,25 @@ export async function buyUsdc(owner: Keypair, amount: string): Promise<{ hash: s
   const tx = b.build();
   tx.sign(owner);
   try {
-    const res = await horizonServer.submitTransaction(tx);
-    return { hash: res.hash, quote };
+    return { ...await submitToHorizon(tx), quote };
   } catch (e) {
     throw new Error(`DEX purchase failed: ${horizonErrorText(e)}`);
+  }
+}
+
+/** What the ledger says about a transaction that Horizon gave no result for, or nothing when it is not there. */
+const lookUp = (tx: Transaction) => waitFor(() => horizonTransaction(bytesToHex(tx.hash())), () => true, LOST_MS).catch(() => undefined);
+
+/** Send a classic transaction once. When Horizon gives no result for it, ask for it by its hash instead of sending it again. */
+async function submitToHorizon(tx: Transaction): Promise<{ hash: string }> {
+  try {
+    // Every destination here is an account of the organisation itself: there is no memo to ask about.
+    return { hash: (await horizonServer.submitTransaction(tx, { skipMemoRequiredCheck: true })).hash };
+  } catch (e) {
+    if (resultCodes(e)) throw e;
+    const found = await lookUp(tx);
+    if (!found?.successful) throw e;
+    return { hash: found.hash };
   }
 }
 
@@ -106,19 +132,20 @@ export async function submitClassic(
   ops: xdr.Operation[],
   opts: { fee?: string } = {},
 ): Promise<{ hash: string }> {
-  const account = await horizonServer.loadAccount(owner.publicKey());
-  const b = new TransactionBuilder(account, { fee: opts.fee ?? BASE_FEE, networkPassphrase: TESTNET.networkPassphrase }).setTimeout(
-    TX_TIMEOUT_SECONDS,
-  );
+  const account = await readAgain(() => horizonServer.loadAccount(owner.publicKey()));
+  const b = new TransactionBuilder(account, { fee: opts.fee ?? BASE_FEE, networkPassphrase: TESTNET.networkPassphrase, timebounds: await validFor(rpcServer) });
   for (const op of ops) b.addOperation(op);
   const tx = b.build();
   tx.sign(owner);
   try {
-    const res = await horizonServer.submitTransaction(tx);
-    return { hash: res.hash };
+    return await submitToHorizon(tx);
   } catch (e) {
     throw new Error(`classic transaction failed: ${horizonErrorText(e)}`);
   }
+}
+
+function resultCodes(e: unknown): ClassicSubmitOutcome['resultCodes'] {
+  return (e as { response?: { data?: { extras?: { result_codes?: ClassicSubmitOutcome['resultCodes'] } } } }).response?.data?.extras?.result_codes;
 }
 
 export function horizonErrorText(e: unknown): string {
@@ -128,9 +155,8 @@ export function horizonErrorText(e: unknown): string {
 
 /** SAC `transfer(from, to, amount)` where `from` is the source account. */
 export async function sacTransfer(from: Keypair, sac: string, to: string, amountStroops: bigint): Promise<SubmitResult> {
-  const source = await rpcServer.getAccount(from.publicKey());
-  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: TESTNET.networkPassphrase })
-    .setTimeout(TX_TIMEOUT_SECONDS)
+  const source = await readAgain(() => rpcServer.getAccount(from.publicKey()));
+  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: TESTNET.networkPassphrase, timebounds: await validFor(rpcServer) })
     .addOperation(
       Operation.invokeContractFunction({
         contract: sac,
@@ -154,7 +180,7 @@ export async function sacBalance(sac: string, holder: string): Promise<bigint> {
       Operation.invokeContractFunction({ contract: sac, function: 'balance', args: [Address.fromString(holder).toScVal()] }),
     )
     .build();
-  const sim = await rpcServer.simulateTransaction(tx);
+  const sim = await readAgain(() => rpcServer.simulateTransaction(tx));
   if (rpc.Api.isSimulationError(sim)) throw new Error(`balance simulation failed: ${sim.error.split('\n')[0]}`);
   const v = (sim as rpc.Api.SimulateTransactionSuccessResponse).result?.retval;
   if (!v) throw new Error('balance returned nothing');
@@ -176,21 +202,21 @@ export interface ClassicSubmitOutcome {
  * fails on-ledger (for example `op_no_destination`): it is still recorded and pays its fee.
  */
 export async function classicUsdcPayment(from: Keypair, to: string, amount: string): Promise<ClassicSubmitOutcome> {
-  const account = await horizonServer.loadAccount(from.publicKey());
-  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: TESTNET.networkPassphrase })
-    .setTimeout(TX_TIMEOUT_SECONDS)
+  const account = await readAgain(() => horizonServer.loadAccount(from.publicKey()));
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: TESTNET.networkPassphrase, timebounds: await validFor(rpcServer) })
     .addOperation(Operation.payment({ destination: to, asset: usdcAsset(), amount }))
     .build();
   tx.sign(from);
-  const hash = Array.from(tx.hash(), (x) => x.toString(16).padStart(2, '0')).join('');
+  const hash = bytesToHex(tx.hash());
   try {
-    await horizonServer.submitTransaction(tx);
+    // The address has no account yet, so there is no memo to ask about.
+    await horizonServer.submitTransaction(tx, { skipMemoRequiredCheck: true });
     return { hash, submitStatus: 'success' };
   } catch (e) {
-    const codes = (e as { response?: { data?: { extras?: { result_codes?: ClassicSubmitOutcome['resultCodes'] } } } }).response
-      ?.data?.extras?.result_codes;
-    if (!codes) throw new Error(`classic payment submission failed: ${horizonErrorText(e)}`);
-    return { hash, submitStatus: 'failed', resultCodes: codes };
+    const codes = resultCodes(e);
+    const found = codes ? undefined : await lookUp(tx);
+    if (!codes && !found) throw new Error(`classic payment submission failed: ${horizonErrorText(e)}`);
+    return { hash, submitStatus: found?.successful ? 'success' : 'failed', ...(codes ? { resultCodes: codes } : {}) };
   }
 }
 
@@ -267,15 +293,15 @@ export async function accountTransactionHashes(account: string): Promise<string[
 
 /** Classic USDC balance of an account as Horizon prints it, or null without a trustline. */
 export async function usdcBalance(account: string): Promise<string | null> {
-  const a = await horizonGet<{ balances: Array<{ asset_code?: string; asset_issuer?: string; balance: string }> }>(
+  const a = await readAgain(() => horizonGet<{ balances: Array<{ asset_code?: string; asset_issuer?: string; balance: string }> }>(
     `/accounts/${account}`,
-  );
+  ));
   const b = a.balances.find((x) => x.asset_code === USDC.code && x.asset_issuer === USDC.issuer);
   return b ? b.balance : null;
 }
 
 export async function accountExists(account: string): Promise<boolean> {
-  const res = await fetch(`${TESTNET.horizonUrl}/accounts/${account}`);
+  const res = await readAgain(() => fetch(`${TESTNET.horizonUrl}/accounts/${account}`));
   if (res.status === 404) return false;
   if (!res.ok) throw new Error(`Horizon ${res.status} for account ${account}`);
   return true;
