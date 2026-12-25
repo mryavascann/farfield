@@ -15,12 +15,16 @@ With Farfield the money can already be in their account when they next reach a s
 
 **New in 2026:** the account, its permission to hold USDC and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) made that possible for a contract. The nearest alternative, signing that permission (a trustline) in advance, takes separate transactions, and the sequence can stop halfway. [What CAP-73 adds](#what-cap-73-adds)
 
+![Screen recording. Left: a phone in airplane mode makes a key and shows the code 3991 with a QR code. Right: the organisation's app scans it, shows 3991 too and pays 37.42 USDC. Only then does the phone leave airplane mode, and it shows 37.42 USDC](docs/img/phone-offline.gif)
+
+**Paid while the phone was in airplane mode.** One take on an Android emulator, shown at five times the speed: [the full 66 seconds](docs/img/phone-offline.mp4), [the payment on the ledger][tx-phone]. The page was saved on the phone beforehand. The backup card is blurred because it is private.
+
 **Try it** on Stellar testnet
 - **2 minutes, one browser tab, nothing to install:** open [the app](https://www.farfield.cash/org.html), press **Start** and follow the pointer ([the steps](#1-one-tab-no-phone))
 - **4 minutes, one command:** with Node.js 22.12 or newer, `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
 - [With your own phone, or a field setup with no internet](docs/TRYING.md)
 
-[![Cash support sign-up that works with no signal. A hand holds a phone showing the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)](https://youtu.be/9mXa7Fi93rI)
+[![A hand holds a phone showing the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)](https://youtu.be/9mXa7Fi93rI)
 
 **[Watch the film](https://youtu.be/9mXa7Fi93rI)** (1:26, with English subtitles)
 
@@ -41,7 +45,6 @@ Two routes of the Stellar Disbursement Platform (SDP) for a person who has no wa
 | Verify | Enter an SMS code and verification details | Enter a one-time code and verification details, if the programme asks for them | Show the registration QR and compare the code with the officer |
 | **Internet while registering** | **Needed** | **Needed:** the link, the passkey's registration and the check go through the platform's servers | **Not needed** |
 | Receive the first payment | Wait for registration to finish and payment to arrive | Sent once the check has passed | The account opens with the first payment when the manager submits |
-| Receive the next payment | No further registration | No further registration | No further registration |
 | Use the balance | Connect through the wallet | Sign in with the passkey, to a contract account | Open the online recipient page; after a field sign-up, restore the key there from the backup card |
 
 In the recorded run, a [classic payment][tx-recorded.plain] failed with `op_no_destination` because the account did not exist. For that same address, **Open and pay 37.42 USDC in one transaction** recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
@@ -56,7 +59,7 @@ In the recorded run, a [classic payment][tx-recorded.plain] failed with `op_no_d
 | A plain payment cannot reach a new person; Farfield can | In [the app](https://www.farfield.cash/org.html), approve someone, choose **See why a plain payment fails**, then press both buttons | **Refused**, then **Paid**: two live transactions to one address, each with its ledger link |
 | No instalment can be paid twice | Open [one person's second payment][tx-nextTranche], then [the attempt to pay it again][tx-rejection.a] (recorded; `npm run demo` makes a new attempt). The amounts differ, 1.75 and 1.00 USDC; both are instalment (`tranche`) 2 | The first succeeded. The repeat is **Failed** on the ledger, one of [twelve refusals](docs/EVIDENCE.md#rejections-flow-6) |
 | Every payment can be traced | Open the [example report](https://www.farfield.cash/report.html) and any transaction in it | The same amount and time on the ledger. The explorer counts in units of 0.0000001 USDC, so `450000000` is 45 USDC |
-| The linked transactions are real | After `npm install`, run `npm run evidence:verify`. It uses no network | **PASS**: every kept record matches the hash of its ledger header. Then open any of the links: the explorer shows the same transaction on the network |
+| The linked transactions are real | After `npm install`, run `npm run evidence:verify`. It uses no network | **PASS**: every kept record matches the hash of its ledger header. Then open any of the links: the explorer shows the same transaction |
 | The contract that runs is the code you read | Build it: [one command](docs/DEVELOPMENT.md#the-contract-from-source) | The SHA-256 of the file the app deploys, `6ebece87…8618` |
 
 [What is simulated](#mocked)
@@ -72,7 +75,7 @@ The organisation that runs the programme pays. For each new person it spends two
 
 1. **At the visit,** the recipient's phone needs no signal and no internet. The page is already saved on it, or comes from the officer's laptop over local Wi-Fi. The phone creates a Stellar key and a backup card, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four digits. The secret key stays with the recipient.
 2. **Back online,** the organisation sets the amount and sends the transaction. `open_and_pay` funds the account, creates its trustline (the account's permission to hold USDC) and makes the first payment. If any item fails, the whole transaction rolls back. The signed permission stays valid for about 90 days, so the officer has that long to get back online.
-3. **When the recipient is online,** they open the recipient page and see the balance; after a sign-up on the officer's Wi-Fi, they first restore the key from the backup card. [What they can do there](#after-the-first-payment)
+3. **When the recipient is online,** they open the recipient page and see the balance; after a sign-up on the officer's Wi-Fi, they first restore the key from the backup card.
 4. **Later payments** need nothing from the recipient, who can stay offline. The manager calls `pay_tranche` with the next number.
 
 [Who signs and decides what](docs/SECURITY-MODEL.md#who-decides-what)
@@ -81,11 +84,11 @@ The organisation that runs the programme pays. For each new person it spends two
 
 ### 1. One tab, no phone
 
-The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows where to press. With a phone at hand, scan the QR code on the **Register** step instead of using the practice phone.
+The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows where to press.
 
 1. Open [the app](https://www.farfield.cash/org.html) and choose **Start**. It prepares a test organisation while you go on.
 2. Choose **Use a practice phone**. The recipient page opens next to it. It uses your browser's language; choose English in the list at the top of the phone to match these names. Choose **Create my key**, tick **I saved my backup**, then choose **Continue** and **Send to the organisation panel in this browser**.
-3. The app goes on by itself. Match the four digits and choose **Approve**. An example programme number is filled in.
+3. The app goes on by itself. Match the four digits and choose **Approve**.
 4. Choose **Pay 37.42 USDC**. The balance appears on the practice phone by itself. **Pay again** sends the next payment.
 
 ### 2. One command: `npm run demo`
@@ -109,11 +112,11 @@ On the online recipient page, **I already have a backup card** opens the account
 
 <img src="docs/img/recipient-account.png" alt="Online recipient page with a balance of 37.42 USDC, Move and Cash out, and the received payment" width="300">
 
-The recipient page is available in English, Français, Kreyòl ayisyen, Español, Português, Українська, Русский, العربية, دری, پښتو, Türkçe, Kiswahili, Soomaali, አማርኛ, Hausa, বাংলা, မြန်မာ, and Filipino.
+The recipient page speaks 18 languages, among them Kreyòl ayisyen, العربية, Українська and Kiswahili.
 
 ## Why Stellar
 
-[Protocol 26][protocol] introduced [CAP-73][cap]. It lets a contract create the USDC trustline as part of the first payment, using the permission the recipient signed offline. [Every Stellar feature Farfield uses, with its code](docs/DEVELOPMENT.md#stellar-features)
+[CAP-73][cap] lets a contract create the USDC trustline as part of the first payment, from a permission signed offline. [Every Stellar feature Farfield uses, with its code](docs/DEVELOPMENT.md#stellar-features)
 
 ### What CAP-73 adds
 
@@ -170,7 +173,7 @@ On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone in C
 | Practice phone | The real recipient page in a frame of the same browser. [With your own phone](docs/TRYING.md#with-your-phone-and-the-hosted-site) it works with no signal. |
 | Organisation keys | Test keys, kept in the browser. |
 | People and setting | Names, programme numbers and the field scenario are fictional. Any field scene in a demo video is a re-enactment. |
-| Site images | The photographs on the site, in the film and in the cover above are AI-generated illustrations. They show no real person, place or organisation. |
+| Site images | The photographs on the site, in the film and in the cover above are AI-generated illustrations. |
 
 [The whole list](docs/DEVELOPMENT.md#what-is-simulated)
 
@@ -205,6 +208,7 @@ The first commit and our prototypes are from 18 December 2026. No code predates 
 
 <!-- tx-links:start -->
 
+[tx-phone]: https://stellar.expert/explorer/testnet/tx/8122d149b308e268a7922a9b317d5bdefc90824552626f95d7252b1d8430122e
 [tx-recorded.plain]: https://stellar.expert/explorer/testnet/tx/4a1583df850e773160564360bd53c00703fa74fc0ad31f71b498b661372f4ddb
 [tx-recorded.opening]: https://stellar.expert/explorer/testnet/tx/67d82803d7b1f88dab9f1263575634efd84e153a683a8a1d1c612f7b1a648fcf
 [tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/4af5771915771fa9b6618f91ed8408205d6ed3c2e5a67f0a38f50f4e3eef1b6e

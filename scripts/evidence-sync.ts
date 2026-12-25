@@ -17,14 +17,18 @@ export interface EvidenceTransaction {
 
 export type Transactions = Record<string, EvidenceTransaction>;
 
-/** The two transactions of the comparison in the recorded run: the ones on its picture. */
+/** The two transactions of the comparison in the recorded run, the ones on its picture, and the payment in the phone's recording. */
 export function recordedTransactions(): Transactions {
   const { steps } = JSON.parse(readFileSync(resolve(ROOT, 'src/site/recorded-run.json'), 'utf8')) as { steps: { transactions: { hash: string; label: string }[] }[] };
   const named = (label: string, status: EvidenceTransaction['status']): EvidenceTransaction => {
     const { hash } = steps.flatMap(({ transactions }) => transactions).find((tx) => tx.label === label)!;
     return { hash, url: `https://stellar.expert/explorer/testnet/tx/${hash}`, status, feeStroops: null };
   };
-  return { 'recorded.plain': named('Plain payment', 'FAILED'), 'recorded.opening': named('Opening and first payment', 'SUCCESS') };
+  const { hash } = JSON.parse(readFileSync(resolve(ROOT, 'docs/measurements/phone-recording.json'), 'utf8')) as { hash: string };
+  return {
+    'recorded.plain': named('Plain payment', 'FAILED'), 'recorded.opening': named('Opening and first payment', 'SUCCESS'),
+    phone: { hash, url: `https://stellar.expert/explorer/testnet/tx/${hash}`, status: 'SUCCESS', feeStroops: null },
+  };
 }
 
 export function syncReferences(markdown: string, transactions: Transactions, skippedCashOutLink?: string): string {

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
@@ -437,6 +437,24 @@ describe('the site', () => {
     }
     // What was run in Apple's simulator is called that.
     expect(readme).not.toMatch(/(?:physical|real) iPhone/i);
+  });
+
+  it('shows the phone working offline right above the ways to try it, and says how it was recorded', () => {
+    const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+    const above = readme.split('**Try it** on Stellar testnet')[0]!.trimEnd().split('\n\n').slice(-2);
+    const [, alt, picture] = /^!\[([^\]]+)\]\(([^)]+\.gif)\)$/.exec(above[0]!)!;
+    for (const seen of ['airplane mode', '3991', 'it shows 37.42 USDC']) expect(alt).toContain(seen);
+    const film = /\]\((docs\/[^)]+\.mp4)\)/.exec(above[1]!)![1]!;
+    for (const file of [picture!, film]) expect(statSync(resolve(root, file)).size, file).toBeLessThan(3_000_000);
+    for (const told of [/one take/i, /Android emulator/, /airplane mode/, /blurred/]) expect(above[1]).toMatch(told);
+    expect(above[1]).not.toMatch(/(?:physical|real) phone/i);
+    // The payment in the picture is on the ledger, and its record is kept like the others.
+    const hash = readme.split('[tx-phone]: ')[1]!.split('\n')[0]!.slice(-64);
+    expect(above[1]).toContain('][tx-phone]');
+    const { transaction } = JSON.parse(readFileSync(resolve(root, `docs/ledger/${hash}.json`), 'utf8')) as { transaction: { successful: boolean } };
+    expect(transaction.successful).toBe(true);
+    // Neither file belongs to the site or to what a phone saves.
+    expect(readdirSync(resolve(root, 'site'), { recursive: true }).filter((name) => /\.(?:gif|mp4)$/.test(String(name)))).toEqual([]);
   });
 
   it('uses respectful words', () => {

@@ -1,0 +1,8 @@
+{
+  "video": "docs/img/phone-offline.mp4",
+  "recorded": "2026-12-25",
+  "device": "Android 15 emulator, Chrome 124",
+  "airplaneModeSeconds": [5.5, 54.9],
+  "paidSecond": 49.2,
+  "hash": "8122d149b308e268a7922a9b317d5bdefc90824552626f95d7252b1d8430122e"
+}
