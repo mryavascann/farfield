@@ -175,7 +175,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
         <p class="intro">Real transactions on Stellar testnet.</p>
         ${more('About these transactions', `<p>The first two are the story’s own, recorded on ${day(story.receivedAt)}. The registration’s claim hash is <code>${escape(story.claimHash)}</code>; only this hash goes on the ledger.</p>
         <p>The others are from the run of ${day(evidence.startedAt)}, which checked the offline signature locally, plus a separate <span class="nowrap">29-account</span> batch measurement.</p>${repo ? `
-        <p>${ext(`${repo}/blob/main/docs/EVIDENCE.md`, 'Read the full recorded run')}</p>` : ''}`)}
+        <p class="alone">${ext(`${repo}/blob/main/docs/EVIDENCE.md`, 'Read the full recorded run')}</p>` : ''}`)}
       </div>
       <ol class="checks">
         ${[
@@ -207,7 +207,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
               <li>On the phone, ${KEY}. It sends the registration to the laptop, and the app goes on to <b>${APPROVE}</b> by itself.</li>
               <li>Match the four digits, enter a programme number and choose <b>${APPROVE}</b>. With the laptop back online, choose <b>${pay}</b>.</li>
             </ol>${repo ? `
-            <p>${ext(`${repo}#try-it-yourself`, 'Instructions in the README')}</p>` : ''}`)}
+            <p class="alone">${ext(`${repo}#try-it-yourself`, 'Instructions in the README')}</p>` : ''}`)}
       </div>
     </section>
 
@@ -246,7 +246,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
             <p>One XLM equals 10,000,000 stroops. Separately, the contract transfers 1.6 XLM to each new account: 1.5 XLM is the account and trustline reserve, ${escape(story.allowance)} XLM pays her own network fees.</p>`)}
         ${more('For wallets: generate an FF1 token', `<p>The phone authorises <code>USDC_SAC.trust(recipient)</code> with no subcalls. The <code>FF1.</code> token carries a version, network tag, asset contract ID, recipient public key, nonce, expiration ledger and signature. It contains no amount, sender, organisation contract or spending permission.</p>
             <p>Sign the trust call with the recipient’s own key and a recent ledger reference. Encode the 145-byte payload in uppercase base32 without padding, prepend <code>FF1.</code> and show the 236 characters as a registration QR. The officer can scan it, or paste the token under Details in the app’s Register step.</p>${repo ? `
-            <p>${ext(`${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet`, 'The token format in full')}</p>` : ''}`, 'wallets')}
+            <p class="alone">${ext(`${repo}/blob/main/docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet`, 'The token format in full')}</p>` : ''}`, 'wallets')}
       </div>
     </section>
     </main>

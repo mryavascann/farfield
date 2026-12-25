@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
-import { PRODUCT_NAME, SITE_URL } from '../src/core/brand';
+import { PRODUCT_NAME, REPO_URL, SITE_URL } from '../src/core/brand';
 import { MAX_OPENINGS_PER_TX } from '../src/core/limits';
 import { OFFICER_DAILY_CAP } from '../src/core/org-setup';
 import { copy as panelCopy, fill } from '../src/org/strings';
@@ -234,6 +234,19 @@ describe('the site', () => {
       expect(build('https://example.org/farfield/'), name).toContain('href="https://example.org/farfield#try-it-yourself"');
     }
     expect(details('https://example.org/farfield/')).toContain('href="https://example.org/farfield/blob/main/docs/EVIDENCE.md"');
+  });
+
+  it('links the public repository, at files and headings that are in it', () => {
+    expect(REPO_URL).toBe('https://github.com/mryavascann/farfield');
+    const links = [...new Set([page(REPO_URL), details(REPO_URL)].flatMap((html) => [...html.matchAll(/href="([^"]+)"/g)].map(([, href]) => href!)))]
+      .filter((href) => href.startsWith(REPO_URL)).map((href) => href.slice(REPO_URL.length));
+    expect(links.length).toBeGreaterThan(2);
+    for (const link of links) {
+      const [path, anchor] = link.replace(/^\/blob\/main\//, '').split('#');
+      const text = readFileSync(resolve(root, path || 'README.md'), 'utf8');
+      const headings = [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) => title!.toLowerCase().replace(/[^\w\- ]/g, '').replaceAll(' ', '-'));
+      if (anchor) expect(headings, link).toContain(anchor);
+    }
   });
 
   it('describes every photograph once', () => {
