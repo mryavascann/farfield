@@ -1228,3 +1228,63 @@ it('shows one duration while the setup runs', async () => {
   expect(shown).toContain('This button opens by itself within the time shown above.');
   expect(shown, 'the button itself says what it waits for').toContain('Approve opens after the setup');
 });
+
+it('says that a setup step was not confirmed, not that something is being checked', async () => {
+  const unfinished = { ...await org(), registrations: [] };
+  unfinished.setup = { done: ['fund-admin'], txs: {} };
+  const p = await boot(unfinished);
+  const { TxUnknownError: Unknown } = await import('../src/core/submit');
+  fake.setup.mockRejectedValue(new Unknown(hash));
+  p.h.startSetup();
+  await tick(); await tick();
+  expect(p.text()).toContain(copy.setupNoAnswer);
+  expect(p.text()).not.toContain(copy.checkingEarlier);
+  expect(p.main()).toBe('setup-retry');
+  expect(p.text()).toContain(RECORDED_NOTICE);
+});
+
+it('has one way on when the test network was reset: a new organisation', async () => {
+  const missing = new Error('HostError: Error(Storage, MissingValue)');
+  // As soon as the saved organisation is opened, and also when it is found out by a payment.
+  for (const act of [undefined, (h: Handlers) => h.payTranche(who)]) {
+    const p = await boot(await org(true));
+    if (act) fake.claim.mockRejectedValue(missing);
+    else fake.counters.mockRejectedValue(missing);
+    (act ?? ((h: Handlers) => h.refresh()))(p.h);
+    await tick(); await tick(); await tick();
+    expect(p.text()).toContain(copy.organisationGone);
+    expect(p.text()).not.toMatch(/HostError|Paid/);
+    expect(p.main()).toBe('new-organisation');
+    press(p, 'new-organisation');
+    expect(p.text()).not.toContain(copy.contractStays);
+    press(p, 'reset-confirm');
+    expect(p.data.has(STORAGE_KEY)).toBe(false);
+    expect(p.text()).not.toContain(copy.organisationGone);
+  }
+  // One node that is behind does not make an organisation disappear.
+  const p = await boot(await org(true));
+  fake.exists.mockResolvedValue(true);
+  fake.counters.mockRejectedValue(missing);
+  p.h.refresh();
+  await tick(); await tick();
+  expect(p.field('new-organisation')).toBeUndefined();
+});
+
+it('does not leave the last sum under Paid when the next payment failed or is still looked for', async () => {
+  const p = await boot(await org(true));
+  expect(p.field('pay-title')?.textContent).toBe(copy.paidTitle);
+  fake.submit.mockRejectedValueOnce(Error('lost response'));
+  p.h.payTranche(who);
+  await tick(); await tick();
+  expect(p.field('pay-title')?.textContent).toBe(copy.pendingTitle);
+  expect(p.text()).toMatch(/up to two minutes/);
+  expect(p.text()).not.toMatch(/Unknown:/);
+
+  const failed = await boot(await org(true));
+  const { TxFailedError: Failed } = await import('../src/core/submit');
+  fake.submit.mockRejectedValueOnce(new Failed('transaction FAILED', hash));
+  failed.h.payTranche(who);
+  await tick(); await tick();
+  expect(failed.field('pay-title')?.textContent).toBe(copy.notPaidTitle);
+  expect(failed.text()).not.toMatch(/TransactionFailed/);
+});

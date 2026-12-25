@@ -670,6 +670,56 @@ it('never writes over a key that another tab saved in the meantime', async () =>
   expect(await tab.run(() => (JSON.parse(localStorage.getItem('farfield/v1')!) as { mnemonic: string }).mnemonic)).toBe(words12);
 });
 
+it('sets an organisation up and pays once although the first answer to every request is lost', async () => {
+  const canned = cannedNetwork({});
+  const asked = new Map<string, number>();
+  ledger = (request) => {
+    // The request arrived and did its work. Only its answer is lost.
+    const reply = canned(request);
+    const what = `${request.method} ${request.url} ${request.body?.replace(/"id":\d+/, '') ?? ''}`;
+    asked.set(what, (asked.get(what) ?? 0) + 1);
+    return asked.get(what) === 1 ? undefined : reply;
+  };
+  await openPanel(null);
+  await panel.click({ selector: '#setup-start' });
+  await panel.waitText(copy.setupDone, 90_000);
+  await panel.click({ selector: '#practice-open' });
+  await phoneShows(words.createKey);
+  await panel.click({ text: words.createKey, frame: PHONE });
+  await phoneShows(words.backupTitle);
+  await panel.click({ selector: '.confirm-check', frame: PHONE });
+  await panel.click({ text: words.continue, frame: PHONE });
+  await phoneShows(words.sendToPanel, 30_000);
+  await panel.click({ text: words.sendToPanel, frame: PHONE });
+  await panel.waitText(copy.approveTitle, 20_000);
+  await pause(800);
+  await panel.click({ text: copy.attest });
+  await until(() => panel.run(() => !!document.querySelector('#send-selected:not(:disabled)')), 'the payment button', 20_000);
+  await pause(800);
+  await panel.click({ selector: '#send-selected' });
+  await panel.waitText(copy.paidTitle, 90_000);
+  const sent = [...asked].filter(([what]) => what.includes('"sendTransaction"'));
+  expect(sent.length).toBeGreaterThan(3);
+  expect(sent.every(([, times]) => times === 1), 'nothing is sent twice').toBe(true);
+  const { registrations } = await panel.run((key) => JSON.parse(localStorage.getItem(key)!) as OrgState, STORAGE_KEY);
+  expect(registrations[0]!.payments).toHaveLength(1);
+}, 240_000);
+
+it('leaves the keyboard at the title of the screen when the pressed button is gone', async () => {
+  const { state, recipient } = await withRegistration(organisation());
+  await openPanel(state);
+  await panel.waitText(copy.approveTitle);
+  await pause(800);
+  await panel.click({ selector: `#attest-${recipient}` });
+  await until(() => panel.run(() => !!document.querySelector('#send-selected:not(:disabled)')), 'the payment button');
+  await pause(800);
+  await panel.run(() => document.querySelector<HTMLElement>('#send-selected')!.focus());
+  for (const type of ['keyDown', 'keyUp']) await panel.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await panel.waitText(copy.paidTitle, 30_000);
+  await pause(1_500);
+  expect(await panel.run(() => document.activeElement?.id)).toBe('pay-title');
+}, 60_000);
+
 it('offers the recorded run when the live network stops a step, and says there that it is not live', async () => {
   const page = browser.pages[0]!;
   await page.goto(`${origin}/blank`);

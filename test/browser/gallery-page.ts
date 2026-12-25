@@ -182,6 +182,17 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'pay-pending': () => panel(organisation([row(a!, 'attested')], SETUP_STEPS.length, {
       pending: { kind: 'opening', hash: HASHES[0]!, beforeLedger: 1, maxTime: 1, items: [{ recipient: a!.recipient, claimId: HASHES[0]!, tranche: 1, amount: '37.42' }] },
     }), { ...pay, networkTrouble: true }),
+    'paid-pending': () => panel(organisation([paid], SETUP_STEPS.length, {
+      pending: { kind: 'tranche', hash: HASHES[0]!, beforeLedger: 1, maxTime: 1, items: [{ recipient: a!.recipient, claimId: HASHES[0]!, tranche: 2, amount: '37.42' }] },
+    }), { ...pay, networkTrouble: true, rowMessages: { [a!.recipient]: { text: panelCopy.checkingEarlier, kind: 'alert', hash: HASHES[0]! } } }),
+    'paid-failed': () => panel(organisation([paid]), { ...pay, networkTrouble: true, rowMessages: { [a!.recipient]: { text: 'The transaction did not succeed and moved no money.', kind: 'alert', hash: HASHES[2]! } } }),
+    gone: () => panel(organisation([paid]), { ...pay, gone: true }),
+    'gone-reset': () => panel(organisation([paid]), { ...pay, gone: true, resetPending: true }),
+    'register-no-usdc': () => {
+      const state = organisation([], 2);
+      state.setup.error = { step: 'buy-usdc', message: panelCopy.noTestUsdc };
+      panel(state, { view: 'register', stepStatus: { 'buy-usdc': 'failed' }, networkTrouble: true });
+    },
     paid: () => panel(organisation([paid]), {
       ...pay, results: [{ title: 'Transaction 1 of 1: 1 account opened', hash: HASHES[1]!, rows: [{ code: a!.code, amount: '37.42' }] }],
     }),

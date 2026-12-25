@@ -32,7 +32,8 @@ export const strings = {
     compareLink: 'See why a plain payment fails',
     contractLink: 'View the contract',
     reset: 'Start over',
-    resetWarning: 'This deletes the test keys and everyone registered from this browser. The contract stays on the test network.',
+    resetWarning: 'This deletes the test keys and everyone registered from this browser.',
+    contractStays: 'The contract stays on the test network.',
     resetConfirm: 'Delete and start over',
     cancel: 'Cancel',
 
@@ -44,6 +45,7 @@ export const strings = {
     setupDone: 'Organisation ready.',
     setupFailed: 'Stopped at “{step}”: {message}',
     setupRetry: 'Try again',
+    setupNoAnswer: 'the test network did not confirm this step in time.',
     setupInterrupted: 'this page was closed or opened in another tab during this step.',
     setupRetryNote: 'Continues from the step that stopped; finished steps are not repeated.',
     stepPending: 'waiting',
@@ -198,7 +200,7 @@ export const strings = {
     resultsTitle: 'What the payment did',
     batchProgress: 'Transaction {index} of {count}: {accounts}',
     batchSent: 'Transaction {index} of {count}: {accounts} opened',
-    batchFailed: 'Transaction {index} of {count} failed: {name}. {text}',
+    batchFailed: 'Transaction {index} of {count} failed. {text}',
     accountCount: { one: '{count} account', other: '{count} accounts' },
     effectAccount: 'Account created',
     effectTrustline: 'USDC trustline created',
@@ -239,7 +241,6 @@ export const strings = {
     unbindConfirm: 'Unbind the claim',
     unbound: 'Unbound. The programme number can be approved for a new registration.',
     unboundTitle: 'Unbound',
-    errorLine: '{name}: {text}',
     recordedRun: 'The live test network did not complete this step. A recorded run shows the same steps with real testnet transactions.',
 
     // comparison
@@ -271,6 +272,8 @@ export const strings = {
     backupFailed: 'The saved organisation is damaged. The original data is unchanged. There was no space or permission to save a backup.',
     stalePanel: 'The saved organisation changed in another tab. Reload this page before continuing.',
     reload: 'Reload this page',
+    noTestUsdc: 'The test network has no USDC to sell right now. This is the test market, not your organisation. Try again in a few minutes.',
+    organisationGone: 'This organisation is no longer on the test network, which is reset from time to time. Start a new one: it takes about a minute.',
     checkingEarlier: 'Checking the earlier transaction…',
     earlierSuccess: 'The earlier transaction succeeded.',
     earlierFailed: 'The earlier transaction failed. Review the payment before trying again.',
@@ -278,7 +281,9 @@ export const strings = {
     differentRecipient: 'This claim is now bound to another address. Refresh before paying.',
     staleClaim: 'The claim binding or tranche has changed. Refresh before paying.',
     invalidWindow: 'Could not verify the transaction expiry. Nothing was sent.',
-    pendingCodes: 'Outcome unknown for {codes}. Checking the earlier transaction…',
+    pendingCodes: 'Outcome unknown for {codes}. Checking the earlier transaction… This usually takes up to two minutes. Nothing is paid twice.',
+    pendingTitle: 'Checking the payment',
+    notPaidTitle: 'Not paid this time',
   },
 } as const;
 

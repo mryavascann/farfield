@@ -62,6 +62,8 @@ export interface Ui {
   recovery?: Notice & { hash: string };
   /** The live network stopped the last step: point to the recorded run. */
   networkTrouble?: boolean;
+  /** The test network was reset: nothing here can go on. */
+  gone?: boolean;
   /** The amount for everyone while it is being typed and is not one yet. */
   amountDraft?: string;
   accountStatus: Record<string, 'checking' | 'open' | 'missing' | 'error'>;
@@ -376,6 +378,12 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): HTMLEl
     root.replaceChildren(drawHeader(vm, h), sheet);
     return reload;
   }
+  if (ui.gone) {
+    const asked = drawResetConfirm(vm, h);
+    sheet.append(para(copy.organisationGone, 'alert', 'notice error'), asked ?? newOrganisation(vm, h));
+    root.replaceChildren(drawHeader(vm, h), sheet);
+    return root.querySelector<HTMLElement>('.primary:not(:disabled)');
+  }
   const pending = ui.submitting ? undefined : state?.pending;
   const result = pending ? {
     text: fill(copy.pendingCodes, { codes: pending.items.map((it) => state?.registrations.find((r) => r.recipient === it.recipient)?.addressCode).join(', ') }),
@@ -401,7 +409,9 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): HTMLEl
 
   if (focusId) {
     const again = document.getElementById(focusId) as HTMLInputElement | null;
-    if (again && again !== document.activeElement) {
+    // A button that is gone or waits leaves the keyboard at the title of the screen, not at the top of the page.
+    if (!again || again.disabled) document.getElementById(`${ui.view}-title`)?.focus({ preventScroll: true });
+    else if (again !== document.activeElement) {
       again.focus({ preventScroll: true });
       if (selection && 'setSelectionRange' in again && typeof selection[0] === 'number') {
         try {
@@ -482,7 +492,7 @@ function drawResetConfirm({ state, ui }: ViewModel, h: Handlers): HTMLElement | 
   const box = el('div', undefined, 'confirm');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', copy.reset);
-  box.append(para(copy.resetWarning), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm', disabled: writeBusy(ui, state) }),
+  box.append(para(ui.gone ? copy.resetWarning : `${copy.resetWarning} ${copy.contractStays}`), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm', disabled: writeBusy(ui, state) }),
     btn(copy.cancel, h.cancelReset, { id: 'reset-cancel' }));
   return box;
 }
@@ -927,8 +937,12 @@ function drawReady(ready: readonly Registration[], vm: ViewModel, h: Handlers): 
 function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   const s = vm.state!;
   const last = latestPayment(s, vm.ui.results.flatMap((r) => r.hash ?? []))!;
-  const title = heading('pay', copy.paidTitle);
-  title.className = 'paid-now';
+  // The sum of the payment before says nothing about one that failed or is still looked for.
+  const unknown = !!s.pending && !vm.ui.submitting;
+  const failed = byStatus(s, 'paid').some((r) => vm.ui.rowMessages[r.recipient]?.kind === 'alert' && vm.ui.spentAt !== r.recipient);
+  const trouble = unknown || failed;
+  const title = heading('pay', unknown ? copy.pendingTitle : failed ? copy.notPaidTitle : copy.paidTitle);
+  if (!trouble) title.className = 'paid-now';
   const onPhone = para('', 'status', 'paid-on-phone');
   const [code] = last.codes;
   // A phone elsewhere may have no signal, and a kiosk's own page shows no balance. The practice phone is online.
@@ -943,7 +957,7 @@ function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   next.append(btn(waiting ? copy.goApprove : copy.nextPerson, waiting ? () => h.showView('approve') : h.nextPerson, { primary: !stopped(vm) && !vm.ui.rowMessages[vm.ui.spentAt ?? ''], id: 'next-person' }));
   if (tried) next.append(realPhone(h));
   const done = el('div', undefined, 'paid-done');
-  done.append(title, el('p', `${displayUsdc(last.amount)} USDC`, 'paid-sum'), onPhone, next);
+  done.append(title, ...(trouble ? [] : [el('p', `${displayUsdc(last.amount)} USDC`, 'paid-sum'), onPhone]), next);
   return [done];
 }
 

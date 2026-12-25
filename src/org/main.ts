@@ -86,7 +86,6 @@ function leftUnsent(): boolean {
     return false;
   }
 }
-const errorLine = (x: { name: string; text: string }) => fill(copy.errorLine, { name: x.name, text: x.text });
 
 function openingEffects(check: PayoutCheck, amount: bigint): OpeningEffects {
   return check.ok ? { amount: displayUsdc(amount) }
@@ -123,7 +122,16 @@ function start(root: HTMLElement, config: PanelConfig): void {
   function explain(e: unknown): Explained {
     const x = explainError(e);
     ui.networkTrouble = isNetworkTrouble(x);
+    if (x.name === 'OrganisationGone') void lookForOrganisation();
     return x;
+  }
+
+  /** One node can be behind, so the organisation counts as gone only when the network has no account of it either. */
+  async function lookForOrganisation(): Promise<void> {
+    const org = state;
+    if (!org || await accountExists(liveKeys(org.keys).admin.publicKey()).catch(() => true) || !current(org)) return;
+    ui.gone = true;
+    render();
   }
 
   const sameOrganisation = (org: OrgState) =>
@@ -335,7 +343,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         }
         if (!current(org)) break;
         ui.stepStatus[step] = 'failed';
-        set({ ...state!, setup: { ...state!.setup, error: { step, message: explain(e).text } } });
+        set({ ...state!, setup: { ...state!.setup, error: { step, message: e instanceof TxUnknownError ? (explain(e), copy.setupNoAnswer) : explain(e).text } } });
         break;
       }
       render();
@@ -724,7 +732,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
     } catch (e) {
       if (!current(org)) return;
       countersFailure = e;
-      ui.counters = { ...ui.counters, state: 'error', error: explainError(e).text };
+      const x = explainError(e);
+      ui.counters = { ...ui.counters, state: 'error', error: x.text };
+      if (x.name === 'OrganisationGone') void lookForOrganisation();
     }
     render();
     void readClaims();
@@ -830,7 +840,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       } catch (e) {
         const x = explain(e);
         block.title = e instanceof TxUnknownError ? copy.checkingEarlier :
-          fill(copy.batchFailed, { ...label, name: x.name, text: x.text });
+          fill(copy.batchFailed, { ...label, text: x.text });
         if (x.hash) block.hash = x.hash;
         render();
         break;
@@ -885,7 +895,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (!credited) ui.rowMessages[recipient] = { text: fill(copy.effectsMissing, { problems: 'account_credited' }), kind: 'alert', hash };
     } catch (e) {
       const x = explain(e);
-      ui.rowMessages[recipient] = { text: errorLine(x), kind: 'alert', hash: x.hash };
+      ui.rowMessages[recipient] = { text: x.text, kind: 'alert', hash: x.hash };
     } finally {
       ui.rowBusy[recipient] = false;
       ended();
@@ -909,7 +919,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.rowMessages[recipient] = { text: copy.unbound, kind: 'status', hash };
     } catch (e) {
       const x = explain(e);
-      ui.rowMessages[recipient] = { text: errorLine(x), kind: 'alert', hash: x.hash };
+      ui.rowMessages[recipient] = { text: x.text, kind: 'alert', hash: x.hash };
     } finally {
       ui.rowBusy[recipient] = false;
       void checkEarlier();
@@ -988,7 +998,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       }));
     } catch (e) {
       if (e instanceof Error && e.message === copy.alreadyOpen) ui.accountStatus[reg.recipient] = 'open';
-      ui.compareError = errorLine(explain(e));
+      ui.compareError = explain(e).text;
     } finally {
       ui.compareBusy = null;
       render();
@@ -1024,10 +1034,10 @@ function start(root: HTMLElement, config: PanelConfig): void {
         if (!current(org)) return;
         ui.compareResult = { recipient: reg.recipient, effects: openingEffects(c, amount) };
       } catch (e) {
-        ui.compareResult = { recipient: reg.recipient, effects: { warning: errorLine(explainError(e)) } };
+        ui.compareResult = { recipient: reg.recipient, effects: { warning: explainError(e).text } };
       }
     } catch (e) {
-      ui.compareError = errorLine(explain(e));
+      ui.compareError = explain(e).text;
     } finally {
       ui.compareBusy = null;
       ended();

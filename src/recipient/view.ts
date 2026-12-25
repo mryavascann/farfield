@@ -65,12 +65,14 @@ export function redrawLanguage(root: HTMLElement, render: (focus: boolean) => vo
   root.querySelectorAll('details').forEach((details, index) => { details.open = expanded[index] ?? false; });
 }
 
-/** Redraw for news the person did not ask for: the control they were on keeps the focus. */
+/** Redraw for news the person did not ask for: the control or the title they were on keeps the focus. */
 export function keepFocus(root: HTMLElement, render: () => void): void {
   const active = document.activeElement;
   const label = active && active !== document.body && root.contains(active) ? active.textContent : undefined;
+  const onTitle = active?.getAttribute('tabindex') === '-1';
   render();
   if (label === undefined) return;
+  if (onTitle) return root.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
   Array.from(root.querySelectorAll<HTMLElement>('button, a, summary'))
     .find((node) => node.textContent === label)?.focus({ preventScroll: true });
 }

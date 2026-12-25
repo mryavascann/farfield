@@ -46,13 +46,17 @@ function hostCondition(detail: string): { name: string; text: string } | undefin
   return HOST_CONDITIONS.find((c) => d.includes(c.needle));
 }
 
+/** The host found no contract at the address. */
+const gone = (detail: string): Explained | undefined =>
+  (detail.includes('Error(Storage, MissingValue)') ? { name: 'OrganisationGone', text: copy.organisationGone } : undefined);
+
 function firstLine(s: string): string {
   return s.split('\n').find((l) => l.trim())?.trim().slice(0, 200) ?? s.slice(0, 200);
 }
 
 /** The live network, not the request, stopped the step: what it asked for would work on another day. */
 export const isNetworkTrouble = ({ name }: Explained): boolean =>
-  ['NetworkTooExpensive', 'NetworkError', 'TransactionFailed', 'SimulationFailed', 'Unknown'].includes(name);
+  ['NoTestUsdc', 'NetworkTooExpensive', 'NetworkError', 'TransactionFailed', 'SimulationFailed', 'Unknown'].includes(name);
 
 export function explainError(e: unknown): Explained {
   if (e instanceof NetworkTooExpensive) return { name: e.name, text: e.message };
@@ -60,26 +64,27 @@ export function explainError(e: unknown): Explained {
   if (e instanceof SimulationFailed) {
     const name = e.contractError ?? contractErrorName(e.detail);
     if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };
-    const host = hostCondition(e.detail);
+    const host = gone(e.detail) ?? hostCondition(e.detail);
     if (host) return host;
     return { name: 'SimulationFailed', text: `The network refused the call before sending it: ${firstLine(e.detail)}` };
   }
   if (e instanceof TxFailedError) {
     const host = e.detail ? hostCondition(e.detail) : undefined;
-    return { name: host?.name ?? 'TransactionFailed', text: host?.text ?? `The transaction did not succeed (${e.message}).`, hash: e.hash };
+    return { name: host?.name ?? 'TransactionFailed', text: host?.text ?? 'The transaction did not succeed and moved no money.', hash: e.hash };
   }
   // The RPC client throws the server's own JSON-RPC error, a plain object, as it is.
   const answer = typeof e === 'object' && e !== null && !(e instanceof Error) ? e as { code?: unknown; message?: unknown } : undefined;
   const message = e instanceof Error ? e.message : String(answer?.message ?? e);
   const name = contractErrorName(message);
   if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };
-  const host = hostCondition(message);
+  const host = gone(message) ?? hostCondition(message);
   if (host) return host;
+  if (/^no XLM path on the DEX|^DEX purchase failed.*"op_/.test(message)) return { name: 'NoTestUsdc', text: copy.noTestUsdc };
   if (/^account not found/i.test(message)) {
     return { name: 'NetworkError', text: 'The Stellar test network did not return the paying account. Check the connection and try again. If the network was reset, choose Start over in the menu.' };
   }
   if (e instanceof TypeError || e instanceof NetworkError || typeof answer?.code === 'number' ||
-      /failed to fetch|networkerror|load failed|timed? ?out|(^horizon|status code) (429|5\d\d)|^friendbot failed/i.test(message)) {
+      /failed to fetch|networkerror|load failed|timed? ?out|(^horizon|status code) (429|5\d\d)|^friendbot failed|^DEX purchase failed|^classic (transaction|payment submission) failed/i.test(message)) {
     return { name: 'NetworkError', text: 'Could not reach the Stellar test network. Check the connection and try again.' };
   }
   return { name: 'Error', text: firstLine(message) };
