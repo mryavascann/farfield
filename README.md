@@ -91,7 +91,7 @@ About two minutes on the hosted site. The app has three steps: **Register**, **A
 3. The app goes on by itself. Match the four digits and choose **Approve**. An example programme number is filled in.
 4. Choose **Pay 37.42 USDC**. The balance appears on the practice phone by itself. **Pay again** sends the next payment.
 
-Once somebody is paid, **Export payments (CSV)** gives the organisation [one row per payment](docs/TRYING.md#export-the-payments), with its time read from the ledger. See [an example report](https://www.farfield.cash/report.html): fictional people, real testnet transactions.
+Once somebody is paid, **Export payments (CSV)** gives the organisation [one row per payment](docs/TRYING.md#export-the-payments), with its time read from the ledger.
 
 ### 2. One command: `npm run demo`
 
@@ -107,8 +107,8 @@ The [recorded testnet run](docs/EVIDENCE.md) lists timings, checks, fees and tra
 
 ## What is signed, and what the contract checks
 
-The recipient's phone authorises `USDC_SAC.trust(recipient)` and nothing else: no amount, no sender, no organisation contract, no right to spend ([token format](docs/TOKEN-FORMAT.md)). The officer signs the link between a programme number and an address, and the manager authorises the payment.
-The contract allows one current address per programme number, checks the limits on openings and pays instalments in order. It does not compare addresses across programme numbers; the app refuses a second registration from the same address. [The security model](docs/SECURITY-MODEL.md) has the exact checks, and what the organisation is trusted for.
+The recipient's phone authorises `USDC_SAC.trust(recipient)` and nothing else: no amount, no sender, no right to spend ([token format](docs/TOKEN-FORMAT.md)). The officer signs the link between a programme number and an address, and the manager authorises the payment.
+The contract allows one current address per programme number, checks the limits on openings and pays instalments in order. It does not compare addresses across programme numbers; the app refuses a second registration from the same address. [The exact checks](docs/SECURITY-MODEL.md)
 
 ## After the first payment
 
