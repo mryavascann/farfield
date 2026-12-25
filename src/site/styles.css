@@ -301,6 +301,8 @@
  * The scale is a length divided by a length, so the script writes it. Without the script it is near enough.
  */
 .desk { position: absolute; top: 0; left: 0; width: 2200px; height: 1228px; transform: translate(min(0px, calc(98.2vw - 1965.7px * var(--desk))), 0) scale(var(--desk)); transform-origin: 0 0; --desk: 0.72; }
+@media (min-width: 1480px) { .desk { --desk: 0.95; } }
+@media (min-width: 1940px) { .desk { --desk: 1.26; } }
 .desk > img, .desk > picture > img { position: absolute; top: 0; left: 0; width: 2200px; max-width: none; height: 1228px; }
 /* The laptop once more, in front of the heading. */
 .near img { clip-path: polygon(1126px 830px, 1172px 318px, 1178px 306px, 1190px 302px, 1950px 304px, 1960px 308px, 1963px 320px, 1916px 890px, 1126px 800px); }
