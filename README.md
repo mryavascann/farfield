@@ -9,22 +9,22 @@ Before an aid organisation can send someone digital cash, that person has to reg
 | **Today** | visit → office → SMS invitation → they travel to a signal → download a wallet → enter a code → **paid** |
 | **Farfield** | visit → office → **paid** |
 
-Today's steps are those of the [Stellar Disbursement Platform's SMS route][sdp]; the trip is what they ask of someone who lives without a signal.
+With Farfield the money can already be in their account when they next reach a signal. Today, signing up starts with that trip: the steps are those of the [Stellar Disbursement Platform's SMS route][sdp], and the trip is what they ask of someone who lives without a signal.
 
 **At the visit** the recipient signs up offline, on their own phone, and saves a private backup card. The officer scans the QR code the phone shows. **Back online,** the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it; a plain payment to a new person would fail. The recipient pays nothing. **The next time they have internet,** they open the recipient page and see the money in their own account; after a sign-up on the officer's Wi-Fi, their backup card opens the account there.
 
-**New in 2026:** the account, its permission to hold USDC and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) made that possible for a contract. [What it adds](#what-cap-73-adds)
+**New in 2026:** the account, its permission to hold USDC and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) made that possible for a contract. The nearest alternative, a trustline signed in advance, takes separate transactions, and the sequence can stop halfway. [What CAP-73 adds](#what-cap-73-adds)
 
 **Try it** on Stellar testnet
 - **2 minutes, one browser tab, nothing to install:** open [the app](https://www.farfield.cash/org.html), press **Start** and follow the pointer ([the steps](#1-one-tab-no-phone))
-- **4 minutes, one command:** `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
+- **4 minutes, one command:** with Node.js 22.12 or newer, `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
 - [With your own phone, or a field setup with no internet](docs/TRYING.md)
 
 [![Cash support sign-up that works with no signal. A hand holds a phone that shows the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)](https://youtu.be/9mXa7Fi93rI)
 
 **[Watch the film](https://youtu.be/9mXa7Fi93rI)** (1:26, with English subtitles)
 
-**The gap is on record.** "Most wallet apps require a smartphone and internet/data connectivity," says a June 2026 report on [stablecoins in humanitarian cash transfers][cgap] by CGAP, which is housed at the World Bank ([page 55][cgap55]). It finds digital infrastructure weakest in the same places where such transfers across borders are most useful. Two programmes brought a satellite link with them: HesabPay in Afghanistan ([page 40][cgap40]), and a pilot in Haiti that stayed connected when [the cellular network went down][haiti]. Signing up with Farfield needs no internet, so no such link either.
+**The gap is on record.** The fragile places where stablecoins help most with transfers across borders "have the weakest digital infrastructure", down to patchy mobile coverage, says a June 2026 report on [humanitarian cash transfers][cgap] by CGAP, which is housed at the World Bank ([page 55][cgap55]). Two programmes brought a satellite link: HesabPay in Afghanistan ([page 40][cgap40]), and a pilot in Haiti that stayed connected when [the cellular network went down][haiti]. Signing up with Farfield needs no internet, so no such link either.
 
 **Agencies already collect people's data offline,** with tools such as [KoboCollect][ifrc] and [SCOPE][scope], while the means to pay [can still come late][wfp]. Farfield brings back a signed permission as well, and one transaction turns it into an open account with the first payment in it.
 
@@ -32,7 +32,7 @@ Today's steps are those of the [Stellar Disbursement Platform's SMS route][sdp];
 
 ## Today vs Farfield
 
-Two routes of the Stellar Disbursement Platform (SDP) for a person who has no wallet yet: the [SMS invitation][sdp] with a wallet app, and its [embedded wallet][embedded], which opens with a passkey and needs no app. The platform also supports [existing wallet addresses][existing] with the required account and trustline.
+Two routes of the Stellar Disbursement Platform (SDP) for a person who has no wallet yet: the [SMS invitation][sdp] with a wallet app, and its [embedded wallet][embedded], which opens with a passkey and needs no app.
 
 | Recipient step | Today: SMS and a wallet app | Today: SDP embedded wallet | Farfield |
 |---|---|---|---|
@@ -48,8 +48,6 @@ To repeat the ledger comparison, approve someone and choose **See why a plain pa
 Choose **Open and pay 37.42 USDC in one transaction**. For that same address, Horizon recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
 
 ![Comparison: the plain payment failed with op_no_destination, the single transaction opened and paid the account](docs/img/compare.png)
-
-*The comparison in the app: the same new address, two outcomes, from the [recorded run](https://www.farfield.cash/recorded.html).*
 
 ## Check each claim yourself
 
@@ -73,7 +71,7 @@ The organisation that runs the programme pays. For each new person it spends two
 
 ## How it works
 
-1. **At the visit,** the recipient's phone needs no signal and no internet. The officer's laptop hands it one page over local Wi-Fi: a network between the two devices that does not reach the internet. The phone creates a Stellar key and a backup card, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four digits. The secret key stays with the recipient.
+1. **At the visit,** the recipient's phone needs no signal and no internet. The officer's laptop hands it one page over local Wi-Fi, which does not reach the internet. The phone creates a Stellar key and a backup card, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four digits. The secret key stays with the recipient.
 2. **Back online,** the organisation sets the amount and sends the transaction. `open_and_pay` funds the account, creates its trustline (the account's permission to hold USDC) and makes the first payment. If any item fails, the whole transaction rolls back. The signed permission stays valid for about 90 days, so that is how long the officer has to get back online.
 3. **When the recipient is online,** they open the recipient page, restore the key from the backup card and see the balance. [What they can do there](#after-the-first-payment)
 4. **Later payments** need nothing from the recipient, who can stay offline. The manager calls `pay_tranche` with the next number.
@@ -84,7 +82,7 @@ The organisation that runs the programme pays. For each new person it spends two
 
 ### 1. One tab, no phone
 
-About two minutes on the hosted site. The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows where to press. With a phone at hand, scan the QR code on the **Register** step instead of using the practice phone.
+The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows where to press. With a phone at hand, scan the QR code on the **Register** step instead of using the practice phone.
 
 1. Open [the app](https://www.farfield.cash/org.html) and choose **Start**. It prepares a test organisation while you go on.
 2. Choose **Use a practice phone**. The recipient page opens next to it. It uses your browser's language; choose English in the list at the top of the phone to match these names. Choose **Create my key**, tick **I saved my backup**, then choose **Continue** and **Send to the organisation panel in this browser**.
@@ -95,7 +93,7 @@ Once somebody is paid, **Export payments (CSV)** gives the organisation [one row
 
 ### 2. One command: `npm run demo`
 
-With Node.js 22.12 or newer, run `npm install` once from the repository root, then `npm run demo`. It takes about four minutes: it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints a transaction link for each. The failed transactions in flow 6 are expected. When testnet is down or too expensive, `npm run evidence:verify` checks the published run without a network, and the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows)
+Run `npm install` once from the repository root, then `npm run demo`. In about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints a transaction link for each. The failed transactions in flow 6 are expected. When testnet is down or too expensive, `npm run evidence:verify` checks the published run without a network, and the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows)
 
 ![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
 
@@ -103,7 +101,7 @@ With Node.js 22.12 or newer, run `npm install` once from the repository root, th
 
 ## Evidence
 
-The [recorded testnet run](docs/EVIDENCE.md) lists timings, checks, fees and transaction outcomes: signing with no network, [the opening][tx-opening], [the next payment][tx-nextTranche], a [batch of eight][tx-batch8], [cash-out through a test anchor][tx-cashOut], a move to another wallet and twelve refusals. The [ledger records](docs/ledger) of every linked transaction are in this repository. [Each flow with its code and its transaction](docs/DEVELOPMENT.md#flows)
+The [recorded testnet run](docs/EVIDENCE.md), on [this contract][contract], lists timings, checks, fees and transaction outcomes: signing with no network, [the opening][tx-opening], [the next payment][tx-nextTranche], a [batch of eight][tx-batch8], [cash-out through a test anchor][tx-cashOut], a move to another wallet and twelve refusals. The [ledger records](docs/ledger) of every linked transaction are in this repository. [Each flow with its code](docs/DEVELOPMENT.md#flows)
 
 ## What is signed, and what the contract checks
 
@@ -132,7 +130,7 @@ The recipient page is available in English, Français, Kreyòl ayisyen, Español
 | **Rules on the ledger.** The contract requires an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The app sets 200 openings a day. | Classic payments leave these rules to the organisation's own system. |
 | **An account of their own from the first payment.** It is a standard account that can pay its own fees. | A [claimable balance](docs/ALTERNATIVES.md#claimable-balance) stays outside it until the recipient comes online and claims. A [contract address](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists) needs another account to pay for every spend. |
 
-All four of these routes can pay someone who was offline when they registered. We ran each of them on testnet: [the full comparison](docs/ALTERNATIVES.md) has the steps, the transactions, what each route does well and where it fits.
+We ran each of these routes on testnet: [the full comparison](docs/ALTERNATIVES.md) has the steps, the transactions and where each one fits.
 
 ### Cash support on Stellar today
 
@@ -148,6 +146,8 @@ Announced, with results not published yet: a [pilot in Northwest Haiti][fonkoze]
 
 Any Stellar wallet can make an [FF1 registration token](docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet) with its own key and show it as a QR, and the officer scans it into the app.
 
+An organisation can keep the Stellar Disbursement Platform for later payments: it accepts [existing wallet addresses][existing], and an account that Farfield opened already has its USDC trustline.
+
 ## Roadmap
 
 - **Mainnet pilot.** With a programme partner and an independent security review, test registration and first payments in the field.
@@ -159,7 +159,7 @@ Any Stellar wallet can make an [FF1 registration token](docs/TOKEN-FORMAT.md#iss
 
 The contract is in [contracts/disburser](contracts/disburser), signing and transactions in [src/core](src/core), the recipient page in [src/recipient](src/recipient) and the organisation's app in [src/org](src/org). On every push and pull request, GitHub Actions checks TypeScript, runs the TypeScript, Python and Rust tests, opens the built pages in a real browser and verifies the checksum of the bundled Wasm. [Directories, commands and the build of the contract](docs/DEVELOPMENT.md)
 
-On 25 December 2026 the hosted recipient page ran in Safari on Apple's iOS Simulator, with the computer's network cut: iPhone 17 (iOS 26.5, English) and iPhone 16e (iOS 26.2, Turkish and Arabic). Safari was closed and reopened: the page came back, made the key and the QR, and showed the same code after another restart and back online. On 22 December we walked the same page, with restore, and the two-tab route in Playwright's WebKit.
+On 25 December 2026 the hosted recipient page ran in Safari on Apple's iOS Simulator, with the computer's network cut: iPhone 17 (iOS 26.5, English) and iPhone 16e (iOS 26.2, Turkish and Arabic). Safari was closed and reopened: the page came back, made the key and the QR, and showed the same code after another restart and back online.
 
 ## Mocked
 
@@ -197,6 +197,7 @@ We opened this repository and wrote our prototypes on 18 December 2026, within t
 [embedded]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/embedded-wallets
 [price]: https://www.coingecko.com/en/coins/stellar
 [existing]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/troubleshooting
+[contract]: https://stellar.expert/explorer/testnet/contract/CBU2KJJMVTQAPEC3IRJG7FRIAQPJ7GKWBFBWIBEZMQALF5K6ZOWUQ37X
 [protocol]: https://stellar.org/protocol-upgrades
 [cap]: https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md
 [cost]: https://stellar.org/press/undp-and-stellar-development-foundation-extend-partnership-to-scale-proven-digital-payment-solutions
