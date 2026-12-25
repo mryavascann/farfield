@@ -45,7 +45,7 @@ async function networkFirst(request: Request, key: string): Promise<Response> {
   let timer!: ReturnType<typeof setTimeout>;
   // Fall back at the deadline even if the stalled stream is slow to report the abort.
   const deadline = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => { controller.abort(); resolve(undefined); }, 3_000);
+    timer = setTimeout(() => { controller.abort(); resolve(undefined); }, 1_000);
   });
   const response = await Promise.race([completeNavigation(request, controller.signal), deadline])
     .catch(() => undefined)

@@ -61,7 +61,7 @@ it.each([true, false])('includes a stalled body in the deadline (stream reacts t
     },
   })));
   const page = sw.request('org.html');
-  await vi.advanceTimersByTimeAsync(2999);
+  await vi.advanceTimersByTimeAsync(999);
   expect(sw.match).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
   expect(sw.fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
