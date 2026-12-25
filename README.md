@@ -2,6 +2,10 @@
 
 Cash support sign-up that works with no signal.
 
+[![A hand holds a phone showing the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)](https://youtu.be/9mXa7Fi93rI)
+
+**[Watch the film](https://youtu.be/9mXa7Fi93rI)** (1:26, with English subtitles)
+
 Before an aid organisation can send someone digital cash, that person has to register. Farfield is for places with no signal, where a field officer meets people in person.
 
 | | A new person in a place with no signal |
@@ -23,10 +27,6 @@ With Farfield the money can already be in their account when they next reach a s
 - **2 minutes, one browser tab, nothing to install:** open [the app](https://www.farfield.cash/org.html), press **Start** and follow the pointer ([the steps](#1-one-tab-no-phone))
 - **4 minutes, one command:** with Node.js 22.12 or newer, `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
 - [With your own phone, or a field setup with no internet](docs/TRYING.md)
-
-[![A hand holds a phone showing the code 7467 and a registration QR; the organisation's screen shows 37.42 USDC paid to the same code](docs/img/cover.jpg)](https://youtu.be/9mXa7Fi93rI)
-
-**[Watch the film](https://youtu.be/9mXa7Fi93rI)** (1:26, with English subtitles)
 
 **The gap is on record.** The fragile places where stablecoins help most with transfers across borders "have the weakest digital infrastructure", down to patchy mobile coverage, says a June 2026 report on [humanitarian cash transfers][cgap] by CGAP, which is housed at the World Bank ([page 55][cgap55]). Two programmes brought a satellite link: HesabPay in Afghanistan ([page 40][cgap40]), and a pilot in Haiti that stayed connected when [the cellular network went down][haiti]. Signing up with Farfield needs no such link.
 

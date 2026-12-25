@@ -363,7 +363,7 @@ describe('the site', () => {
 
   it('shows the hosted route, costs and scope in the right places', () => {
     const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
-    const intro = readme.split('\n').slice(0, 25).join('\n');
+    const intro = readme.split('**The gap is on record.**')[0]!;
     const hero = page().split('<header')[1]!.split('</article>')[0]!;
     expect(hero).toContain('<p class="badge">Test network</p>');
     expect(intro).toContain('on Stellar testnet');
@@ -450,6 +450,14 @@ describe('the site', () => {
     }
     // What was run in Apple's simulator is called that.
     expect(readme).not.toMatch(/(?:physical|real) iPhone/i);
+  });
+
+  it('opens the README with the picture of the product and its film, once', () => {
+    const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+    const [, , picture, film] = readme.split('\n\n');
+    expect(picture).toMatch(/^\[!\[[^\]]+\]\(docs\/img\/cover\.jpg\)\]\(https:\/\/youtu\.be\/9mXa7Fi93rI\)$/);
+    expect(film).toMatch(/^\*\*\[Watch the film\]\(https:\/\/youtu\.be\/9mXa7Fi93rI\)\*\*/);
+    for (const once of ['cover.jpg', 'Watch the film']) expect(readme.split(once), once).toHaveLength(2);
   });
 
   it('shows the phone working offline right above the ways to try it, and says how it was recorded', () => {
