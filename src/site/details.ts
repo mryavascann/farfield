@@ -108,7 +108,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
     <section class="section signal" id="signal" aria-labelledby="signal-title">
       <div>
         <h2 class="display" id="signal-title">The signal is the hard part.</h2>
-        ${more('What happened in Haiti', `<p>During a payments pilot in Haiti, UNDP reported, the cellular network went down completely. A satellite terminal carried as a backup became the only connection, and every transaction still went through.</p>
+        ${more('What happened in Haiti', `<p>During a payments pilot in Haiti, UNDP reported, the cellular network went down completely. A satellite terminal carried as a backup became the only connection.</p>
         <p>${name} is for the registration visit without that backup. Another pilot there, announced in May 2026, planned satellite links for two municipalities.</p>
         <p class="sources">Sources: ${ext(SOURCES.haiti, 'UNDP, 19 February 2026')} ${ext(SOURCES.fonkoze, 'Mercy Corps Ventures and Fonkoze, 19 May 2026')}</p>`)}
       </div>

@@ -15,7 +15,11 @@ The recipient signs up offline, on their own phone, and the officer scans the QR
 
 **[Watch the film](https://youtu.be/9mXa7Fi93rI)** (1:26, with English subtitles)
 
-**It happens.** During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026. A Starlink Mini carried as a contingency became the only source of connectivity, and the pilot still recorded a 100% transaction success rate. Farfield is for the visit without that backup.
+**It happens.** During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026. A Starlink Mini carried as a contingency became the only source of connectivity. Farfield is for the visit without that backup.
+
+**Aid agencies already register people offline:** the IFRC's 2022 report on Afghanistan describes recipients' data [collected offline][ifrc] with KoboCollect, and a 2019 study in Somalia says WFP's SCOPE [syncs offline and online data automatically][scope]. What can run late is a way to pay: in a 2026 request for information on prepaid cards, WFP wrote that cash delivery "can be [delayed and hampered][wfp] by the lack of timely availability of payment instruments". Farfield prepares the payment account at the same visit.
+
+**Opening an account is not the same as being paid.** In the first of [three mainnet distributions we measured](docs/measurements/mainnet-disbursements.md), **26 of 96 accounts (27%) waited more than a day** between the opening of the account and the first payment from the distributor; in the other two, 3% and 2% did. Farfield opens each new account with its first payment.
 
 **At the visit,** the recipient's phone needs no signal and no internet. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
 
@@ -33,7 +37,7 @@ The recipient signs up offline, on their own phone, and the officer scans the QR
 
 Also on the ledger: [29 accounts opened in one transaction][tx-batch29]. [What is simulated](#mocked).
 
-**New in 2026:** [Protocol 26][protocol] ([CAP-73][cap]) lets a contract create the USDC trustline inside the transaction that pays it. [Why not without it?](#why-not-without-cap-73)
+**New in 2026:** [Protocol 26][protocol] ([CAP-73][cap]) lets a contract create the USDC trustline inside the transaction that pays it. [What that adds](#what-cap-73-adds)
 
 ## Who pays
 
@@ -165,19 +169,17 @@ The recipient page is available in English, Français, Kreyòl ayisyen, Español
 | Classic account and USDC trustline | Receive later payments at the same address, the account setup required by the [SDP existing-wallet route][existing] | [effects.ts](src/core/effects.ts) |
 | SEP-10 and SEP-24 | Sign in to the test anchor and request a withdrawal | [anchor.ts](src/core/anchor.ts) |
 
-### Why not without CAP-73?
+### What CAP-73 adds
 
-Four other routes on Stellar can pay someone who was offline when they registered. We ran each of them on testnet. [Alternatives](docs/ALTERNATIVES.md) has the steps and transactions.
+| CAP-73 in Farfield | The routes without it |
+|---|---|
+| **All or nothing.** The account, the permission to hold USDC and the first payment succeed or fail together. | With a [trustline signed in advance](docs/ALTERNATIVES.md#a-trustline-signed-in-advance) they are separate transactions. If the sequence stops halfway, an account is open without its aid. |
+| **Many people at once.** [29 people were opened and paid in one transaction][tx-batch29]. | Every trustline signed in advance is a transaction of its own. |
+| **The amount can wait.** The recipient signs only the permission, with no amount and no sender. | A [complete classic transaction signed in advance](docs/ALTERNATIVES.md#one-classic-transaction-signed-in-advance) fixes the amount, the organisation's account and its sequence number. Signing the trustline alone leaves them open, as separate transactions again. |
+| **Rules on the ledger.** The contract requires an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. | Classic payments leave these rules to the organisation's own system. |
+| **An account of their own from the first payment.** It is a standard account that can pay its own fees. | A [claimable balance](docs/ALTERNATIVES.md#claimable-balance) stays outside it until the recipient comes online and claims. A [contract address](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists) needs another account to pay for every spend. |
 
-| Alternative | What the recipient signs or does | What breaks or costs |
-|---|---|---|
-| **A classic trustline signed in advance**, from the recipient's own future account | Signs one `changeTrust` offline, with a [minimum sequence number][min-sequence] of 0 | [It works](docs/ALTERNATIVES.md#a-trustline-signed-in-advance), leaves amount, sender and order open, and cost 400 stroops per recipient. Opening, trustline and payment are separate transactions: if the sequence stops halfway, an account is open without its aid. Who is paid, how much and how often is left to the organisation's own system. |
-| **One classic transaction** with `createAccount`, `changeTrust` and `payment` | Signs the whole transaction offline | [It works][tx-classicPresigned] if nothing changes. The signature fixes the amount, the organisation's account and its sequence number. A changed amount was refused with `op_bad_auth`, and a second recipient's transaction with `tx_bad_seq` once the source account had moved on. Both were rejected at submission and are not recorded on the ledger. With the organisation's account as the source, each recipient needs a separate one, or the submission order is fixed. In its favour, the organisation can [sponsor the reserves][sponsor], the fee was 300 stroops and the signature has no ledger expiry. |
-| **Claimable balance** | Comes online later with an open account, a USDC trustline and a paid fee, then [claims][claimable] | The organisation can send without a signature. The aid stays outside the recipient's account until the claim. |
-| **USDC to a contract (`C…`) address** before its contract exists | Nothing before the payment | [It works](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists). The contract we later deployed there cashed out through the test anchor, and no XLM is locked for the recipient. The balance entry lives about 30 days unless extended, then it is [archived][archival] until a paid transaction restores it. (Farfield's own claim records live 45 days, renewed by every payment; the recipient's account and money do not expire.) A contract address cannot start a transaction, so another account pays for every spend. In our trial the deployer set the address. Tying it to the recipient's key takes an extra factory contract. |
-
-With CAP-73 the account, the permission to hold USDC and the first payment succeed or fail together, for [29 people in one transaction][tx-batch29]. The contract enforces the programme's rules on the ledger: an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The recipient signs only the permission, and gets a standard account that can pay its own fees.
-When amounts and order are settled before the field visit, the classic transaction is the simpler choice. When recipients will use a wallet whose provider pays the fees, as in the [SDP's embedded wallets][embedded], a contract address fits better.
+All four of these routes can pay someone who was offline when they registered. We ran each of them on testnet: [the full comparison](docs/ALTERNATIVES.md) has the steps, the transactions, what each route does well and where it fits.
 
 ### Cash support on Stellar today
 
@@ -188,15 +190,6 @@ When amounts and order are settled before the field visit, the classic transacti
 | [UNHCR, Ukraine][unhcr] | $4.6 million to 2,500 households through Stellar Aid Assist. |
 
 Announced, with results not published yet: a [pilot in Northwest Haiti][fonkoze] by the Fonkoze Foundation, Paon Bleu, Mercy Corps Ventures and the Stellar Development Foundation, planned for April to June 2026, to send $80,000 in USDC to 200 rural women.
-
-### Time between opening and payment
-
-On 18 December 2026 we [measured three mainnet distributions](docs/measurements/mainnet-disbursements.md) identified through `sdp-` memos and shared submission accounts.
-We sampled 100, 90 and 60 accounts. For the 96, 90 and 59 accounts with both events visible, one transaction opened the account and created the USDC trustline, and a second delivered the first payment from that source. When a small payment preceded a larger one, the sequence took three transactions.
-In the first sample, **26 of 96 accounts (27%) waited more than a day** for the first payment from that source; in the other two, 3 of 90 (3%) and 1 of 59 (2%). The longest waits were about 18, 14 and 21 days respectively.
-
-One funding address opened 1,039 accounts from December 2025 through June 2026. We checked five distribution accounts and a treasury that funded two of them. We found USDC payments to 538 accounts (536 from distribution B and 2 more from the treasury). For **501 accounts (48%)** we found no payment from those sources. Other senders could still have paid them.
-The observed setups committed 1.5–2 XLM per account, including a 1.5 XLM sponsored reserve and, in one group, a 0.5 XLM starting balance. Farfield opens each new account with its first payment.
 
 ## Integrate
 
@@ -266,6 +259,9 @@ We opened this repository and wrote our prototypes on 18 December 2026, within t
 [MIT](LICENSE). The embedded fonts keep their own licence, the SIL Open Font License: [docs/FONTS.md](docs/FONTS.md).
 
 [haiti]: https://innovation.eurasia.undp.org/digital-payments-that-work-under-real-constraints/
+[ifrc]: https://www.ecoi.net/en/file/local/2082489/MDRAF007_HCOS_OU6.pdf#page=13
+[scope]: https://www.calpnetwork.org/wp-content/uploads/2020/03/reportharmonising-registrations-and-identification-in-emergencies-in-somalia-1.pdf#page=15
+[wfp]: https://www.ungm.org/Public/Notice/291471
 [fonkoze]: https://www.prosperglobalventures.com/blog/digital-cash-in-fragile-contexts-cash-transfers-in-stablecoins-for-vulnerable-women-in-rural-haiti
 [sdp]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/overview
 [wallet]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/making-your-wallet-sdp-ready
@@ -275,11 +271,6 @@ We opened this repository and wrote our prototypes on 18 December 2026, within t
 [cost]: https://stellar.org/press/undp-and-stellar-development-foundation-extend-partnership-to-scale-proven-digital-payment-solutions
 [speed]: https://www.givedirectly.org/venezuela-earthquakes-blog
 [unhcr]: https://stellar.org/aidassist
-[min-sequence]: https://developers.stellar.org/docs/learn/fundamentals/transactions/operations-and-transactions#minimum-sequence-number
-[sponsor]: https://developers.stellar.org/docs/build/guides/transactions/sponsored-reserves
-[claimable]: https://developers.stellar.org/docs/build/guides/transactions/claimable-balances
-[archival]: https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival
-[embedded]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/embedded-wallets
 
 <!-- tx-links:start -->
 

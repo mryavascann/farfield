@@ -1,6 +1,6 @@
 # Alternatives without CAP-73
 
-Four other routes on Stellar can pay someone who was offline when they registered. We ran each of them on testnet. This page records what happened and where each route fits. The short version is in the [README](../README.md#why-not-without-cap-73).
+Four other routes on Stellar can pay someone who was offline when they registered. We ran each of them on testnet. This page records what happened and where each route fits. The short version is in the [README](../README.md#what-cap-73-adds).
 
 ## A trustline signed in advance
 
