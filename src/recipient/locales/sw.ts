@@ -48,7 +48,7 @@ export const sw = {
   offline: 'Ukurasa wa nje ya mtandao · hautumi maombi kwenye intaneti',
   localOnly: 'Usajili unatumwa kwenye kifaa cha afisa pekee.',
   configError: 'Fungua ukurasa huu kutoka kwenye kifaa cha afisa ili upate mipangilio ya mpango.',
-  onlineWelcome: 'Fungua akaunti yako kwa kadi yako au unda ufunguo mpya.',
+  onlineWelcome: 'Unda ufunguo mpya au fungua akaunti yako kwa kadi yako.',
   restore: 'Nina kadi ya kurejesha ufunguo',
   restoreTitle: 'Rejesha ufunguo wako',
   restoreImage: 'Chagua picha ya kadi yako',

@@ -48,7 +48,7 @@ export const so = {
   offline: 'Bog aan internet u baahnayn · codsi uma diro internetka',
   localOnly: 'Diiwaangelinta waxaa loo diraa qalabka shaqaalaha oo keliya.',
   configError: 'Boggan ka fur qalabka shaqaalaha si aad u hesho dejimaha barnaamijka.',
-  onlineWelcome: 'Akoonkaaga ku fur kaarka soo celinta ama samee fure cusub.',
+  onlineWelcome: 'Samee fure cusub ama akoonkaaga ku fur kaarka soo celinta.',
   restore: 'Waxaan haystaa kaarka soo celinta',
   restoreTitle: 'Soo celi furahaaga',
   restoreImage: 'Dooro sawirka kaarkaaga',

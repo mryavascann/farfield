@@ -48,7 +48,7 @@ export const pt = {
   offline: 'Página offline · sem pedidos à internet',
   localOnly: 'O registro só é enviado ao dispositivo do agente.',
   configError: 'Abra esta página a partir do dispositivo do agente para obter as configurações do programa.',
-  onlineWelcome: 'Abra a sua conta com o cartão de recuperação ou crie uma nova chave.',
+  onlineWelcome: 'Crie uma nova chave ou abra a sua conta com o cartão de recuperação.',
   restore: 'Já tenho um cartão de recuperação',
   restoreTitle: 'Recupere a sua chave',
   restoreImage: 'Escolha uma imagem do cartão de recuperação',

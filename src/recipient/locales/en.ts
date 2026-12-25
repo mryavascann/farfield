@@ -47,7 +47,7 @@ export const en = {
   offline: 'Offline page · no internet requests',
   localOnly: 'Registration is sent only to the officer’s device.',
   configError: 'Open this page from the field officer’s device to get the program settings.',
-  onlineWelcome: 'Open your account with your backup card, or create a new key.',
+  onlineWelcome: 'Create a new key, or open your account with your backup card.',
   restore: 'I already have a backup card',
   restoreTitle: 'Restore your key',
   restoreImage: 'Choose an image of your backup card',

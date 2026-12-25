@@ -48,7 +48,7 @@ export const tr = {
   offline: 'Çevrimdışı sayfa · internete istek göndermez',
   localOnly: 'Kaydınız yalnızca görevlinin cihazına gönderilir.',
   configError: 'Program ayarlarını almak için bu sayfayı görevlinin cihazı üzerinden açın.',
-  onlineWelcome: 'Yedek kartınızla hesabınızı açın veya yeni bir anahtar oluşturun.',
+  onlineWelcome: 'Yeni bir anahtar oluşturun veya yedek kartınızla hesabınızı açın.',
   restore: 'Yedek kartım var',
   restoreTitle: 'Anahtarınızı geri yükleyin',
   restoreImage: 'Yedek kartınızın görselini seçin',

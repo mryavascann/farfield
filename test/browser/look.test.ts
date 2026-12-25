@@ -588,6 +588,37 @@ describe('the organisation panel', () => {
     }
   });
 
+  it.each([[1024, 768], [1280, 720], [1366, 650], [1440, 810], [1536, 730]])('shows the whole button of the practice phone in all 18 languages (%i×%i)', async (width, height) => {
+    await open('org', width, height);
+    await show('practice');
+    await until(() => page.run(() => !!document.querySelector('iframe')?.contentDocument?.querySelector('.primary')), 'the page in the phone');
+    const wrong: string[] = [];
+    for (const language of LANGUAGES) for (const screen of ['practice-welcome', 'practice-backup', 'practice-registration']) {
+      await page.run(async (name, code) => {
+        const view = document.querySelector('iframe')!.contentWindow!;
+        (await view.gallery).show(name, code as never);
+        await view.document.fonts.ready;
+      }, screen, language);
+      await until(() => page.run(() => {
+        const inside = document.querySelector('iframe')!.contentDocument!;
+        return !inside.querySelector('.backup-card') || !!inside.querySelector<HTMLImageElement>('.backup-card > img')?.naturalWidth;
+      }), 'the backup card');
+      const { below, cut } = await page.run(async () => {
+        // The screen is fitted in the frame after the picture came.
+        for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        const frame = document.querySelector('iframe')!;
+        const button = frame.contentDocument!.querySelector<HTMLElement>('.primary')!;
+        const words = frame.contentDocument!.createRange();
+        words.selectNodeContents(button);
+        const [text, box] = [words.getBoundingClientRect(), button.getBoundingClientRect()];
+        return { below: Math.round(box.bottom - frame.clientHeight), cut: Math.round(Math.max(box.top - text.top, text.bottom - box.bottom, text.right - box.right, box.left - text.left)) };
+      });
+      if (below > 0) wrong.push(`${language} ${screen}: ${below} px under the edge`);
+      if (cut > 0) wrong.push(`${language} ${screen}: ${cut} px of its words cut off`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('keeps the pointer’s words off the phone and off every other text', async () => {
     const touched = () => page.run(() => {
       const label = document.querySelector('.press-pointer.seen b')?.getBoundingClientRect();
@@ -616,6 +647,20 @@ describe('the organisation panel', () => {
       }
     }
     expect(wrong).toEqual({});
+  });
+
+  it.each([[1001, 768], [1024, 768], [1100, 768], [1180, 800], [1280, 720], [1440, 900]])('keeps the sum clear of the button beside it (%i×%i)', async (width, height) => {
+    await open('org', width, height);
+    for (const screen of ['paid', 'paid-practice', 'paid-waiting', 'paid-waiting-practice']) {
+      await show(screen);
+      const gap = await page.run(() => {
+        const words = document.createRange();
+        words.selectNodeContents(document.querySelector('.paid-sum')!);
+        const [sum, button] = [words.getBoundingClientRect(), document.querySelector('#next-person')!.getBoundingClientRect()];
+        return button.top >= sum.bottom ? 999 : button.left - sum.right;
+      });
+      expect(gap, screen).toBeGreaterThanOrEqual(20);
+    }
   });
 
   it('says that this was the app right over the two ways on, larger than what stands beside it', async () => {

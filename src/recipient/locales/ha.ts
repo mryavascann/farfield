@@ -48,7 +48,7 @@ export const ha = {
   offline: 'Shafi ba tare da intanet ba · ba ya aika buƙata zuwa intanet',
   localOnly: 'Ana aika rajista zuwa na’urar jami’i kawai.',
   configError: 'Buɗe shafin nan daga na’urar jami’i don samun saitunan shirin.',
-  onlineWelcome: 'Buɗe asusunku da katinku ko ƙirƙiri sabon maɓalli.',
+  onlineWelcome: 'Ƙirƙiri sabon maɓalli ko buɗe asusunku da katinku.',
   restore: 'Ina da katin dawo da maɓalli',
   restoreTitle: 'Dawo da maɓallinku',
   restoreImage: 'Zaɓi hoton katinku',

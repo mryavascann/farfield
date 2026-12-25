@@ -20,6 +20,7 @@ import { direction } from '../../src/recipient/language';
 import { drawOnline, type AccountView, type RegistrationPanel, type Screen } from '../../src/recipient/online-view';
 import { initialState, type RecipientRecord, type RecipientState } from '../../src/recipient/state';
 import type { Language } from '../../src/recipient/strings';
+import { keepFitting } from '../../src/recipient/fit';
 import { drawPage, type Delivery } from '../../src/recipient/view';
 import { showWhereToPress } from '../../src/recipient/where-to-press';
 import { pointAt, stopPointing } from '../../src/shared/pointer';
@@ -132,6 +133,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
   return {
     start: () => panel(null),
     'storage-error': () => panel(null, {}, { storageOk: false }),
+    'storage-changed': () => panel(organisation([paid]), {}, { storageOk: false, storageError: panelCopy.stalePanel, reloadHelps: true }),
     register: () => panel(organisation(), { view: 'register' }),
     'register-setup': () => panel(early([]), { view: 'register', ...running }),
     'register-again': () => panel(organisation([paid]), { view: 'register' }),
@@ -185,6 +187,10 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     }),
     'paid-export-failed': () => panel(organisation([paid]), { ...pay, report: { text: panelCopy.exportFailed, kind: 'alert' } }),
     'paid-practice': () => panel(organisation([paid]), pay, { practice: { open: true, registered: a!.code } }),
+    'paid-waiting': () => panel(organisation([paid, row(b!, 'received')]), pay),
+    'paid-waiting-practice': () => panel(organisation([paid, row(b!, 'received')]), pay, { practice: { open: true, registered: a!.code } }),
+    'pay-spent': () => panel(organisation([row(a!, 'attested')]), { ...pay, spentAt: 'pay', selectionError: fill(panelCopy.selectionUsdc, { total: '37.42', have: '13.54' }) }),
+    'paid-spent': () => panel(organisation([paid]), { ...pay, spentAt: a!.recipient, rowMessages: { [a!.recipient]: { text: fill(panelCopy.amountUsdc, { have: '13.54' }), kind: 'alert' } } }),
     'paid-many': () => panel(organisation([
       { ...paid, payments: [payment(1, 1), payment(2, 2)] }, row(b!, 'paid', { ref: 'HH-0002', payments: [payment(1, 1)] }),
       row(d!, 'unbound', { ref: 'HH-0009', payments: [payment(1, 1)] }),
@@ -196,6 +202,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'compare-none': () => panel(organisation(), { ...compare, compareTarget: undefined }),
     'compare-ready': () => panel(organisation(approved), compare),
     'compare-refused': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), compare),
+    'compare-spent': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), { ...compare, spentAt: 'compare', compareError: fill(panelCopy.amountUsdc, { have: '13.54' }) }),
     'compare-working': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), { ...compare, compareBusy: 'farfield' }),
     'compare-paid': () => panel(organisation([paid]), { ...compare, compareResult: { recipient: a!.recipient, effects: { amount: '37.42' } } }),
     'compare-unknown': () => panel(organisation([row(a!, 'attested', { comparison: { ...refused, verified: false } })]), { ...compare, compareError: panelCopy.classicUnknown }),
@@ -304,6 +311,8 @@ function phoneScreens([a, b]: readonly Person[]): Record<string, Draw> {
 async function open() {
   const people = await Promise.all(PHRASES.map(person));
   const isPanel = document.getElementById('org') !== null;
+  const phone = document.getElementById('recipient');
+  if (phone) keepFitting(phone);
   const screens: Record<string, Draw> = isPanel ? panelScreens(people) : phoneScreens(people);
   return {
     names: Object.keys(screens),

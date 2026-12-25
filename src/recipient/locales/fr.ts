@@ -48,7 +48,7 @@ export const fr = {
   offline: 'Page hors ligne · pas de connexion à Internet',
   localOnly: 'L’inscription est envoyée seulement à l’appareil de l’agent.',
   configError: 'Ouvrez cette page depuis l’appareil de l’agent pour charger les réglages du programme.',
-  onlineWelcome: 'Ouvrez votre compte avec votre carte de secours ou créez une clé.',
+  onlineWelcome: 'Créez une clé ou ouvrez votre compte avec votre carte de secours.',
   restore: 'J’ai déjà une carte de secours',
   restoreTitle: 'Récupérez votre clé',
   restoreImage: 'Choisissez une image de votre carte de secours',

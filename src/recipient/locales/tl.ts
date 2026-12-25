@@ -48,7 +48,7 @@ export const tl = {
   offline: 'Offline na pahina · walang ipinapadalang kahilingan sa internet',
   localOnly: 'Sa device lang ng kawani ipinapadala ang rehistrasyon.',
   configError: 'Buksan ang pahinang ito mula sa device ng kawani para makuha ang mga setting ng programa.',
-  onlineWelcome: 'Buksan ang account gamit ang backup card o gumawa ng bagong susi.',
+  onlineWelcome: 'Gumawa ng bagong susi o buksan ang account gamit ang backup card.',
   restore: 'May backup card na ako',
   restoreTitle: 'Ibalik ang iyong susi',
   restoreImage: 'Pumili ng larawan ng iyong backup card',

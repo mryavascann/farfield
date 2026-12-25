@@ -11,6 +11,7 @@ import { initialState, transition, type RecipientAction, type RecipientRecord } 
 import { createRecipientStorage } from './storage';
 import { strings, type CopyKey } from './strings';
 import { isPractice } from '../shared/practice';
+import { keepFitting } from './fit';
 import { showWhereToPress } from './where-to-press';
 import { drawPage, element, languageSelector, redrawLanguage, type Delivery, type RegistrationView } from './view';
 
@@ -218,8 +219,8 @@ function showMoreBelow(root: HTMLElement): void {
     const left = button ? button.getBoundingClientRect().bottom - page.clientHeight : page.scrollHeight - page.clientHeight - page.scrollTop;
     page.classList.toggle('more', left > 12);
   };
-  for (const event of ['scroll', 'resize', 'load']) window.addEventListener(event, look, { passive: true });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(look).observe(root);
+  for (const event of ['scroll', 'load']) window.addEventListener(event, look, { passive: true });
+  keepFitting(root, look);
 }
 
 export function startRecipientPage(root: HTMLElement, embedded: string, cashOutPort?: CashOutPort): void {

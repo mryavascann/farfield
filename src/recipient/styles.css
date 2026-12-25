@@ -672,7 +672,7 @@ footer .row { margin-top: 18px; color: var(--c2); }
 /* While the panel's own pointer shows what to press, this one waits. */
 .hushed .press-pointer { display: none; }
 /* Nothing is saved to a phone here, and every screen shows its action without scrolling. */
-.practice main { padding-top: 30px; }
+.practice main { padding-top: 30px; max-width: calc(30rem / var(--fit, 1)); min-height: calc(100vh / var(--fit, 1)); zoom: var(--fit, 1); }
 /* The strip every phone keeps free at its top. What is scrolled goes under it instead of into the frame. */
 .practice body::before {
   content: "";
@@ -701,19 +701,24 @@ footer .row { margin-top: 18px; color: var(--c2); }
 /* Like a phone, it scrolls without a bar. */
 .practice { scrollbar-width: none; }
 .practice::-webkit-scrollbar { display: none; }
+/* However small the screen is drawn, a finger still finds these. */
+.practice { --finger: calc(48.5px / var(--fit, 1)); }
+.practice select, .practice .pictured .larger { height: max(48px, var(--finger)); }
+.practice .larger { width: max(48px, var(--finger)); }
+.practice :focus-visible { outline-width: calc(4px / var(--fit, 1)); }
 .practice footer, .practice .warning + p { display: none; }
 .practice .primary { min-height: 96px; max-height: 170px; padding-top: 18px; padding-bottom: 20px; }
 .practice .backup-card { align-self: center; margin-top: 12px; border-width: 2px; }
-.practice .pictured { margin-inline-end: 48px; overflow: visible; }
+.practice .pictured { margin-inline-end: max(48px, var(--finger)); overflow: visible; }
 /* So small a card has no room for the sign: it stands out at the card's side, of one piece with the title band. */
-.practice .pictured .larger { background-color: var(--c2); background-position: center; top: -2px; right: auto; left: 100%; height: 48px; border-radius: 0 var(--radius) var(--radius) 0; }
+.practice .pictured .larger { background-color: var(--c2); background-position: center; top: -2px; right: auto; left: 100%; border-radius: 0 var(--radius) var(--radius) 0; }
 [dir="rtl"].practice .pictured .larger { right: 100%; left: auto; border-radius: var(--radius) 0 0 var(--radius); }
 .practice .large-card { scrollbar-width: none; }
 .practice .large-card::-webkit-scrollbar { display: none; }
 /* The pictures are as large as the window leaves them, with the button below still in sight. */
 .practice .backup-card > img { width: min(calc(var(--column) * 0.3), calc((100vh - 540px) / 1.8)); }
 .practice .warning { margin-top: 10px; padding-top: 9px; padding-bottom: 9px; font-size: 1.0625rem; }
-.practice .confirm-check { min-height: 52px; margin-top: 10px; padding: 8px 12px; font-size: min(1.0625rem, 5vw); }
+.practice .confirm-check { min-height: max(52px, var(--finger)); margin-top: 10px; padding: 8px 12px; font-size: min(1.0625rem, 5vw); }
 .practice .address-code strong { font-size: calc(var(--column) * 0.4); }
 .practice .registration-qr { width: min(46%, calc(100vh - 514px)); margin: 0 auto; }
 /* The panel is right beside it: no second way to hand the code over, and its answer comes first. */

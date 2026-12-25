@@ -1391,3 +1391,18 @@ describe('recipient startup and recovery', () => {
     });
   });
 });
+
+it('says first, in every language, what somebody without a backup card does', () => {
+  const words: Record<string, readonly [key: string, card: string]> = {
+    en: ['key', 'card'], tr: ['anahtar', 'kart'], am: ['ቁልፍ', 'ካርድ'], ar: ['مفتاح', 'بطاقة'], bn: ['চাবি', 'কার্ড'], es: ['clave', 'tarjeta'],
+    fr: ['clé', 'carte'], ha: ['maɓalli', 'katin'], ht: ['kle', 'kat '], my: ['သော့', 'ကတ်'], prs: ['کلید', 'کارت'], ps: ['کیلي', 'کارت'], pt: ['chave', 'cartão'],
+    ru: ['ключ', 'карточк'], so: ['fure', 'kaarka'], sw: ['ufunguo', 'kadi'], tl: ['susi', 'card'], uk: ['ключ', 'картк'],
+  };
+  expect(Object.keys(words).sort()).toEqual(Object.keys(strings).sort());
+  for (const [language, [key, card]] of Object.entries(words)) {
+    const { onlineWelcome: said } = strings[language as keyof typeof strings];
+    expect(said, language).toContain(card);
+    expect(said.indexOf(key), language).toBeGreaterThanOrEqual(0);
+    expect(said.indexOf(key), language).toBeLessThan(said.indexOf(card));
+  }
+});

@@ -48,7 +48,7 @@ export const es = {
   offline: 'Página sin conexión · no hace solicitudes a internet',
   localOnly: 'El registro se envía solo al dispositivo del personal.',
   configError: 'Abre esta página desde el dispositivo del personal para obtener los ajustes del programa.',
-  onlineWelcome: 'Abre tu cuenta con tu tarjeta de respaldo o crea una clave nueva.',
+  onlineWelcome: 'Crea una clave nueva o abre tu cuenta con tu tarjeta de respaldo.',
   restore: 'Ya tengo una tarjeta de respaldo',
   restoreTitle: 'Recupera tu clave',
   restoreImage: 'Elige una imagen de tu tarjeta de respaldo',

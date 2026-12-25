@@ -48,7 +48,7 @@ export const ht = {
   offline: 'Paj san entènèt · li pa konekte ak entènèt',
   localOnly: 'Enskripsyon an ale sou aparèy ajan an sèlman.',
   configError: 'Louvri paj sa a sou aparèy ajan an pou w jwenn paramèt pwogram nan.',
-  onlineWelcome: 'Louvri kont ou ak kat rezèv ou, oswa kreye yon kle.',
+  onlineWelcome: 'Kreye yon kle, oswa louvri kont ou ak kat rezèv ou.',
   restore: 'Mwen deja gen yon kat rezèv',
   restoreTitle: 'Reprann kle ou',
   restoreImage: 'Chwazi yon imaj kat rezèv ou',
