@@ -463,7 +463,7 @@ h2 + .token { margin-top: 10px; }
 
 .backup-card { margin-top: 16px; border: 3px solid var(--c2); border-radius: var(--radius); background: #fff; overflow: hidden; }
 .backup-card > img { width: 100%; }
-.backup-card > p { padding: 12px 14px 0; font-weight: 700; }
+.backup-card > p { padding: 12px 14px 0; padding-inline-end: 58px; font-weight: 700; } /* beside the sign in the corner */
 .backup-card > div:not(.visually-hidden) { padding: 14px; }
 .backup-card h2 { margin: 0; }
 /* The pointer's words stand over what it points at; here they find room of their own. */
@@ -472,11 +472,12 @@ h2 + .token { margin-top: 10px; }
 .backup-card img { image-rendering: pixelated; }
 .backup-card > img { image-rendering: auto; }
 .backup-card div p { margin-top: 12px; }
-.backup-words { columns: 3; margin: 14px 0; padding: 12px 0; border: solid var(--line); border-width: 2px 0; font-weight: 700; counter-reset: word; }
+.backup-words { columns: 3 6.3rem; column-gap: 12px; margin: 14px 0; padding: 12px 0; border: solid var(--line); border-width: 2px 0; font-weight: 700; counter-reset: word; }
 .backup-words li { break-inside: avoid; counter-increment: word; }
 .backup-words li::before { content: counter(word); display: inline-block; min-width: 1.6em; color: var(--muted); font-size: 0.875rem; }
 .backup-secret h3 { font-size: 1rem; }
-.backup-secret code { display: block; font-size: 0.875rem; white-space: nowrap; }
+/* 28 letters in the room inside the card, also in the widest code font of a phone. */
+.backup-secret code { display: block; font-size: min(0.875rem, calc((var(--column) - 34px) / 17.4)); white-space: nowrap; }
 
 /* The sign that it can be seen larger closes the title band; the rest of the card opens it as well. */
 .grows { position: relative; cursor: zoom-in; }
@@ -729,6 +730,8 @@ footer .row { margin-top: 18px; color: var(--c2); }
 @media (max-height: 41rem) {
   .practice h1 { font-size: 1.75rem; }
   .practice .backup-card ~ .primary, .practice .registration-qr ~ .primary { min-height: 72px; padding-top: 12px; padding-bottom: 14px; font-size: 1.75rem; }
+  /* Room for the two lines a wide system font needs over the code. The words stand at the foot, so nothing else moves. */
+  .practice .registration-qr ~ .primary { padding-top: 6px; }
   .practice .backup-card > img { width: min(calc(var(--column) * 0.3), calc((100vh - 434px) / 1.8)); }
   .practice .registration-qr { width: min(46%, calc(100vh - 439px)); }
 }

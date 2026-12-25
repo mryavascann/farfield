@@ -71,6 +71,8 @@ const check = async (list: readonly string[], target: number, label: string, lan
   const found: Record<string, string[]> = {};
   for (const screen of list) {
     await show(screen, language);
+    // The backup card is written out until its picture is painted; that state has a test of its own.
+    await until(() => page.run(() => !document.querySelector('.backup-card:not(.pictured)')), `the picture of the backup card: ${screen}`);
     if (opened) await page.run(() => { for (const box of document.querySelectorAll('details')) box.open = true; });
     const problems = await page.run(audit, target);
     if (problems.length) found[`${screen}, ${label}`] = problems;
@@ -110,6 +112,36 @@ describe('every screen', () => {
     });
     expect(await page.run(() => document.fonts.size)).toBe(0);
     expect(await check(await screens(), 44, `${width} px without fonts`)).toEqual({});
+  });
+});
+
+describe('the written backup card, for a phone that cannot draw its picture', () => {
+  it.each([320, 360, 390, 1440])('shows every word on one line and the whole secret key, %i px wide', async (width) => {
+    await open('recipient', width);
+    await page.run(() => { HTMLCanvasElement.prototype.toBlob = (done) => done(null); });
+    for (const screen of ['backup', 'kiosk-backup']) {
+      await show(screen);
+      await until(() => page.run(() => !!document.querySelector('.backup-card > p')), 'the words about the missing picture');
+      const seen = await page.run(() => {
+        const card = document.querySelector<HTMLElement>('.backup-card')!;
+        // The widest words of the list, and a code font as wide as those of Android and Linux.
+        const words = [...card.querySelectorAll('li')];
+        words.forEach((word, i) => { word.textContent = ['mushroom', 'uncommon', 'umbrella', 'swamp'][i % 4]!; });
+        const lines = [...card.querySelectorAll('code')];
+        for (const line of lines) line.style.letterSpacing = 'calc(0.603em - 1ch)';
+        const box = (e: Element) => { const range = document.createRange(); range.selectNodeContents(e); return [...range.getClientRects()]; };
+        const sign = card.querySelector('.larger')!.getBoundingClientRect();
+        const covered = [...card.querySelectorAll(':scope > p')].flatMap(box).filter((line) => line.right > sign.left && line.left < sign.right && line.top < sign.bottom && line.bottom > sign.top).length;
+        const edge = lines[0]!.parentElement!.getBoundingClientRect().right;
+        return {
+          pictured: card.matches('.pictured'), words: words.length, split: words.filter((word) => box(word).length !== 1).length,
+          key: lines.map((line) => line.textContent!.length), cut: lines.filter((line) => box(line).some(({ right }) => right > edge + 0.6)).length,
+          said: !!card.querySelector(':scope > p'), covered,
+        };
+      });
+      expect(seen, screen).toEqual({ pictured: false, words: 12, split: 0, key: [28, 28], cut: 0, said: true, covered: 0 });
+      expect(await page.run(audit, 44), screen).toEqual([]);
+    }
   });
 });
 
@@ -360,7 +392,7 @@ describe('the recipient page', () => {
       expect(await page.run(() => window.blocked)).toEqual([]);
     });
 
-    it.each([[320, 568], [360, 640], [390, 844], [1536, 730]])('fits a window of %i×%i in every language, whole words and nothing cut', async (width, height) => {
+    it.each([[320, 568], [360, 640], [390, 844], [1536, 730], [1536, 600]])('fits a window of %i×%i in every language, whole words and nothing cut', async (width, height) => {
       await open('recipient', width, height);
       const wrong: Record<string, unknown> = {};
       for (const language of width < 700 ? LANGUAGES : ['en', 'ar'] as const) {
@@ -370,15 +402,17 @@ describe('the recipient page', () => {
           const large = document.querySelector<HTMLDialogElement>(selector)!;
           // The widest words of the list.
           large.querySelectorAll('li').forEach((word, i) => { word.textContent = ['mushroom', 'uncommon', 'umbrella', 'swamp'][i % 4]!; });
-          const right = large.clientWidth;
+          // Right to left, the scroll bar stands at the left.
+          const left = large.getBoundingClientRect().left + large.clientLeft;
+          const right = left + large.clientWidth;
           const problems = [...large.querySelectorAll<HTMLElement>('*')].filter((e) => {
             const box = e.getBoundingClientRect();
-            return box.width > 0 && (box.left < -1 || box.right > right + 1 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline');
+            return box.width > 0 && (box.left < left - 1 || box.right > right + 1 || e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline');
           }).map((e) => `${e.tagName} ${e.className}`);
           const columns = [...large.querySelectorAll('li')].map((e) => { const range = document.createRange(); range.selectNodeContents(e); return range.getBoundingClientRect(); });
           if (columns.some((a) => columns.some((b) => a !== b && a.left < b.right && b.left < a.right && a.top < b.bottom - 2 && b.top < a.bottom - 2))) problems.push('words over words');
           const close = large.querySelector('button')!.getBoundingClientRect();
-          if (close.width < 48 || close.height < 48 || close.right > right || close.left < 0) problems.push('the close button');
+          if (close.width < 48 || close.height < 48 || close.right > right || close.left < left) problems.push('the close button');
           if (large.scrollWidth > large.clientWidth) problems.push('sideways');
           return { problems, start: getComputedStyle(large.querySelector('h2')!).direction, words: getComputedStyle(large.querySelector('ol')!).direction };
         }, LARGE);
@@ -534,6 +568,18 @@ describe('the organisation panel', () => {
       const { foot, inside } = await seen();
       expect(foot, `${screen}: its button without scrolling`).toBeLessThanOrEqual(inside);
     }
+    // The words over the code as wide as DejaVu Sans, the system font of many a Linux, sets them: 16.7 times their size.
+    await page.run(() => {
+      const digits = document.querySelector('iframe')!.contentDocument!.querySelector<HTMLElement>('.address-code')!;
+      const words = document.createRange();
+      words.selectNodeContents(digits.firstChild!);
+      digits.style.whiteSpace = 'nowrap';
+      const spare = parseFloat(getComputedStyle(digits).fontSize) * 16.7 - words.getBoundingClientRect().width;
+      digits.style.letterSpacing = `${spare / words.toString().length}px`;
+      digits.style.whiteSpace = '';
+    });
+    const { foot, inside } = await seen();
+    expect(foot, 'the button under the widest words').toBeLessThanOrEqual(inside);
     // With somebody already registered in it, or a setup that stopped, a button of the panel is next.
     for (const screen of ['practice-registered', 'practice-stopped']) {
       await show(screen);
