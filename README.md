@@ -6,6 +6,8 @@ Before an aid organisation can send someone digital cash, that person has to reg
 
 The recipient signs up offline, on their own phone, and the officer scans the QR code it shows. Back online, the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it; a plain payment to a new person would fail. The recipient pays nothing, and once their phone is online it shows the money in their own account.
 
+**New in 2026:** the account, its permission to hold USDC and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) made that possible for a contract. [What it adds](#what-cap-73-adds)
+
 **Try it** on Stellar testnet
 - **2 minutes, one browser tab, nothing to install:** open [the app](https://www.farfield.cash/org.html), press **Start** and follow the pointer ([the steps](#1-one-tab-no-phone))
 - **4 minutes, one command:** `npm install`, then `npm run demo` ([what it proves](docs/EVIDENCE.md))
@@ -15,13 +17,15 @@ The recipient signs up offline, on their own phone, and the officer scans the QR
 
 **[Watch the film](https://youtu.be/9mXa7Fi93rI)** (1:26, with English subtitles)
 
-**It happens.** During a digital payments pilot in Cap-Haïtien, Haiti, the cellular network [went down completely][haiti], UNDP reported in February 2026. A Starlink Mini carried as a contingency became the only source of connectivity. Farfield is for the visit without that backup.
+**In Cap-Haïtien, Haiti, the network went down during a payments pilot.** The cellular network [went down completely][haiti], UNDP reported in February 2026, and a Starlink Mini carried as a contingency kept the pilot connected. Farfield is for the visit without that backup.
 
 **Aid agencies already register people offline:** the IFRC's 2022 report on Afghanistan describes recipients' data [collected offline][ifrc] with KoboCollect, and a 2019 study in Somalia says WFP's SCOPE [syncs offline and online data automatically][scope]. What can run late is a way to pay: in a 2026 request for information on prepaid cards, WFP wrote that cash delivery "can be [delayed and hampered][wfp] by the lack of timely availability of payment instruments". Farfield prepares the payment account at the same visit.
 
-**Opening an account is not the same as being paid.** In the first of [three mainnet distributions we measured](docs/measurements/mainnet-disbursements.md), **26 of 96 accounts (27%) waited more than a day** between the opening of the account and the first payment from the distributor; in the other two, 3% and 2% did. Farfield opens each new account with its first payment.
+**The difference:** those tools bring back data about people. Farfield brings back a signed permission as well, and one transaction then turns it into an open account with the first payment in it.
 
-**At the visit,** the recipient's phone needs no signal and no internet. The field officer's laptop hands it one page over local Wi-Fi. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
+**Today the account and the money come separately.** In [three mainnet distributions we measured](docs/measurements/mainnet-disbursements.md), all 245 accounts whose first payment we could see were opened in one transaction and paid in another. 30 of them waited more than a day, the longest 21 days. Farfield opens each new account with its first payment.
+
+**At the visit,** the recipient's phone needs no signal and no internet. The field officer's laptop hands it one page over local Wi-Fi: a network between the two devices that does not reach the internet. The phone creates a Stellar key, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four-digit code. The secret key stays on the recipient's phone.
 
 **Back online,** the organisation sets the amount and sends the transaction: it opens the recipient's Stellar account, creates its trustline (the account's permission to hold USDC) and makes the first payment. The organisation pays the network fee, and later payments need nothing from the recipient.
 
@@ -31,17 +35,19 @@ The recipient signs up offline, on their own phone, and the officer scans the QR
 |---|---|---|
 | Signing up needs no signal | Open the [recipient page](https://www.farfield.cash/recipient.html) and switch your internet off. Choose **Create my key**, tick the backup box, then **Continue** | Four digits and a registration QR, made offline |
 | A plain payment cannot reach a new person; Farfield can | In [the app](https://www.farfield.cash/org.html), approve someone, choose **See why a plain payment fails**, then press both buttons | **Refused**, then **Paid**: two live transactions to one address, each with its ledger link |
-| No instalment can be paid twice | Open [one person's second payment][tx-nextTranche], then [the attempt to pay it again][tx-rejection.a] (recorded; `npm run demo` makes a new attempt) | The first succeeded. The repeat is **Failed** on the ledger, one of [twelve refusals](docs/EVIDENCE.md#rejections-flow-6) |
-| Every payment can be traced | Open the [example report](https://www.farfield.cash/report.html) and any transaction in it | The same amount and time on the ledger |
-| The linked transactions are real | After `npm install`, run `npm run evidence:verify`. It uses no network | **PASS**, once each kept record matches the hash of its ledger header |
+| No instalment can be paid twice | Open [one person's second payment][tx-nextTranche], then [the attempt to pay it again][tx-rejection.a] (recorded; `npm run demo` makes a new attempt). The amounts differ, 1.75 and 1.00 USDC; both are instalment (`tranche`) 2 | The first succeeded. The repeat is **Failed** on the ledger, one of [twelve refusals](docs/EVIDENCE.md#rejections-flow-6) |
+| Every payment can be traced | Open the [example report](https://www.farfield.cash/report.html) and any transaction in it | The same amount and time on the ledger. The explorer counts in units of 0.0000001 USDC, so `450000000` is 45 USDC |
+| The linked transactions are real | After `npm install`, run `npm run evidence:verify`. It uses no network | **PASS**: every kept record matches the hash of its ledger header. Then open any of the links: the explorer shows the same transaction on the network |
+| The contract that runs is the code you read | Build it: [one command](#the-contract-from-source) | The SHA-256 of the file the app deploys, `6ebece87…8618` |
 
 Also on the ledger: [29 accounts opened in one transaction][tx-batch29]. [What is simulated](#mocked).
 
-**New in 2026:** [Protocol 26][protocol] ([CAP-73][cap]) lets a contract create the USDC trustline inside the transaction that pays it. [What that adds](#what-cap-73-adds)
-
 ## Who pays
 
-The organisation pays the network fee, almost all of it rent for the records an opening stores: **≈0.27 XLM** on Stellar's **test network** for a [single opening][tx-opening] on the morning of 22 December 2026 and **≈0.03 XLM** for the opening in the [recorded run](https://www.farfield.cash/recorded.html) on 23 December. By mainnet's settings of 22 December it is **≈0.03 XLM** ([why it moves, and today's price](docs/TRYING.md#when-testnet-is-expensive)). It also gives each new account **1.6 XLM**: 1.5 XLM locked for the account and trustline, 0.1 XLM for the recipient's own fees.
+For each new person the organisation spends two things, at $0.12 for one XLM ([CoinGecko][price], 25 December 2026):
+
+- **≈0.03 XLM, less than half a US cent,** for the transaction that opens the account and pays. That is the fee of the opening in the [recorded run](https://www.farfield.cash/recorded.html) on testnet, and what the same opening comes to by mainnet's settings of 22 December. Almost all of it is rent for the records an opening stores ([why it moves, and today's price](docs/TRYING.md#when-testnet-is-expensive)).
+- **1.6 XLM, about $0.19,** that goes into the recipient's account: 1.5 XLM is locked for the account and trustline, 0.1 XLM is for the recipient's own fees.
 
 ## How it works
 
@@ -69,7 +75,7 @@ About two minutes on the hosted site. The app has three steps: **Register**, **A
 
 Once somebody is paid, **Export payments (CSV)** gives the organisation [one row per payment](docs/TRYING.md#export-the-payments), with its time read from the ledger. See [an example report](https://www.farfield.cash/report.html): fictional people, real testnet transactions.
 
-Before you pay, **See why a plain payment fails** shows the difference on the ledger: **Send a plain USDC payment** is refused, and **Open and pay in one transaction** then opens the same address and pays it.
+Before you pay, **See why a plain payment fails** shows the difference on the ledger: **Send a plain USDC payment** is refused, and **Open and pay 37.42 USDC in one transaction** then opens the same address and pays it.
 
 ### 2. One command: `npm run demo`
 
@@ -103,22 +109,37 @@ The [recorded testnet run](docs/EVIDENCE.md) lists timings, checks, fees and tra
 
 `npm run demo -- --write-evidence` publishes the report and [transaction index](docs/evidence.json), including the separate [batch measurement](docs/measurements/batch.json), then updates both documentation link blocks. `npm run evidence:sync` refreshes just the links from the index. A `null` fee means the source did not report the exact transaction total.
 
+### The contract from source
+
+The Wasm file that the app and the demo deploy is [in this repository](contracts/disburser/artifacts). To build it yourself, use Stellar CLI 28.0.0, Rust 1.100.1 and the target `wasm32v1-none`:
+
+```sh
+cd contracts/disburser
+stellar contract build --optimize=false
+sha256sum target/wasm32v1-none/release/disburser.wasm
+```
+
+On 25 December 2026 this gave the bundled file byte for byte, on Windows 11:
+
+`6ebece87626dc8eaa7b09942dcbc60fce36f639ada6fde85065c1b45fe748618`
+
 ## Today vs Farfield
 
-The comparison uses the [SMS invitation route][sdp] for a new wallet. The platform also supports [existing wallet addresses][existing] with the required account and trustline.
+Two routes of the Stellar Disbursement Platform (SDP) for a person who has no wallet yet: the [SMS invitation][sdp] with a wallet app, and its [embedded wallet][embedded], which opens with a passkey and needs no app. The platform also supports [existing wallet addresses][existing] with the required account and trustline.
 
-| Recipient step | Today | Farfield |
-|---|---|---|
-| Join | Receive an invitation by SMS | Open the officer's local page |
-| Set up a wallet | Download the wallet and create an account | Create a key and save the private backup |
-| Verify | Enter an SMS code and verification details | Show the registration QR and compare the code with the officer |
-| Receive the first payment | Wait for registration to finish and payment to arrive | The account opens with the first payment when the manager submits |
-| Receive the next payment | No further registration | No further registration |
-| Use the balance | Connect through the wallet | Connect to the online recipient page |
+| Recipient step | Today: SMS and a wallet app | Today: SDP embedded wallet | Farfield |
+|---|---|---|---|
+| Join | Receive an invitation by SMS | Open an invitation link from an SMS or email | Open the officer's local page |
+| Set up a wallet | Download the wallet and create an account | Create a passkey on the phone | Create a key and save the private backup |
+| Verify | Enter an SMS code and verification details | Enter a one-time code and verification details, if the programme asks for them | Show the registration QR and compare the code with the officer |
+| **Internet while registering** | **Needed** | **Needed:** the link, the passkey's registration and the check go through the platform's servers | **Not needed** |
+| Receive the first payment | Wait for registration to finish and payment to arrive | Sent once the check has passed | The account opens with the first payment when the manager submits |
+| Receive the next payment | No further registration | No further registration | No further registration |
+| Use the balance | Connect through the wallet | Sign in with the passkey, to a contract account | Connect to the online recipient page |
 
 To repeat the ledger comparison, approve someone and choose **See why a plain payment fails** before you pay them.
-Choose **Send a plain USDC payment**. The [classic payment][tx-todayFailed] failed with `op_no_destination` because the account did not exist.
-Choose **Open and pay in one transaction**. For that same address, Horizon recorded `account_created`, `trustline_created` and `account_credited` [together][tx-todayOpened].
+Choose **Send a plain USDC payment**. In the recorded run, the [classic payment][tx-recorded.plain] failed with `op_no_destination` because the account did not exist.
+Choose **Open and pay 37.42 USDC in one transaction**. For that same address, Horizon recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
 
 ![Comparison: the plain payment failed with op_no_destination, the single transaction opened and paid the account](docs/img/compare.png)
 
@@ -137,7 +158,7 @@ See [the security model](docs/SECURITY-MODEL.md) for the exact checks, including
 
 ## Batch and fees
 
-[29 accounts opened together][tx-batch29] on testnet on 18 December 2026, for ≈0.17 XLM each, and [30 failed][tx-batch30]. The [next tranche][tx-nextTranche] cost ≈0.002 XLM. The panel splits larger selections into groups of at most 29. The [batch measurements](docs/measurements/batch.md) show which network limit comes first.
+[29 accounts opened together][tx-batch29] on testnet on 18 December 2026, and [30 failed][tx-batch30]. A later payment such as the [next tranche][tx-nextTranche] stores no new account and costs a fraction of an opening. The panel splits larger selections into groups of at most 29. The [batch measurements](docs/measurements/batch.md) show which network limit comes first.
 
 See [fees in the recorded run](docs/EVIDENCE.md#fees-in-this-run) for the exact charges in stroops and XLM. Per-account fees round down to whole stroops. One XLM equals 10,000,000 stroops.
 
@@ -176,7 +197,7 @@ The recipient page is available in English, Français, Kreyòl ayisyen, Español
 | **All or nothing.** The account, the permission to hold USDC and the first payment succeed or fail together. | With a [trustline signed in advance](docs/ALTERNATIVES.md#a-trustline-signed-in-advance) they are separate transactions. If the sequence stops halfway, an account is open without its aid. |
 | **Many people at once.** [29 people were opened and paid in one transaction][tx-batch29]. | Every trustline signed in advance is a transaction of its own. |
 | **The amount can wait.** The recipient signs only the permission, with no amount and no sender. | A [complete classic transaction signed in advance](docs/ALTERNATIVES.md#one-classic-transaction-signed-in-advance) fixes the amount, the organisation's account and its sequence number. Signing the trustline alone leaves them open, as separate transactions again. |
-| **Rules on the ledger.** The contract requires an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. | Classic payments leave these rules to the organisation's own system. |
+| **Rules on the ledger.** The contract requires an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The app sets 200 openings a day. | Classic payments leave these rules to the organisation's own system. |
 | **An account of their own from the first payment.** It is a standard account that can pay its own fees. | A [claimable balance](docs/ALTERNATIVES.md#claimable-balance) stays outside it until the recipient comes online and claims. A [contract address](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists) needs another account to pay for every spend. |
 
 All four of these routes can pay someone who was offline when they registered. We ran each of them on testnet: [the full comparison](docs/ALTERNATIVES.md) has the steps, the transactions, what each route does well and where it fits.
@@ -265,6 +286,8 @@ We opened this repository and wrote our prototypes on 18 December 2026, within t
 [fonkoze]: https://www.prosperglobalventures.com/blog/digital-cash-in-fragile-contexts-cash-transfers-in-stablecoins-for-vulnerable-women-in-rural-haiti
 [sdp]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/overview
 [wallet]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/making-your-wallet-sdp-ready
+[embedded]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/embedded-wallets
+[price]: https://www.coingecko.com/en/coins/stellar
 [existing]: https://developers.stellar.org/docs/platforms/stellar-disbursement-platform/admin-guide/troubleshooting
 [protocol]: https://stellar.org/protocol-upgrades
 [cap]: https://github.com/stellar/stellar-protocol/blob/master/core/cap-0073.md
@@ -285,6 +308,8 @@ We opened this repository and wrote our prototypes on 18 December 2026, within t
 [tx-cashOut]: https://stellar.expert/explorer/testnet/tx/a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0
 [tx-moveWithFeeShare]: https://stellar.expert/explorer/testnet/tx/99ff0fbfb6c47dbe4ba024bb93812a8487c4b67ca3625f7a05b10838253ba59d
 [tx-moveWithoutFeeShare]: https://stellar.expert/explorer/testnet/tx/1ab7b319177948390312ede31123609f3c4ec757d28b4d500c107ac61d653a79
+[tx-recorded.plain]: https://stellar.expert/explorer/testnet/tx/4a1583df850e773160564360bd53c00703fa74fc0ad31f71b498b661372f4ddb
+[tx-recorded.opening]: https://stellar.expert/explorer/testnet/tx/67d82803d7b1f88dab9f1263575634efd84e153a683a8a1d1c612f7b1a648fcf
 [tx-batch30]: https://stellar.expert/explorer/testnet/tx/443d60440664e7bb0b8be798b341048df5f6b573298584adb95f18124a620be2
 
 <!-- tx-links:end -->

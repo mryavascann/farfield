@@ -38,10 +38,12 @@ const cover = async () => `<!doctype html><html lang="en"><meta charset="utf-8">
   .glass iframe { position: absolute; top: 24px; left: 0; width: 390px; height: 900px; border: 0; transform: scale(0.7732); transform-origin: 0 0; }
   .panel { position: absolute; top: 372px; left: 728px; width: 800px; border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 0 0 4px var(--c2), 0 22px 60px rgba(3, 24, 32, 0.5); }
   .panel iframe { display: block; width: 930px; height: 900px; border: 0; transform: scale(0.8603); transform-origin: 0 0; }
+  .later { position: absolute; top: 322px; left: 728px; padding: 9px 18px 5px; border-radius: 6px 6px 0 0; background: var(--c2); color: #fff; font: 900 34px/1 var(--font-head); font-stretch: condensed; }
   p { position: absolute; right: 72px; bottom: 34px; margin: 0; color: #fff; font: 800 20px/1.2 var(--font-body); text-shadow: 0 0 10px rgba(3, 24, 32, 0.9), 0 0 3px rgba(3, 24, 32, 0.9); }
 </style>
 <body>
   <h1><small>Cash support sign-up that works with</small>no signal</h1>
+  <div class="later">Later, back online</div>
   <div class="panel"><iframe src="/recorded/panel"></iframe></div>
   <div class="hand"><div class="glass"><iframe src="/recorded/phone"></iframe></div><img src="hand.webp" alt=""></div>
   <p>${valuesLabel(run.recordedAt)} Illustration, AI-generated.</p>

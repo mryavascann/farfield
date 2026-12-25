@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderEvidenceJson } from '../scripts/lib/evidence';
-import { syncReferences } from '../scripts/evidence-sync';
+import { recordedTransactions, syncReferences } from '../scripts/evidence-sync';
 import { FlowRecorder, REJECTION_IDS } from '../scripts/lib/report';
 import { explorerTxUrl } from '../src/core/network';
 
@@ -37,19 +37,21 @@ describe('published evidence', () => {
 
   it.each(['README.md', 'docs/SECURITY-MODEL.md'])('keeps %s in sync, changing only the final block', (file) => {
     const doc = read(file);
-    const tx = source().transactions;
+    const tx = { ...recordedTransactions(), ...source().transactions };
+    // The hash of the contract file is no transaction.
+    const bare = (text: string) => text.replace(source().wasmSha256, '');
     const skipped = source().cashOutSkipped ? 'docs/EVIDENCE.md#flows' : undefined;
     const sync = (text: string) => syncReferences(text, tx, skipped);
     const once = sync(doc);
     expect(once).toBe(doc);
     expect(sync(once)).toBe(once);
     const [body, block] = doc.split('<!-- tx-links:start -->');
-    expect(body).not.toMatch(/\/tx\/|[a-f0-9]{64}/);
+    expect(bare(body!)).not.toMatch(/\/tx\/|[a-f0-9]{64}/);
     const keys = new Set([...body!.matchAll(/\]\[tx-([^\]]+)\]/g)].map((m) => m[1]!));
     expect(keys.size).toBeGreaterThan(5);
     if (skipped && !tx.cashOut && keys.delete('cashOut')) expect(block).toContain(`[tx-cashOut]: ${skipped}`);
     for (const key of keys) expect(block).toContain(`[tx-${key}]: ${tx[key].url}`);
-    const hashes = [...doc.matchAll(/[a-f0-9]{64}/g)].map(([hash]) => hash);
+    const hashes = [...bare(doc).matchAll(/[a-f0-9]{64}/g)].map(([hash]) => hash);
     expect(hashes.sort()).toEqual([...keys].map((key) => tx[key].hash).sort());
     const stale = doc.replace(tx.opening.url, 'old');
     expect(sync(stale)).toBe(doc);

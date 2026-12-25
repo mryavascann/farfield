@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkFrozen, readFrozen } from '../scripts/lib/frozen';
 import { PRODUCT_NAME, SITE_URL } from '../src/core/brand';
+import { MAX_OPENINGS_PER_TX } from '../src/core/limits';
+import { OFFICER_DAILY_CAP } from '../src/core/org-setup';
 import { copy as panelCopy, fill } from '../src/org/strings';
 import { pageMode } from '../src/recipient/config';
 import { copy as phoneCopy, strings as phoneStrings } from '../src/recipient/strings';
@@ -366,13 +368,46 @@ describe('the site', () => {
     for (const text of [readme, details()]) {
       expect(text).toMatch(/roadmap/i);
       expect(text).toContain('Mocked');
-      expect(text).toContain('≈0.17 XLM');
-      expect(text).toMatch(/≈0\.00\d XLM/);
       expect(text).not.toMatch(/each checked on Horizon|were checked on Horizon|Create my aid key|beneficiary number|orbit/i);
     }
+    expect(details()).toContain('≈0.17 XLM');
+    expect(details()).toMatch(/≈0\.00\d XLM/);
     expect(readme.split('## Mocked')[1]).toContain('MoneyGram');
     expect(details()).toContain('For wallets');
     expect(details('https://example.org/repo')).toContain('docs/TOKEN-FORMAT.md');
+  });
+
+  it('keeps the facts of the README in step with the code and the recorded run', () => {
+    const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
+    const [readme, guide] = [read('README.md'), read('docs/TRYING.md')];
+    // One current fee, with what it is in dollars; the older ones stay in the guide.
+    expect([...new Set(readme.match(/≈0\.\d+ XLM/g))]).toEqual(['≈0.03 XLM']);
+    expect(readme.split('## Who pays')[1]!.split('\n## ')[0]).toMatch(/\$0\.12.*25 December 2026/);
+    for (const fee of ['0.27', '0.17', '0.03']) expect(guide).toContain(fee);
+    // The button as it is written on the screen.
+    const send = fill(panelCopy.farfieldSend, { amount: '37.42' });
+    for (const [text, times] of [[readme, 2], [guide, 1]] as const) {
+      expect(text.split(`**${send}**`).length - 1).toBe(times);
+      expect(text).not.toContain('**Open and pay in one transaction**');
+    }
+    // The picture of the comparison and the links beside it show the same two transactions.
+    const run = JSON.parse(read('src/site/recorded-run.json')) as { steps: { transactions: { hash: string; label: string }[] }[] };
+    const shown = run.steps.flatMap(({ transactions }) => transactions).filter(({ label }) => /^(?:Plain payment|Opening and first payment)$/.test(label));
+    expect(shown).toHaveLength(2);
+    const beside = readme.split('To repeat the ledger comparison')[1]!.split('![Comparison')[0]!;
+    const linked = [...beside.matchAll(/\]\[(tx-[^\]]+)\]/g)].map(([, key]) => readme.split(`[${key}]: `)[1]!.split('\n')[0]!.slice(-64));
+    expect(linked).toEqual(shown.map(({ hash }) => hash));
+    // The hash somebody gets who builds the contract, and the limit the app sets.
+    expect(readme).toContain(read('contracts/disburser/artifacts/disburser.wasm.sha256').slice(0, 64));
+    expect(OFFICER_DAILY_CAP).toBeLessThanOrEqual(500);
+    expect(OFFICER_DAILY_CAP).toBeGreaterThanOrEqual(4 * MAX_OPENINGS_PER_TX);
+    expect(readme).toContain(`${OFFICER_DAILY_CAP} openings a day`);
+    // The one mainnet number is the sum of the three groups in the measurement.
+    const groups = [...read('docs/measurements/mainnet-disbursements.md').matchAll(/^\| [ABC] \|.*\| (\d+) \| (\d+) \(\d+%\) \| (\d+) days \|$/gm)].map((m) => m.slice(1).map(Number));
+    const sum = (i: number) => groups.reduce((all, group) => all + group[i]!, 0);
+    expect(readme).toContain(`all ${sum(0)} accounts`);
+    expect(readme).toContain(`${sum(1)} of them waited more than a day, the longest ${Math.max(...groups.map((group) => group[2]!))} days`);
+    expect(read('.gitignore')).not.toMatch(/must not be|CLAUDE|mergen|kanit/i);
   });
 
   it('uses respectful words', () => {

@@ -17,6 +17,16 @@ export interface EvidenceTransaction {
 
 export type Transactions = Record<string, EvidenceTransaction>;
 
+/** The two transactions of the comparison in the recorded run: the ones on its picture. */
+export function recordedTransactions(): Transactions {
+  const { steps } = JSON.parse(readFileSync(resolve(ROOT, 'src/site/recorded-run.json'), 'utf8')) as { steps: { transactions: { hash: string; label: string }[] }[] };
+  const named = (label: string, status: EvidenceTransaction['status']): EvidenceTransaction => {
+    const { hash } = steps.flatMap(({ transactions }) => transactions).find((tx) => tx.label === label)!;
+    return { hash, url: `https://stellar.expert/explorer/testnet/tx/${hash}`, status, feeStroops: null };
+  };
+  return { 'recorded.plain': named('Plain payment', 'FAILED'), 'recorded.opening': named('Opening and first payment', 'SUCCESS') };
+}
+
 export function syncReferences(markdown: string, transactions: Transactions, skippedCashOutLink?: string): string {
   const start = markdown.indexOf(START);
   const end = markdown.indexOf(END);
@@ -47,7 +57,7 @@ export function prepareEvidenceSync(json: string): () => void {
     const path = resolve(ROOT, name);
     const text = readFileSync(path, 'utf8');
     const skipped = evidence.cashOutSkipped ? (name === 'README.md' ? 'docs/' : '') + 'EVIDENCE.md#flows' : undefined;
-    return { path, text, next: syncReferences(text, evidence.transactions, skipped) };
+    return { path, text, next: syncReferences(text, { ...recordedTransactions(), ...evidence.transactions }, skipped) };
   });
   return () => {
     for (const { path, text, next } of documents) if (text !== next) writeFileSync(path, next);

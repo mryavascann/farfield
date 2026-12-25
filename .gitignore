@@ -12,15 +12,6 @@ target/
 .env.*
 !.env.example
 
-# agent / editor files that must not be in the repository
-CLAUDE.md
-AGENTS.md
-.claude/
-.codex/
-.agents/
-mergen/
-kanit.md
-
 # OS
 .DS_Store
 Thumbs.db

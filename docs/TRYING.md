@@ -45,7 +45,7 @@ For local runs, use Node.js 22.12 or newer and run `npm install` once from the r
 
    *The Approve step: the same code, the programme number, and what the recipient signed under **Details**.*
 6. Enter a **Programme number** such as `HH-0042`, then choose **Approve**. The hosted app fills in an example. The phone can now be switched off.
-7. With the laptop online, choose **Pay 37.42 USDC**. To see first what today's path does with this address, choose **See why a plain payment fails**: **Send a plain USDC payment** is refused on the ledger, and **Open and pay in one transaction** opens the same address and pays it.
+7. With the laptop online, choose **Pay 37.42 USDC**. To see first what today's path does with this address, choose **See why a plain payment fails**: **Send a plain USDC payment** is refused on the ledger, and **Open and pay 37.42 USDC in one transaction** opens the same address and pays it.
 8. Under **Pay again**, enter a second amount and choose **Pay again**. The payment count increases without another scan.
 
 To inspect the offline step, check the phone page's response headers and network requests in browser developer tools. The local network response sets `connect-src 'self'`. The registration POST goes back to the kiosk.
@@ -95,7 +95,7 @@ On the hosted site, once the panel has the first registration, the recipient pag
 
 ## When testnet is expensive
 
-Almost all of an opening's fee is rent for the records it stores, and each network prices rent by how much it already holds. Testnet passed its target size in the morning of 22 December 2026: an opening that had cost 0.27 test XLM cost 13 less than two hours later. On 23 December the [opening in the recorded run](https://stellar.expert/explorer/testnet/tx/67d82803d7b1f88dab9f1263575634efd84e153a683a8a1d1c612f7b1a648fcf) cost 0.03. By mainnet's settings, read the same day, the rent for the same records is about 0.03 XLM. `npm run rent` reads both prices again.
+Almost all of an opening's fee is rent for the records it stores, and each network prices rent by how much it already holds. Testnet passed its target size in the morning of 22 December 2026: an opening that had cost 0.27 test XLM cost 13 less than two hours later. On 23 December the [opening in the recorded run](https://stellar.expert/explorer/testnet/tx/67d82803d7b1f88dab9f1263575634efd84e153a683a8a1d1c612f7b1a648fcf) cost 0.03. By mainnet's settings, read the same day, the rent for the same records is about 0.03 XLM. `npm run rent` reads both prices again. In a batch the fee is shared: [29 accounts opened together](https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730) on 18 December cost 0.17 XLM each, and the next payment to one person 0.002.
 
 - **Funding.** Friendbot gives 10,000 free test XLM to a new account. When that would not pay for enough openings, setup [merges up to five friendbot accounts](../src/core/org-setup.ts) into the account that pays.
 - **Shared contract code.** Every demo organisation deploys the same code, which testnet keeps only while its rent is paid. On 22 December we [paid 120 days of it in test XLM](https://stellar.expert/explorer/testnet/tx/ae248fdf59a0107ae1b19797aa2c45e3739957b1a24c16579e464db33ac35ebc), so that a new organisation does not have to.
