@@ -701,6 +701,40 @@ describe('the story', () => {
     expect(found).toEqual({});
   });
 
+  it.each([[480, 560], [560, 700], [790, 1048], [820, 1048], [900, 1000], [960, 950], [1000, 1000], [1280, 1300], [1000, 850], [1200, 940]])('lets her arm end below the window, not in the valley, at %i × %i', async (width, height) => {
+    await open(width, height);
+    await until(live, 'the story');
+    const below = () => page.run(() => [...document.querySelectorAll<HTMLElement>('.hand')]
+      .filter((one) => one.getClientRects().length && getComputedStyle(one).visibility === 'visible')
+      .map((one) => Math.round(one.getBoundingClientRect().bottom - (document.querySelector('.live') ? innerHeight : one.closest('.scene')!.getBoundingClientRect().bottom))));
+    for (const at of [0, 1, 2, 5, 6]) {
+      await goTo(at);
+      const arms = await below();
+      expect(arms.length, SCENES[at]).toBeGreaterThan(0);
+      expect(Math.min(...arms), SCENES[at]).toBeGreaterThanOrEqual(0);
+    }
+    // The same with the scenes one below the other.
+    await motion('reduce');
+    await open(width, height);
+    expect(await live()).toBe(false);
+    const arms = await below();
+    expect(arms.length).toBeGreaterThan(2);
+    expect(Math.min(...arms)).toBeGreaterThanOrEqual(0);
+  });
+
+  it.each([[790, 1048], [820, 1048], [1000, 1200]])('keeps the heading of the doors out from under the bar at the very end of the page at %i × %i', async (width, height) => {
+    await open(width, height);
+    await until(live, 'the story');
+    await goTo(LAST);
+    await settled();
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'End', code: 'End', windowsVirtualKeyCode: 35 });
+    await pause(1500);
+    expect((await doors()).left).toBe(0);
+    expect((await doors()).heading).toBeGreaterThanOrEqual(0);
+    // Nothing of the story shows between the bar and the doors.
+    expect(await page.run(() => document.querySelector('.use')!.getBoundingClientRect().top - document.querySelector('#bar')!.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+  });
+
   it.each([[1536, 730], [1920, 960], [768, 1024], [390, 844], [360, 640], [320, 640]])('lays the photograph of the table from edge to edge at %i × %i', async (width, height) => {
     await open(width, height);
     await goTo(3);
