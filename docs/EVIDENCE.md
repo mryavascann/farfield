@@ -80,3 +80,4 @@ Opening an account also moves 1.6 XLM from the contract to the recipient: 1.5 XL
 - Offline signing is shown with an in-process network lock (`fetch`, `http`, `https` throw while the phone code runs).
 - The anchor's interactive step is done headlessly with the calls its reference UI makes, and obviously fake data: "Test User", `test-user@example.com`, "FAKE TEST BANK", `0000000000`.
 - Beneficiary references are invented per run.
+- The [phone recording](img/phone-offline.mp4) shows an Android emulator beside a desktop browser. That browser's camera is software: [the recording script](https://github.com/mryavascann/ios-safari-check/blob/main/android/film.mjs) gives it a screenshot of the phone, taken at that moment, and the app reads the QR code from that picture.

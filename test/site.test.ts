@@ -470,6 +470,11 @@ describe('the site', () => {
     }
   });
 
+  it('says how the laptop’s camera got its picture in the phone’s recording', () => {
+    const simulated = readFileSync(resolve(root, 'docs/EVIDENCE.md'), 'utf8').split('## What is simulated')[1]!;
+    for (const told of ['phone-offline.mp4', 'camera is software', 'android/film.mjs', 'screenshot of the phone']) expect(simulated).toContain(told);
+  });
+
   it('uses respectful words', () => {
     const text = (page() + details()).toLowerCase();
     for (const word of ['needy', 'poor', 'victim', 'helpless', 'beneficiar', 'handout', 'charity case', 'vulnerable', 'orbit']) {
