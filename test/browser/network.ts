@@ -85,7 +85,7 @@ export function cannedNetwork({ admin = '', open = new Set(), closing = () => tr
   const parse = (envelope: string) => TransactionBuilder.fromXDR(envelope, TESTNET.networkPassphrase);
 
   function contractRead(contract: string, fn: string, args: readonly xdr.ScVal[]): xdr.ScVal | undefined {
-    if (fn === 'balance') return i128(toStroops(contract === XLM_SAC ? '600' : '150'));
+    if (fn === 'balance') return i128(toStroops(contract === XLM_SAC ? '600' : '500'));
     const paid = [...claims.values()];
     if (fn === 'stats') return struct({ accounts_opened: xdr.ScVal.scvU32(paid.length), total_paid: i128(paid.reduce((sum, claim) => sum + claim.total, 0n)) });
     if (fn === 'config') return struct({
@@ -100,7 +100,7 @@ export function cannedNetwork({ admin = '', open = new Set(), closing = () => tr
       }) : xdr.ScVal.scvVoid();
     }
     if (fn === 'officer') return officers.has(hex(scValToNative(args[0]!) as Uint8Array))
-      ? struct({ active: xdr.ScVal.scvBool(true), daily_cap: xdr.ScVal.scvU32(100_000) }) : xdr.ScVal.scvVoid();
+      ? struct({ active: xdr.ScVal.scvBool(true), daily_cap: xdr.ScVal.scvU32(200) }) : xdr.ScVal.scvVoid();
     if (WRITES.includes(fn)) return xdr.ScVal.scvVoid();
   }
 
@@ -200,7 +200,7 @@ export function cannedNetwork({ admin = '', open = new Set(), closing = () => tr
         created_at: new Date().toISOString(), transaction_hash: transaction, transaction_successful: true,
       })).reverse() } } };
     }
-    const balance = received.length ? fromStroops(received.reduce((sum, { amount }) => sum + amount, 0n)) : friendly ? '160.0000000' : '37.4200000';
+    const balance = received.length ? fromStroops(received.reduce((sum, { amount }) => sum + amount, 0n)) : friendly ? '510.0000000' : '37.4200000';
     return { body: {
       id: account, account_id: account, sequence: '1', subentry_count: 1, num_sponsored: 0, num_sponsoring: 0,
       thresholds: {}, flags: {}, signers: [], data: {}, _links: {},

@@ -2,11 +2,11 @@ import { Keypair, scValToNative, type xdr } from '@stellar/stellar-sdk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { readHandoff, type HandoffMessage } from '../src/core/handoff';
 import { TESTNET, USDC, toStroops } from '../src/core/network';
-import { SETUP_STEPS } from '../src/core/org-setup';
+import { DEMO_FUNDING, SETUP_STEPS } from '../src/core/org-setup';
 import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
 import { testnetPanelConfig } from '../src/org/config';
-import { addRegistration, attestRegistration, checkRef, mergeInbox, newOrgState, recordPayment, STORAGE_KEY, type OrgState } from '../src/org/model';
+import { addRegistration, attestRegistration, checkRef, DEFAULT_AMOUNT, mergeInbox, newOrgState, recordPayment, STORAGE_KEY, type OrgState } from '../src/org/model';
 import type { Handlers, ViewModel } from '../src/org/view';
 import { copy } from '../src/org/strings';
 import { PRACTICE_STORAGE_KEY } from '../src/shared/practice';
@@ -103,7 +103,7 @@ async function org(paid = false) {
   return register(state, key, paid, id);
 }
 const bound = { recipient: who, tranchesPaid: 1, bound: true, totalPaid: 1n };
-async function boot(initial: OrgState | string | null, unavailable = false, served: 'hosted' | 'kiosk' = 'hosted', unreadable = false, address = '#manager') {
+async function boot(initial: OrgState | string | null, unavailable = false, served: 'hosted' | 'kiosk' = 'hosted', unreadable = false, address = '#manager', session = new Map<string, string>()) {
   vi.resetModules();
   const data = new Map<string, string>();
   if (initial !== null) data.set(STORAGE_KEY, typeof initial === 'string' ? initial : JSON.stringify(initial));
@@ -111,7 +111,6 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
     getItem(k: string) { if (unavailable) throw Error('blocked'); return data.get(k) ?? null; },
     setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k),
   };
-  const session = new Map<string, string>();
   const root = new ElementStub();
   const config = { textContent: JSON.stringify(testnetPanelConfig(served, 'a'.repeat(64))) };
   const field = (name: string) => root.all().find((e) => e.id === name);
@@ -145,7 +144,7 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
   await tick();
   const vm = () => fake.draw.mock.lastCall![1] as ViewModel;
   const h = fake.draw.mock.lastCall![2] as Handlers;
-  return { data, localStorage, vm, h, doc, field, main: () => root.querySelector()?.id, text: () => root.all().map((e) => e.textContent).join(' '),
+  return { data, session, localStorage, vm, h, doc, field, main: () => root.querySelector()?.id, text: () => root.all().map((e) => e.textContent).join(' '),
     saved: () => JSON.parse(data.get(STORAGE_KEY)!) as OrgState };
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
@@ -698,7 +697,7 @@ it('registers the first person while the setup runs, and approves them as soon a
   expect(p.field(`ref-${who}`)?.value).toBe('HH-0001');
   // The approval names the contract, so it waits for it; pressing earlier does nothing.
   expect(p.field(`attest-${who}`)?.disabled).toBe(true);
-  expect(p.text()).toMatch(/Ready in about \d+ s/);
+  expect(p.text()).toContain('This button opens by itself');
   p.h.attest(who);
   expect(p.saved().registrations[0]?.status).toBe('received');
 
@@ -1072,4 +1071,160 @@ it('counts who registered at the kiosk before Start, and goes on by itself only 
   (fake.poll.mock.calls.at(-1)![0] as () => void)();
   await vi.waitFor(() => expect(p.vm().ui.view).toBe('approve'));
   expect(p.field(`card-${next.publicKey()}`), 'whoever just registered comes first').toBeDefined();
+});
+
+const press = (p: Awaited<ReturnType<typeof boot>>, name: string) => p.field(name)!.dispatchEvent(new Event('click'));
+const holding = (usdc: string) => ({ stats: { accountsOpened: 1, totalPaid: 1n }, xlm: 100n, usdc: toStroops(usdc), config: { firstTrancheCap: toStroops('250'), openingXlm: 1n } });
+
+it('starts a demo organisation with enough for ten people at the amount it suggests, and the comparison', () => {
+  expect(toStroops(DEMO_FUNDING.contractUsdc)).toBeGreaterThanOrEqual(11n * toStroops(DEFAULT_AMOUNT));
+});
+
+it.each(['pay', 'again', 'compare'])('shows the way on when the test money is spent (%s)', async (where) => {
+  const p = await boot(await org(where === 'again'));
+  fake.counters.mockResolvedValue(holding('0.32'));
+  p.h.refresh();
+  await tick();
+  expect(p.field('new-organisation'), 'only once a payment was refused').toBeUndefined();
+  if (where === 'pay') p.h.sendSelected();
+  else if (where === 'again') p.h.payTranche(who);
+  else {
+    fake.classic.mockResolvedValue({ hash, submitStatus: 'failed', resultCodes: { operations: ['op_no_destination'] } });
+    fake.horizon.mockResolvedValue({ hash, successful: false, result_xdr: 'result' });
+    fake.codes.mockReturnValue(['op_no_destination']);
+    await toComparison(p);
+    p.h.compareToday();
+    await tick();
+    p.h.compareFarfield();
+  }
+  await tick();
+  expect(p.text()).toMatch(/holds (only )?0\.32 USDC/);
+  expect(fake.prepare).not.toHaveBeenCalled();
+  expect(p.main()).toBe('new-organisation');
+  expect(p.field('new-organisation')?.textContent).toBe('Start a new test organisation');
+  // It asks before anything is deleted.
+  press(p, 'new-organisation');
+  expect(p.field('reset-confirm')).toBeDefined();
+  expect(p.saved().registrations).toHaveLength(1);
+});
+
+it('asks for a smaller amount, not for a new organisation, while there is money left', async () => {
+  const p = await boot(await org());
+  fake.counters.mockResolvedValue(holding('60'));
+  p.h.refresh();
+  await tick();
+  p.h.sharedAmount('61');
+  p.h.sendSelected();
+  await tick();
+  expect(p.text()).toMatch(/holds 60 USDC/);
+  expect(p.field('new-organisation')).toBeUndefined();
+  expect(p.main()).toBe('send-selected');
+});
+
+it('has a no for a code that is not on their phone, and sends the officer to scan it again', async () => {
+  const other = Keypair.random();
+  const p = await boot(await waiting(key));
+  p.h.showView('approve');
+  const code = p.saved().registrations[0]!.addressCode;
+  expect(p.field(`wrong-${who}`)?.textContent).toBe('Not this code');
+  expect(p.main(), 'the yes stays the main button').toBe(`attest-${who}`);
+  press(p, `wrong-${who}`);
+  expect(p.saved().registrations).toMatchObject([{ recipient: who, status: 'received' }]);
+  expect(p.vm().ui.view).toBe('register');
+  expect(p.text()).toContain(`Code ${code} is not approved. Scan the code on their phone.`);
+  expect(p.main()).toBe('scan-start');
+  // The code of the phone in front of them comes forward, ahead of the one that waits.
+  p.h.paste(await token(other, 200));
+  expect(p.field(`card-${other.publicKey()}`)).toBeDefined();
+  expect(p.field(`card-${who}`)).toBeUndefined();
+});
+
+it('gives the tab that was overtaken a button to load the page again', async () => {
+  const p = await boot(await org(true));
+  const reload = vi.fn();
+  Object.assign(location, { reload });
+  p.data.set(STORAGE_KEY, JSON.stringify(recordPayment(p.saved(), who, { hash, kind: 'tranche', amount: '5', tranche: 2, at: now })));
+  p.h.payTranche(who);
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: STORAGE_KEY }));
+  expect(p.text()).toMatch(/changed in another tab/);
+  expect(p.main()).toBe('storage-reload');
+  expect((fake.point.mock.lastCall?.[0] as { id: string }).id).toBe('storage-reload');
+  press(p, 'storage-reload');
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+const midway = async (): Promise<OrgState> => {
+  const state = { ...await org(), registrations: [] };
+  return { ...state, setup: { done: ['fund-admin', 'fund-sender'], txs: {} } };
+};
+
+it('names both ways a setup is left when the page is opened in the middle of one', async () => {
+  const p = await boot(await midway());
+  expect(p.text()).toContain('this page was closed or opened in another tab during this step.');
+  expect(p.main()).toBe('setup-retry');
+  expect(fake.setup).not.toHaveBeenCalled();
+});
+
+it('goes on with the setup after the back button, and blames no network', async () => {
+  vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ type: 'back_forward' }] as unknown as PerformanceEntryList);
+  fake.setup.mockImplementation(() => new Promise(() => {}));
+  const loaded = await boot(await midway());
+  expect(loaded.vm().ui.setupRunning).toBe(true);
+  expect(fake.setup).toHaveBeenCalledOnce();
+  expect(loaded.text()).not.toContain('Stopped at');
+  vi.restoreAllMocks();
+});
+
+it('waits for a page that the browser put away, and takes up the step that was cut off', async () => {
+  const p = await boot(null);
+  let cut!: () => void;
+  fake.setup.mockImplementationOnce(() => new Promise((_resolve, reject) => { cut = () => reject(new TypeError('Failed to fetch')); }));
+  fake.setup.mockImplementation(() => new Promise(() => {}));
+  p.h.startSetup();
+  await tick();
+  window.dispatchEvent(new Event('pagehide'));
+  cut();
+  await tick();
+  expect(p.saved().setup.error).toBeUndefined();
+  expect(fake.setup).toHaveBeenCalledOnce();
+  window.dispatchEvent(new Event('pageshow'));
+  await tick();
+  expect(fake.setup).toHaveBeenCalledTimes(2);
+  expect(p.text()).not.toMatch(/Could not reach|Stopped at/);
+  expect(p.vm().ui.networkTrouble).toBeFalsy();
+});
+
+it.each([false, true])('says after a reload that a payment had not been sent yet (paid=%s)', async (paid) => {
+  const p = await boot(await org(paid));
+  fake.prepare.mockImplementation(() => new Promise(() => {}));
+  if (paid) p.h.payTranche(who);
+  else p.h.sendSelected();
+  await tick();
+  expect(p.saved().pending).toBeUndefined();
+  const again = await boot(p.saved(), false, 'hosted', false, '#pay', p.session);
+  expect(again.text()).toContain('The payment was not sent. You can press the button again.');
+  if (paid) again.h.payTranche(who);
+  else again.h.sendSelected();
+  await tick();
+  expect(again.saved().registrations[0]!.payments).toHaveLength(paid ? 2 : 1);
+  expect(again.text()).not.toContain('The payment was not sent');
+  // Once it went out, or ended with an answer, a reload has nothing to add.
+  expect((await boot(again.saved(), false, 'hosted', false, '#pay', again.session)).text()).not.toContain('The payment was not sent');
+});
+
+it('shows one duration while the setup runs', async () => {
+  const p = await boot(await waiting(key));
+  const { registrations } = p.saved();
+  const running = await boot(null);
+  fake.setup.mockImplementation(() => new Promise(() => {}));
+  running.h.startSetup();
+  await tick();
+  running.h.paste(registrations[0]!.token);
+  expect(running.vm().ui.view).toBe('approve');
+  expect(running.field(`attest-${who}`)?.disabled).toBe(true);
+  // Only what is on the page, without the closed list of the steps.
+  const shown = running.text().replace(/· about \d+ s/g, '');
+  expect(shown.match(/\d+ s\b/g)).toEqual(['36 s']);
+  expect(shown).toContain('This button opens by itself within the time shown above.');
+  expect(shown, 'the button itself says what it waits for').toContain('Approve opens after the setup');
 });

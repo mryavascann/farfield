@@ -421,7 +421,7 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   const code = await panel.run(() => document.querySelector<HTMLElement>('.ask-code')!.innerText);
   await phoneShows(code);
   await pressHere(0, 0, []);
-  expect(await panel.text()).toMatch(/Ready in about \d+ s/);
+  expect(await panel.text()).toContain(copy.opensItself);
   closing = true;
   await pressHere(1, 0, [copy.attest], 20_000);
   await panel.click({ text: copy.attest });
@@ -485,19 +485,19 @@ it('goes from the practice phone to a real one, and lets the backup card be read
     const box = inside.querySelector('dialog')?.getBoundingClientRect();
     return box && { fills: [box.left, box.top, box.width - frame.clientWidth, box.height - frame.clientHeight].map(Math.round), beside: document.querySelector('.panel-sheet h2')!.textContent };
   }, PHONE);
-  // The button is in view, so nothing has to say that the screen goes on. In a language with longer words it is not.
-  const goesOn = (language: string) => panel.run((selector, code) => {
+  // The button is in view, so nothing has to say that the screen goes on; also in a language with longer words.
+  const inView = (language: string) => panel.run((selector, code) => {
     const inside = document.querySelector<HTMLIFrameElement>(selector)!.contentDocument!;
     const list = inside.querySelector<HTMLSelectElement>('.language-selector select, select.language-selector')!;
     if (list.value !== code) {
       list.value = code;
       list.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    return inside.documentElement.lang === code && inside.documentElement.classList.contains('more');
+    const page = inside.documentElement;
+    return page.lang === code && !page.classList.contains('more') && inside.querySelector('.primary')!.getBoundingClientRect().bottom <= page.clientHeight + 1;
   }, PHONE, language);
   await panel.send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 650, deviceScaleFactor: 1, mobile: false });
-  await until(() => goesOn('ru'), 'the sign that the screen goes on');
-  await until(async () => !await goesOn('en'), 'no sign where the button is in view');
+  for (const language of ['ru', 'tr', 'en']) await until(() => inView(language), `the button in view (${language})`);
   await panel.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 810, deviceScaleFactor: 1, mobile: false });
   await phoneShows(words.backupTitle);
 

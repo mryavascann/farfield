@@ -23,7 +23,7 @@ export const strings = {
     stepNames: { register: 'Register', approve: 'Approve', pay: 'Pay' } satisfies Record<Step, string>,
     waitingCount: '{count} waiting',
     details: 'Details',
-    readyIn: 'Ready in about {seconds} s',
+    opensItself: 'This button opens by itself within the time shown above.',
 
     // menu
     menu: 'Menu',
@@ -44,7 +44,7 @@ export const strings = {
     setupDone: 'Organisation ready.',
     setupFailed: 'Stopped at “{step}”: {message}',
     setupRetry: 'Try again',
-    setupInterrupted: 'the page was closed during this step.',
+    setupInterrupted: 'this page was closed or opened in another tab during this step.',
     setupRetryNote: 'Continues from the step that stopped; finished steps are not repeated.',
     stepPending: 'waiting',
     stepRunning: 'in progress',
@@ -122,6 +122,9 @@ export const strings = {
     refHint: 'An example. Type your own.',
     refHintField: 'From your programme list, such as HH-0042.',
     attest: 'Approve',
+    attestWaits: 'Approve opens after the setup',
+    wrongCode: 'Not this code',
+    wrongCodeNotice: 'Code {code} is not approved. Scan the code on their phone.',
     signedShort: 'They agreed to receive USDC. Nothing else.',
     alsoWaiting: 'Also waiting',
     showWaiting: 'Show code {code}',
@@ -176,6 +179,8 @@ export const strings = {
     amountZero: 'Enter an amount greater than zero.',
     amountCap: 'Above the first payment limit of {cap} USDC.',
     amountUsdc: 'The contract holds only {have} USDC.',
+    newOrganisation: 'Start a new test organisation',
+    notSent: 'The payment was not sent. You can press the button again.',
 
     // contract
     countersTitle: 'Contract',
@@ -265,6 +270,7 @@ export const strings = {
     storageDamaged: 'The saved organisation is damaged. The original data is unchanged. A backup is stored under {key}.',
     backupFailed: 'The saved organisation is damaged. The original data is unchanged. There was no space or permission to save a backup.',
     stalePanel: 'The saved organisation changed in another tab. Reload this page before continuing.',
+    reload: 'Reload this page',
     checkingEarlier: 'Checking the earlier transaction…',
     earlierSuccess: 'The earlier transaction succeeded.',
     earlierFailed: 'The earlier transaction failed. Review the payment before trying again.',

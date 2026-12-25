@@ -435,6 +435,9 @@ export interface Funds {
   openingXlm: bigint;
 }
 
+/** Less than one payment of the usual amount, or no XLM for another account: a smaller amount is no way on. */
+export const spent = (funds: Funds): boolean => funds.usdc < toStroops(DEFAULT_AMOUNT) || openingCapacity(funds.xlm, funds.openingXlm) < 1;
+
 export interface SelectionCheck {
   ok: boolean;
   /** Per recipient, the problem with its amount. */

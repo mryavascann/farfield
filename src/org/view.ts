@@ -92,6 +92,8 @@ export interface Ui {
   compareError?: string;
   /** Progress or outcome of the last payment export. */
   report?: Notice | 'reading';
+  /** Where a payment was just refused with the test money spent: on Pay, in the comparison or in a paid person's row. */
+  spentAt?: string;
   ledgerRef?: LedgerReference;
 }
 
@@ -127,6 +129,7 @@ export interface Handlers {
   startSetup(): void;
   requestReset(): void;
   cancelReset(): void;
+  reload(): void;
   confirmReset(): void;
   showView(view: View): void;
   /** From the header, which stays where it is: the screen below can be pressed at once. */
@@ -143,6 +146,8 @@ export interface Handlers {
   stopCamera(): void;
   refDraft(recipient: string, value: string): void;
   attest(recipient: string): void;
+  /** Another code is on their phone. */
+  wrongCode(recipient: string): void;
   remove(recipient: string): void;
   refresh(): void;
   sharedAmount(value: string): void;
@@ -167,6 +172,8 @@ export interface ViewModel {
   ui: Ui;
   storageOk: boolean;
   storageError?: string;
+  /** Loading the page again brings back what is saved. */
+  reloadHelps?: boolean;
   /** The phone beside the panel, the code of its person once the panel has them, and what is left to do until they are paid. */
   practice?: { open: boolean; registered?: string; owed?: 'approve' | 'pay' };
 }
@@ -364,8 +371,10 @@ export function drawPanel(root: HTMLElement, vm: ViewModel, h: Handlers): HTMLEl
   const sheet = el('div', undefined, 'panel-sheet');
   if (!vm.storageOk) {
     sheet.append(para(vm.storageError ?? copy.storageError, 'alert', 'notice error'));
+    const reload = vm.reloadHelps ? btn(copy.reload, h.reload, { id: 'storage-reload', primary: true }) : null;
+    if (reload) sheet.append(reload);
     root.replaceChildren(drawHeader(vm, h), sheet);
-    return null;
+    return reload;
   }
   const pending = ui.submitting ? undefined : state?.pending;
   const result = pending ? {
@@ -528,12 +537,8 @@ function drawSetup(vm: ViewModel, h: Handlers): HTMLElement | null {
   return section;
 }
 
-/** Seconds until `step` of the setup is done, as the setup's own estimates go. */
-function readyIn({ state }: ViewModel, step?: SetupStepId): HTMLElement {
-  const until = step ? SETUP_STEPS.slice(0, SETUP_STEPS.indexOf(step) + 1) : SETUP_STEPS;
-  const seconds = until.filter((s) => !state!.setup.done.includes(s)).reduce((sum, s) => sum + SETUP_STEP_SECONDS[s], 0);
-  return para(fill(copy.readyIn, { seconds }), undefined, 'hint ready-in');
-}
+/** Under a button that waits for the setup. The time left stands at the top, once. */
+const opensItself = () => para(copy.opensItself, undefined, 'hint ready-in');
 
 // ---------------------------------------------------------------- register
 
@@ -711,14 +716,16 @@ function drawReceived(r: Registration, number: string, vm: ViewModel, h: Handler
   err.setAttribute('aria-live', 'polite');
   input.setAttribute('aria-describedby', `${id}-hint ${err.id}`);
   f.append(err);
-  const submit = el('button', copy.attest);
+  const waits = !vm.state!.setup.contractId && !!ui.setupRunning;
+  const submit = el('button', waits ? copy.attestWaits : copy.attest);
   submit.type = 'submit';
   if (!stopped(vm)) submit.className = 'primary';
   submit.id = idFor('attest', r.recipient);
   // The field officer's signature names the contract, which the setup may still be putting on the ledger.
   submit.disabled = !vm.state!.setup.contractId;
   form.append(f, submit);
-  if (submit.disabled && ui.setupRunning) form.append(readyIn(vm, 'deploy'));
+  if (waits) form.append(opensItself());
+  form.append(btn(copy.wrongCode, () => h.wrongCode(r.recipient), { id: idFor('wrong', r.recipient) }));
   submitOnce(form, () => h.attest(r.recipient));
   card.append(form);
 
@@ -846,6 +853,9 @@ function drawPay(vm: ViewModel, h: Handlers): HTMLElement {
   return section;
 }
 
+/** The way on where the test money is spent. It asks before it deletes anything. */
+const newOrganisation = (vm: ViewModel, h: Handlers) => btn(copy.newOrganisation, h.requestReset, { id: 'new-organisation', primary: !stopped(vm), disabled: writeBusy(vm.ui, vm.state) });
+
 const payBlocked = ({ state, ui }: ViewModel) => ui.sending || !!ui.compareBusy || (!!state!.pending && !ui.submitting);
 
 /** Among several people, whoever was given an amount of their own. */
@@ -900,14 +910,16 @@ function drawReady(ready: readonly Registration[], vm: ViewModel, h: Handlers): 
   const submit = el('button', payLabel(selectedTotal(ui, s)));
   submit.type = 'submit';
   submit.id = 'send-selected';
-  if (!stopped(vm)) submit.className = 'primary';
+  const over = ui.spentAt === 'pay';
+  if (!stopped(vm) && !over) submit.className = 'primary';
   submit.disabled = blocked || none || !setupComplete(s);
   form.append(place, submit);
   submitOnce(form, h.sendSelected);
   if (ui.sending) form.append(para(copy.sending, 'status', 'loading'));
   else if (none) form.append(para(copy.selectionEmpty, 'status', 'hint'));
-  else if (!setupComplete(s) && ui.setupRunning) form.append(readyIn(vm));
+  else if (!setupComplete(s) && ui.setupRunning) form.append(opensItself());
   if (ui.selectionError) form.append(para(ui.selectionError, 'alert', 'notice error'));
+  if (over) form.append(newOrganisation(vm, h));
   return [heading('pay', ready.length > 1 ? copy.payTitle.other : copy.payTitle.one), people, form];
 }
 
@@ -928,7 +940,7 @@ function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   const tried = here && !waiting;
   const next = el('div', undefined, tried ? 'paid-next goes-on' : 'paid-next');
   if (tried) next.append(para(copy.appItself, undefined, 'app-itself'));
-  next.append(btn(waiting ? copy.goApprove : copy.nextPerson, waiting ? () => h.showView('approve') : h.nextPerson, { primary: !stopped(vm), id: 'next-person' }));
+  next.append(btn(waiting ? copy.goApprove : copy.nextPerson, waiting ? () => h.showView('approve') : h.nextPerson, { primary: !stopped(vm) && !vm.ui.rowMessages[vm.ui.spentAt ?? ''], id: 'next-person' }));
   if (tried) next.append(realPhone(h));
   const done = el('div', undefined, 'paid-done');
   done.append(title, el('p', `${displayUsdc(last.amount)} USDC`, 'paid-sum'), onPhone, next);
@@ -1086,6 +1098,7 @@ function drawPaid(vm: ViewModel, h: Handlers, shown: boolean, beside?: HTMLEleme
       const p = para(msg.text, msg.kind, msg.kind === 'alert' ? 'notice error' : 'notice');
       if (msg.hash) p.append(' ', txLink(config, msg.hash));
       li.append(p);
+      if (ui.spentAt === r.recipient) li.append(newOrganisation(vm, h));
     }
 
     const live = ui.claims[r.recipient];
@@ -1207,6 +1220,7 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
   if (ui.compareBusy === 'today') left.append(para(copy.working, 'status', 'loading'));
   left.append(para(copy.todayNote, undefined, 'hint'));
 
+  const over = ui.spentAt === 'compare';
   const right = el('article', undefined, 'compare-card compare-farfield');
   right.append(el('h4', PRODUCT_NAME));
   const opened = target.payments.find((p) => p.kind === 'opening');
@@ -1221,13 +1235,14 @@ function drawCompare(vm: ViewModel, h: Handlers): HTMLElement {
     }
   } else {
     const amount = ui.amountDrafts[target.recipient] ?? sharedAmount(ui, s);
-    right.append(btn(fill(copy.farfieldSend, { amount: amount.trim() || '?' }), h.compareFarfield, { primary: confirmed && !stopped(vm), id: 'compare-farfield', disabled: !confirmed || blocked }));
+    right.append(btn(fill(copy.farfieldSend, { amount: amount.trim() || '?' }), h.compareFarfield, { primary: confirmed && !stopped(vm) && !over, id: 'compare-farfield', disabled: !confirmed || blocked }));
     if (!c) right.append(para(copy.farfieldFirst, undefined, 'hint'));
   }
   if (ui.compareBusy === 'farfield') right.append(para(copy.working, 'status', 'loading'));
   cards.append(left, right);
   section.append(cards);
   if (ui.compareError) section.append(para(ui.compareError, 'alert', 'notice error'));
+  if (over) section.append(newOrganisation(vm, h));
   section.append(back(!!opened || (!!c && !confirmed)));
   return section;
 }

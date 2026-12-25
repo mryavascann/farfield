@@ -26,7 +26,7 @@ import {
   wasmSha256Hex,
 } from '../../src/core/org-setup';
 
-export { FIRST_TRANCHE_CAP, OFFICER_DAILY_CAP } from '../../src/core/org-setup';
+export { FIRST_TRANCHE_CAP } from '../../src/core/org-setup';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const STATE_DIR = resolve(ROOT, '.farfield');

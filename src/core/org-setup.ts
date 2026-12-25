@@ -18,8 +18,10 @@ import { accountExists, buyUsdc, fundWithFriendbot, rpcServer, sacBalance, sacTr
 
 /** First-tranche cap: 250 USDC. */
 export const FIRST_TRANCHE_CAP = toStroops('250');
-/** High enough that the officer's daily cap never limits the batch measurement. */
-export const OFFICER_DAILY_CAP = 100_000;
+/** Openings one officer may approve in a day: far more than one visit, far less than a stolen key could do without it. */
+export const OFFICER_DAILY_CAP = 200;
+/** The scripts share one officer, and the batch measurement opens hundreds of accounts a day. */
+const SCRIPTS_DAILY_CAP = 100_000;
 
 /** Contract float kept topped up. */
 const CONTRACT_XLM_MIN = toStroops('300');
@@ -130,10 +132,10 @@ export async function createOrganization(o: CreateOrganizationOptions): Promise<
     `contract ${state.contractId} deployed (wasm ${state.wasmSha256.slice(0, 12)}…, ${dep.uploadTx ? 'uploaded' : 'already on the network'}): ${dep.deployTx.hash}`,
   );
 
-  const reg = await dep.client.setOfficer(officer.rawPublicKey(), OFFICER_DAILY_CAP, true, { admin });
+  const reg = await dep.client.setOfficer(officer.rawPublicKey(), SCRIPTS_DAILY_CAP, true, { admin });
   state.setupTxs.setOfficer = reg.hash;
   save();
-  log(`officer registered with daily cap ${OFFICER_DAILY_CAP}: ${reg.hash}`);
+  log(`officer registered with daily cap ${SCRIPTS_DAILY_CAP}: ${reg.hash}`);
   return state;
 }
 
@@ -188,13 +190,13 @@ export type SetupStepId = (typeof SETUP_STEPS)[number];
 
 /** Rough duration of each step on testnet, in seconds, for progress display. */
 export const SETUP_STEP_SECONDS: Readonly<Record<SetupStepId, number>> = {
-  'fund-admin': 5,
-  'fund-sender': 5,
-  'buy-usdc': 6,
-  deploy: 20,
-  'fund-xlm': 8,
-  'fund-usdc': 8,
-  'register-officer': 10,
+  'fund-admin': 3,
+  'fund-sender': 3,
+  'buy-usdc': 4,
+  deploy: 12,
+  'fund-xlm': 4,
+  'fund-usdc': 4,
+  'register-officer': 6,
 };
 
 /** Amounts a demo organisation starts with (decimal strings). */
@@ -205,8 +207,8 @@ export interface DemoFunding {
   adminUsdc: string;
 }
 
-/** Enough for a few dozen openings, a 37.42 USDC payment and the comparison. */
-export const DEMO_FUNDING: DemoFunding = { contractXlm: '600', contractUsdc: '150', adminUsdc: '10' };
+/** Enough for a few dozen openings, thirteen payments of 37.42 USDC and the comparison. On 25 Dec 2026 the 510 USDC cost 276 XLM. */
+export const DEMO_FUNDING: DemoFunding = { contractXlm: '600', contractUsdc: '500', adminUsdc: '10' };
 
 export interface SetupContext {
   keys: OrgKeys;

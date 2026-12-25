@@ -52,6 +52,7 @@ import {
   removeApproval,
   settleWrite,
   setupComplete,
+  spent,
   toHex,
   type AmountProblem,
   type OrgState,
@@ -68,6 +69,23 @@ import { drawPanel, initialUi, onlyOne, phonesTurn, screenOf, sharedAmount, show
 const POLL_MS = 3_000;
 /** The second tap of a double tap comes within half a second. */
 const SETTLE_MS = 700;
+/** Kept for this tab while a payment is prepared. Once it could have been sent, the saved state says so itself. */
+const UNSENT_KEY = 'farfield-org/unsent';
+function preparing(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(UNSENT_KEY, 'yes');
+    else sessionStorage.removeItem(UNSENT_KEY);
+  } catch {
+    // Without it the page only says less after a reload.
+  }
+}
+function leftUnsent(): boolean {
+  try {
+    return sessionStorage.getItem(UNSENT_KEY) === 'yes';
+  } catch {
+    return false;
+  }
+}
 const errorLine = (x: { name: string; text: string }) => fill(copy.errorLine, { name: x.name, text: x.text });
 
 function openingEffects(check: PayoutCheck, amount: bigint): OpeningEffects {
@@ -114,6 +132,16 @@ function start(root: HTMLElement, config: PanelConfig): void {
   function current(org: OrgState): boolean {
     return sameOrganisation(org) && state?.setup.contractId === org.setup.contractId;
   }
+
+  /** How often the browser put the page away, as for a press on Back, and when it is shown again. What was on its way then is cut off. */
+  let left = 0;
+  let shownAgain = Promise.resolve();
+  let show = () => {};
+  window.addEventListener('pagehide', () => {
+    left++;
+    shownAgain = new Promise((resolve) => { show = resolve; });
+  });
+  window.addEventListener('pageshow', () => show());
 
   /** A button is drawn anew with the page, and a press ends on the button it began on: the page waits for the finger. */
   let held = false;
@@ -166,7 +194,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       : result.status === 'changed' ? copy.stalePanel : copy.storageError;
     if (storageOk && ui.view === 'compare') checkComparisonAccount();
     const person = practicePerson();
-    const vm = { config, state, ui, storageOk, storageError, practice: { open: practice.open, registered: person?.addressCode, owed: owed(person) } };
+    const vm = { config, state, ui, storageOk, storageError, reloadHelps: result.status !== 'corrupt', practice: { open: practice.open, registered: person?.addressCode, owed: owed(person) } };
     main = drawPanel(panel, vm, handlers);
     const before = screen;
     screen = screenOf(vm);
@@ -291,6 +319,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.stepStatus[step] = 'running';
       render();
       const org = state!;
+      const leaves = left;
       try {
         const res = await enqueue(org, () => runSetupStep(step, { keys: keys(), contractId: org.setup.contractId, loadWasm }));
         if (!current(org)) break;
@@ -299,6 +328,11 @@ function start(root: HTMLElement, config: PanelConfig): void {
         ui.stepStatus[step] = res.skipped ? 'skipped' : 'done';
         ui.networkTrouble = false;
       } catch (e) {
+        if (left !== leaves) {
+          // Not the network: the page was put away. The step is taken up again once somebody is back.
+          await shownAgain;
+          if (current(org)) continue;
+        }
         if (!current(org)) break;
         ui.stepStatus[step] = 'failed';
         set({ ...state!, setup: { ...state!.setup, error: { step, message: explain(e).text } } });
@@ -590,12 +624,23 @@ function start(root: HTMLElement, config: PanelConfig): void {
   let checking = false;
   let recoveryTimer: number | undefined;
 
+  /** From the press to the saved record of the transaction, a page that is closed has sent nothing. */
+  function beginPayment(): () => void {
+    const leaves = left;
+    ui.notice = undefined;
+    ui.spentAt = undefined;
+    preparing(true);
+    return () => { if (left === leaves) preparing(false); };
+  }
+
   function write(request: WriteRequest): Promise<string> {
     const org = state!;
     return enqueue(org, async () => {
       ui.recovery = undefined;
+      if (request.kind !== 'unbind') preparing(true);
       const { prepared, pending } = await prepareWrite(contractId(), keys(), request);
       if (!current(org) || !set({ ...state!, pending })) throw new Error(copy.storageError);
+      preparing(false);
       ui.submitting = true;
       try {
         const result = await submitWrite(contractId(), prepared);
@@ -736,6 +781,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const chosen = byStatus(state, 'attested').filter((r) => ui.selected.has(r.recipient));
     const items = chosen.map((r) => ({ recipient: r.recipient, amount: displayedAmount(r.recipient, 'amt') }));
     ui.sending = true; // set before any await: a second click finds the panel busy
+    const ended = beginPayment();
     ui.selectionError = undefined;
     ui.amountErrors = {};
     render();
@@ -747,6 +793,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         if (check.overall === 'empty') ui.selectionError = copy.selectionEmpty;
         if (check.overall === 'usdc') ui.selectionError = fill(copy.selectionUsdc, { total: displayUsdc(check.total), have: displayUsdc(f.usdc) });
         if (check.overall === 'xlm') ui.selectionError = fill(copy.selectionXlm, { count: Number(f.xlm / f.openingXlm) });
+        if ((check.overall === 'usdc' || check.overall === 'xlm') && spent(f)) ui.spentAt = 'pay';
         return;
       }
       const openings = chosen.map((r, i) => openingItem(r, items[i]!.amount));
@@ -755,6 +802,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.selectionError = explain(e).text;
     } finally {
       ui.sending = false;
+      ended();
       void checkEarlier();
       render();
       void refresh();
@@ -816,12 +864,14 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const org = state;
     ui.rowBusy[recipient] = true;
     delete ui.rowMessages[recipient];
+    const ended = beginPayment();
     render();
     try {
       const f = await funds();
       const problem = checkTrancheAmount(text, f.usdc);
       if (problem) {
         ui.rowMessages[recipient] = { text: amountText(problem, f.usdc), kind: 'alert' };
+        if (problem === 'usdc' && spent(f)) ui.spentAt = recipient;
         return;
       }
       const amount = toStroops(text);
@@ -838,6 +888,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.rowMessages[recipient] = { text: errorLine(x), kind: 'alert', hash: x.hash };
     } finally {
       ui.rowBusy[recipient] = false;
+      ended();
       void checkEarlier();
       render();
       void refresh();
@@ -952,6 +1003,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
     ui.compareTarget = reg.recipient;
     ui.compareBusy = 'farfield';
     ui.compareError = undefined;
+    const ended = beginPayment();
     render();
     try {
       const f = await funds();
@@ -960,6 +1012,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         const p = check.problems[reg.recipient];
         ui.compareError = p ? amountText(p) : check.overall === 'usdc' ? fill(copy.amountUsdc, { have: displayUsdc(f.usdc) }) :
           fill(copy.selectionXlm, { count: Number(f.xlm / f.openingXlm) });
+        if (!p && spent(f)) ui.spentAt = 'compare';
         return;
       }
       const amount = toStroops(text);
@@ -977,6 +1030,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       ui.compareError = errorLine(explain(e));
     } finally {
       ui.compareBusy = null;
+      ended();
       void checkEarlier();
       render();
       void refresh();
@@ -998,6 +1052,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
     },
     confirmReset,
+    reload: () => location.reload(),
     showView: goTo,
     openStep(view) {
       goTo(view);
@@ -1038,6 +1093,15 @@ function start(root: HTMLElement, config: PanelConfig): void {
       showNext();
     },
     attest,
+    wrongCode(recipient) {
+      const reg = state && findRegistration(state, recipient);
+      if (!reg) return;
+      // Somebody else may own that code, so it goes on waiting.
+      ui.front = undefined;
+      goTo('register');
+      ui.notice = { text: fill(copy.wrongCodeNotice, { code: reg.addressCode }), kind: 'status' };
+      render();
+    },
     remove(recipient) {
       if (!state || writeBusy(ui, state)) return;
       const next = removeApproval(state, recipient);
@@ -1133,11 +1197,15 @@ function start(root: HTMLElement, config: PanelConfig): void {
     menu.open = false;
     menu.querySelector('summary')?.focus();
   });
+  if (leftUnsent() && state && !state.pending) ui.notice = { text: copy.notSent, kind: 'status' };
+  preparing(false);
   render();
   if (state) readInbox();
   if (setupComplete(state)) organisationReady();
+  // Back on the page with the browser's own buttons: whoever left in the middle of the setup finds it going on.
+  else if (state && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'back_forward') void startSetup();
   else if (state && !state.setup.error) {
-    // The page was closed in the middle of the setup: show where it stopped.
+    // The page was closed in the middle of the setup, or another tab has it: show where it stopped.
     set({ ...state, setup: { ...state.setup, error: { step: nextSetupStep(state.setup.done) ?? 'register-officer', message: copy.setupInterrupted } } });
     render();
   }
