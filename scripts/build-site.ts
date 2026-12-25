@@ -7,10 +7,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crc32, deflateSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { embedConfig } from '../server/kiosk-server';
-import { PRODUCT_NAME, RECORDED_PAGE, REPO_URL } from '../src/core/brand';
+import { PRODUCT_NAME, RECORDED_PAGE, REPO_URL, SITE_URL } from '../src/core/brand';
 import { TEST_ANCHOR, TESTNET, USDC, testnetConnectSources } from '../src/core/network';
 import { wasmSha256Hex } from '../src/core/org-setup';
 import { testnetPanelConfig } from '../src/org/config';
@@ -22,15 +21,19 @@ import { reportHtml } from '../src/site/report';
 import { reportFacts, type ExampleProgramme, type ReportFacts } from '../src/site/report-facts';
 import { storyFacts } from '../src/site/story';
 import { checkFrozen, readFrozen } from './lib/frozen';
+import { ICON_BACKGROUND, pngIcon, withTabIcon } from './lib/icon';
 import { assertOutputFolder } from './lib/output-folder';
 import { bundlePage, inlineStyles, ROOT } from './lib/page';
 
 const OUT = resolve(ROOT, 'site');
 const WASM = resolve(ROOT, 'contracts/disburser/artifacts/disburser.wasm');
 const SITE_SRC = resolve(ROOT, 'src/site');
-const THEME_COLOR = '#052c38';
+const THEME_COLOR = ICON_BACKGROUND;
 const BACKGROUND_COLOR = '#e4edf3';
 const ICON_SIZES = [192, 512];
+/** What a shared link shows: the README's picture, cut to 1200 × 630. No page loads it. */
+const SHARE_IMAGE = 'share.jpg';
+const SHARE_TEXT = 'Cash support sign-up that works with no signal. One Stellar transaction opens the account and makes the first payment.';
 
 type SiteFile = string | Uint8Array;
 type LedgerReference = { ledger: number; unixSeconds: number };
@@ -64,6 +67,16 @@ function withManifest(html: string): string {
   </head>`);
 }
 
+/** For the sites and apps that show a card for a link to this page. */
+function withShareCard(html: string, path: string): string {
+  const tags = {
+    'og:type': 'website', 'og:url': `${SITE_URL}/${path}`, 'og:title': PRODUCT_NAME, 'og:description': SHARE_TEXT,
+    'og:image': `${SITE_URL}/${SHARE_IMAGE}`, 'og:image:width': '1200', 'og:image:height': '630',
+  };
+  const lines = Object.entries(tags).map(([property, content]) => `  <meta property="${property}" content="${content}">\n  `);
+  return html.replace('</head>', `${lines.join('')}  <meta name="twitter:card" content="summary_large_image">\n  </head>`);
+}
+
 async function latestLedger(): Promise<LedgerReference | null> {
   try {
     const res = await fetch(`${TESTNET.horizonUrl}/`, { signal: AbortSignal.timeout(5_000) });
@@ -91,51 +104,23 @@ async function bundledScript(name: string): Promise<string> {
 
 async function storyPage(html: (input: SiteInput) => string, style: string, entry: string): Promise<string> {
   const [styles, script, run] = await Promise.all([styleSheets('base.css', 'common.css', style), bundledScript(entry), recordedRun()]);
-  return html({ styles, script, repoUrl: REPO_URL, story: storyFacts(run, outcome) });
+  return withTabIcon(html({ styles, script, repoUrl: REPO_URL, story: storyFacts(run, outcome) }));
 }
 async function indexHtml(): Promise<string> {
   const html = await storyPage(siteIndexHtml, 'styles.css', 'main.ts');
   const policy = siteIndexCsp();
-  return withManifest(html.replace(`content="${policy}"`, `content="${policy}; manifest-src 'self'"`));
+  return withShareCard(withManifest(html.replace(`content="${policy}"`, `content="${policy}; manifest-src 'self'"`)), '');
 }
 
 async function recordedHtml(): Promise<string> {
   const [styles, script, run] = await Promise.all([styleSheets('base.css', 'recorded.css'), source('recorded-page.js'), recordedRun()]);
-  return recordedRunHtml({ run, outcome, styles, script, repoUrl: REPO_URL });
+  return withTabIcon(recordedRunHtml({ run, outcome, styles, script, repoUrl: REPO_URL }));
 }
 
 async function exampleReport(): Promise<{ report: ReportFacts; html: string }> {
   const [styles, programme] = await Promise.all([styleSheets('base.css', 'common.css', 'report.css'), source('example-programme.json')]);
   const report = await reportFacts(JSON.parse(programme) as ExampleProgramme, outcome);
-  return { report, html: reportHtml({ styles, repoUrl: REPO_URL, report }) };
-}
-
-function pngChunk(type: string, data: Buffer): Buffer {
-  const payload = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const length = Buffer.alloc(4);
-  const checksum = Buffer.alloc(4);
-  length.writeUInt32BE(data.length);
-  checksum.writeUInt32BE(crc32(payload));
-  return Buffer.concat([length, payload, checksum]);
-}
-
-function pngIcon(size: number): Buffer {
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(size, 0);
-  header.writeUInt32BE(size, 4);
-  header[8] = 8; // Bits per channel.
-  header[9] = 2; // RGB.
-
-  const pixel = Buffer.from(THEME_COLOR.slice(1), 'hex');
-  const row = Buffer.alloc(1 + size * pixel.length);
-  row.fill(pixel, 1); // The first byte selects the unfiltered row format.
-  const pixels = Buffer.alloc(row.length * size, row);
-  return Buffer.concat([
-    Buffer.from('89504e470d0a1a0a', 'hex'),
-    pngChunk('IHDR', header),
-    pngChunk('IDAT', deflateSync(pixels)),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ]);
+  return { report, html: withTabIcon(reportHtml({ styles, repoUrl: REPO_URL, report })) };
 }
 
 async function serviceWorker(files: ReadonlyMap<string, SiteFile>): Promise<string> {
@@ -205,7 +190,7 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
   };
   const files = new Map<string, SiteFile>([
     ['index.html', index],
-    ['org.html', withCsp(embedConfig(org, testnetPanelConfig('hosted', sha, 'recipient.html')), siteCsp({ frames: true }))],
+    ['org.html', withShareCard(withCsp(embedConfig(org, testnetPanelConfig('hosted', sha, 'recipient.html')), siteCsp({ frames: true })), 'org.html')],
     ['recipient.html', withManifest(withCsp(embedConfig(recipient, recipientConfig), siteCsp({ installable: true })))],
     ['disburser.wasm', wasm],
     ['manifest.webmanifest', `${JSON.stringify(manifest, null, 2)}\n`],
@@ -222,6 +207,7 @@ export async function buildSite(output: string, ledger: LedgerReference | null =
   const { report, html } = await exampleReport();
   files.set(REPORT_PAGE, html);
   files.set(report.fileName, report.csv);
+  files.set(SHARE_IMAGE, await readFile(resolve(SITE_SRC, SHARE_IMAGE)));
   await addImages(LARGE_IMAGES);
   await addImages(DETAILS_IMAGES);
   await mkdir(resolve(output, 'img'), { recursive: true });

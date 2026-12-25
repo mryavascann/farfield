@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { inflateSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildSite } from '../scripts/build-site';
-import { ROOT } from '../scripts/lib/page';
+import { bundlePage, ROOT } from '../scripts/lib/page';
 import { LARGE_IMAGES, PHONE_IMAGES, SITE_IMAGES } from '../src/site/page';
 
 const origin = 'https://www.farfield.cash';
@@ -63,6 +63,19 @@ async function worker(directory = output) {
   return { dispatch, request, addAll, open, keys, remove, match, fetch, skipWaiting, claim };
 }
 
+/** Every colour in the picture, and where the mark is: a white F whose middle arm is yellow. */
+const MARK = { all: ['#052c38', '#f5ba4d', '#ffffff'], corner: '#052c38', stem: '#ffffff', top: '#ffffff', arm: '#f5ba4d', below: '#052c38' };
+function colours(pixels: Buffer, size: number) {
+  const at = (x: number, y: number) => {
+    const start = y * (1 + size * 3) + 1 + x * 3;
+    return `#${pixels.toString('hex', start, start + 3)}`;
+  };
+  const part = (x: number, y: number) => at(Math.floor((x / 512) * size), Math.floor((y / 512) * size));
+  const all = new Set<string>();
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) all.add(at(x, y));
+  return { all: [...all].sort(), corner: at(0, 0), stem: part(196, 380), top: part(320, 120), arm: part(290, 240), below: part(290, 380) };
+}
+
 describe('hosted offline build', () => {
   it.each(['org', 'recipient'])('puts the loading status in the %s render root before the app bundle', async (name) => {
     const html = await readFile(resolve(output, `${name}.html`), 'utf8');
@@ -100,7 +113,7 @@ describe('hosted offline build', () => {
     await mkdir(resolve(again, 'img/own'), { recursive: true });
     for (const name of ['img/shot-old.webp', 'old.html', 'img/own/kept.txt', '.kept']) await writeFile(resolve(again, name), 'old');
     await buildSite(again, reference);
-    const pages = ['index.html', 'details.html', 'recorded.html', 'report.html', 'farfield-payments-2026-12-24.csv', 'org.html', 'recipient.html', 'sw.js', 'manifest.webmanifest', 'disburser.wasm', 'icon-192.png', 'icon-512.png'];
+    const pages = ['index.html', 'details.html', 'recorded.html', 'report.html', 'farfield-payments-2026-12-24.csv', 'org.html', 'recipient.html', 'sw.js', 'manifest.webmanifest', 'disburser.wasm', 'icon-192.png', 'icon-512.png', 'share.jpg'];
     expect((await readdir(again)).sort()).toEqual([...pages, 'img', '.kept'].sort());
     expect((await readdir(resolve(again, 'img'))).sort()).toEqual([...SITE_IMAGES, 'own'].sort());
   }, 60_000);
@@ -113,6 +126,41 @@ describe('hosted offline build', () => {
     await Promise.all([first.dispatch('install'), second.dispatch('install')]);
     expect(second.open.mock.calls[0]![0]).not.toBe(first.open.mock.calls[0]![0]);
   }, 60_000);
+
+  it('shows the mark in the tab of every page, from the page itself', async () => {
+    const pages = (await readdir(output)).filter((name) => name.endsWith('.html'));
+    expect(pages).toHaveLength(6);
+    for (const name of pages) {
+      const html = await readFile(resolve(output, name), 'utf8');
+      const icons = [...html.split('</head>')[0]!.matchAll(/<link rel="icon" href="([^"]*)">/g)].map(([, href]) => href!);
+      expect(icons, name).toHaveLength(1);
+      // No request for it, so it is there offline and on the page that comes from the laptop.
+      expect(icons[0], name).toMatch(/^data:image\/png;base64,/);
+      expect(html, name).toMatch(/img-src [^;"]*data:/);
+      const png = Buffer.from(icons[0]!.split(',')[1]!, 'base64');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual([32, 32]);
+      expect(colours(inflateSync(png.subarray(41, 41 + png.readUInt32BE(33))), 32), name).toEqual(MARK);
+    }
+    expect(await bundlePage('src/recipient')).toContain('<link rel="icon" href="data:image/png;base64,');
+  });
+
+  it('gives a shared link its title, sentence and picture, which no page loads and no phone saves', async () => {
+    for (const [name, url] of [['index.html', `${origin}/`], ['org.html', `${origin}/org.html`]] as const) {
+      const html = await readFile(resolve(output, name), 'utf8');
+      const tags = Object.fromEntries([...html.split('</head>')[0]!.matchAll(/<meta (?:property|name)="((?:og|twitter):[^"]+)" content="([^"]*)">/g)].map(([, key, value]) => [key, value]));
+      expect(tags, name).toEqual({
+        'og:type': 'website', 'og:url': url, 'og:title': 'Farfield',
+        'og:description': 'Cash support sign-up that works with no signal. One Stellar transaction opens the account and makes the first payment.',
+        'og:image': `${origin}/share.jpg`, 'og:image:width': '1200', 'og:image:height': '630', 'twitter:card': 'summary_large_image',
+      });
+      expect(html.split('share.jpg'), name).toHaveLength(2);
+    }
+    const picture = await readFile(resolve(output, 'share.jpg'));
+    expect(picture.byteLength).toBeLessThan(300_000);
+    const frame = picture.findIndex((byte, i) => byte === 0xff && [0xc0, 0xc2].includes(picture[i + 1]!) && picture.readUInt16BE(i + 2) === 17);
+    expect([picture.readUInt16BE(frame + 7), picture.readUInt16BE(frame + 5)]).toEqual([1200, 630]);
+    expect(await readFile(resolve(output, 'sw.js'), 'utf8')).not.toContain('share.jpg');
+  });
 
   it('uses the network first for navigation and the saved page after failure or a one-second timeout', async () => {
     const sw = await worker();
@@ -165,7 +213,9 @@ describe('hosted offline build', () => {
       expect(png.toString('ascii', 12, 16)).toBe('IHDR');
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
       expect(png.toString('ascii', 37, 41)).toBe('IDAT');
-      expect(inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)))).toHaveLength(size * (1 + size * 3));
+      const pixels = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+      expect(pixels).toHaveLength(size * (1 + size * 3));
+      expect(colours(pixels, size)).toEqual(MARK);
     }
     const org = await readFile(resolve(output, 'org.html'), 'utf8');
     const connectPolicy = org.match(/connect-src [^;"]+/)?.[0];

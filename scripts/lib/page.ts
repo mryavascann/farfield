@@ -6,6 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { withTabIcon } from './icon';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -45,7 +46,7 @@ export async function bundlePage(sourceDir: string, entry?: string): Promise<str
   if (!script || !template.includes('/*BUNDLE*/') || !template.includes('/*STYLES*/')) {
     throw new Error(`${sourceDir}: HTML is missing its inline script or style`);
   }
-  return template
+  return withTabIcon(template)
     .replace('/*STYLES*/', () => styles)
     .replace('/*BUNDLE*/', () => script.replace(/<\/(script)/gi, '<\\/$1'));
 }
