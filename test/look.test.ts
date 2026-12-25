@@ -147,7 +147,7 @@ function rules(css: string): { around: string[]; selector: string; body: string 
 describe.each(['src/org/styles.css', 'src/recipient/styles.css', 'src/site/base.css', 'src/site/common.css', 'src/site/styles.css', 'src/site/details.css', 'src/site/recorded.css'])('%s on an older browser', (file) => {
   const all = rules(read(file));
   const asked = ({ around }: { around: string[] }) => around.some((rule) => rule.startsWith('@supports'));
-  const NEW = /\d(?:svh|dvh|lvh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b|color-mix\(|atan2\(/;
+  const NEW = /\d(?:svh|dvh|lvh|cqw|cqh|cqi|cqb|cqmin|cqmax)\b|color-mix\(/;
 
   it('states an older value next to every newer one', () => {
     for (const rule of all.filter((item) => !asked(item))) {
@@ -159,6 +159,10 @@ describe.each(['src/org/styles.css', 'src/recipient/styles.css', 'src/site/base.
         else older.add(property);
       }
     }
+  });
+
+  it('divides no length by a length: Safari on the iPhone knows how, and gets it wrong', () => {
+    expect(read(file)).not.toMatch(/atan2?\(|\btan\(/);
   });
 
   it('leans on no newer selector or property', () => {

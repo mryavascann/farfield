@@ -170,32 +170,23 @@ const touch = (enabled: boolean) => page.send('Emulation.setTouchEmulationEnable
 /** What a touchpad sends after a hard throw: a strong start, then a long tail that dies away. */
 const THROW = Array.from({ length: 70 }, (_, i) => Math.max(1, Math.round(420 * 0.93 ** i)));
 
-it('draws the table at its own size also where the style gets the division wrong', async () => {
-  const table = () => page.run(() => {
-    const desk = document.querySelector<HTMLElement>('.far .desk')!;
-    return new DOMMatrix(getComputedStyle(desk).transform).a;
-  });
-  // The browser says that it can divide a length by a length, and comes to another number.
-  const wrong = `new MutationObserver((_, watch) => {
-    if (!document.body) return;
-    watch.disconnect();
-    document.head.append(Object.assign(document.createElement('style'), { textContent: '.desk { --desk: 3; }' }));
-  }).observe(document, { childList: true, subtree: true });`;
-  for (const [width, height] of [[402, 714], [820, 1180], [844, 390], [1180, 820], [1440, 900]] as const) {
+/** Windows, and the scale at which the photograph of the table fills its frame there. */
+const TABLES = [[402, 714, 0.2746], [390, 699, 0.2649], [820, 1180, 0.5876], [844, 390, 0.4124], [1180, 820, 0.7178], [1440, 900, 0.7879]] as const;
+const table = () => page.run(() => [...document.querySelectorAll<HTMLElement>('.desk')].map((desk) => new DOMMatrix(getComputedStyle(desk).transform).a));
+
+it('draws the table at its size in every window, also after the window was turned', async () => {
+  for (const [width, height, scale] of TABLES) {
     await open(width, height);
-    const right = await table();
-    const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: wrong }) as { identifier: string };
-    await open(width, height);
-    const mended = await table();
-    // The phone is turned, and turned back.
+    const drawn = [await table()];
     await resize(height, width);
     await pause(300);
     await resize(width, height);
     await pause(300);
-    const turned = await table();
-    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
-    expect(right, `${width} × ${height}`).toBeLessThan(1.2);
-    for (const scale of [mended, turned]) expect(scale / right, `${width} × ${height}`).toBeCloseTo(1, 1.7);
+    drawn.push(await table());
+    for (const scales of drawn) {
+      expect(scales).toHaveLength(2);
+      for (const each of scales) expect(each / scale, `${width} × ${height}`).toBeCloseTo(1, 2);
+    }
   }
 }, 60_000);
 

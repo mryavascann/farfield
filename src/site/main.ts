@@ -38,6 +38,7 @@ const SCREENS = ['waiting', 'welcome', 'registration', 'registration', 'registra
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const tall = matchMedia('(max-aspect-ratio: 3/4)');
+const sideways = matchMedia('(max-height: 500px)');
 const mouse = matchMedia('(hover: hover) and (pointer: fine)');
 const jump = (top: number) => scrollTo({ top, behavior: 'instant' });
 const visible = (nodes: HTMLElement[]) => nodes.find((node) => node.getClientRects().length && getComputedStyle(node).visibility === 'visible');
@@ -399,20 +400,15 @@ function stop(): void {
   readStill();
 }
 
-// The photograph of the table is scaled by one length over another. A browser may not know how to divide them in
-// the style, or say that it does and come to another number. So the result counts: where it is not near, this sets it.
+// The photograph of the table is as wide or as high as its frame asks for. That is one length over another, and
+// Safari on the iPhone gets tan(atan2()) of two lengths wrong, so the style leaves the number to this.
 function scaleTable(): void {
   const height = one('.far', visit).clientHeight;
   if (!height) return; // Not drawn yet.
   const scale = tall.matches
     ? Math.max(height, innerWidth * 0.759) / 1228
-    : (Math.max(innerWidth, innerHeight <= 500 ? 800 : innerHeight * 1.7915) * 1.075) / 2200;
-  for (const desk of all('.desk', visit)) {
-    desk.style.removeProperty('--desk');
-    const drawn = Number(/^matrix\(([^,]+)/.exec(getComputedStyle(desk).transform)?.[1]);
-    // The bars of a phone's browser come and go, so the two may differ a little.
-    if (!(Math.abs(drawn / scale - 1) < 0.15)) desk.style.setProperty('--desk', scale.toFixed(4));
-  }
+    : (Math.max(innerWidth, sideways.matches ? 800 : height * 1.7915) * 1.075) / 2200;
+  for (const desk of all('.desk', visit)) desk.style.setProperty('--desk', scale.toFixed(4));
 }
 const markBar = () => bar.classList.toggle('filled', scrollY > (live ? place(LAST) + 1 : 24));
 

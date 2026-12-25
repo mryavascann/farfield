@@ -298,10 +298,9 @@
 
 /*
  * Everything on the table is placed on the photograph's own 2200 × 1228 pixels and scaled as one.
- * The scale is a length divided by a length. A browser that cannot do that in CSS gets it from the script.
+ * The scale is a length divided by a length, so the script writes it. Without the script it is near enough.
  */
 .desk { position: absolute; top: 0; left: 0; width: 2200px; height: 1228px; transform: translate(min(0px, calc(98.2vw - 1965.7px * var(--desk))), 0) scale(var(--desk)); transform-origin: 0 0; --desk: 0.72; }
-@supports (transform: scale(tan(atan2(1px, 2px)))) { .desk { --desk: tan(atan2(max(100vw, var(--vh) * 179.15) * 1.075, 2200px)); } }
 .desk > img, .desk > picture > img { position: absolute; top: 0; left: 0; width: 2200px; max-width: none; height: 1228px; }
 /* The laptop once more, in front of the heading. */
 .near img { clip-path: polygon(1126px 830px, 1172px 318px, 1178px 306px, 1190px 302px, 1950px 304px, 1960px 308px, 1963px 320px, 1916px 890px, 1126px 800px); }
@@ -450,9 +449,6 @@
   .switch.in-band { top: auto; right: var(--gutter); bottom: 46px; width: auto; height: 54px; padding: 0; border-radius: 8px; background: none; font-size: 19px; }
   .switch.in-band:focus-visible { outline: 3px solid #fff; outline-offset: 2px; border-radius: 8px; box-shadow: none; }
 }
-@supports (transform: scale(tan(atan2(1px, 2px)))) {
-  @media (max-aspect-ratio: 3/4) { .desk { --desk: tan(atan2(max(var(--table-height), 75.9vw), 1228px)); } }
-}
 @media (max-aspect-ratio: 3/4) and (max-width: 345px) {
   .parts { padding: 0 1px; }
   .parts ol { margin: 0; }
@@ -500,9 +496,6 @@
   .after .ticket { top: 330px; left: var(--gutter); }
   .after .words { width: 50vw; }
   .switch.in-band { --track: 44px; left: calc(var(--seam) + 4vw); right: var(--gutter); top: 330px; width: auto; max-width: 260px; padding: 10px 12px 10px 14px; border-radius: 16px; font-size: 15px; }
-}
-@supports (transform: scale(tan(atan2(1px, 2px)))) {
-  @media (max-height: 500px) and (min-aspect-ratio: 301/400) { .desk { --desk: tan(atan2(max(107.5vw, 860px), 2200px)); } }
 }
 
 /* ---------------------------------------------------------------- live: the scenes in one place, one movement is one step */
