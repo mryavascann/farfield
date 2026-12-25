@@ -1093,6 +1093,7 @@ it('refuses to approve a registration that is valid for longer than the network 
   // It came in before the panel knew the network's ledger.
   const state = addRegistration({ ...await org(), registrations: [] }, await token(key, 9_000_000), 'paste', now, { ...check, currentLedger: undefined }).state;
   const p = await boot(state);
+  p.h.showView('approve');
   p.h.refresh();
   await tick(); await tick();
   p.h.attest(who);

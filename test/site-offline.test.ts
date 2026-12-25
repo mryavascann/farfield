@@ -114,7 +114,7 @@ describe('hosted offline build', () => {
     expect(second.open.mock.calls[0]![0]).not.toBe(first.open.mock.calls[0]![0]);
   }, 60_000);
 
-  it('uses the network first for navigation and the saved page after failure or a three-second timeout', async () => {
+  it('uses the network first for navigation and the saved page after failure or a one-second timeout', async () => {
     const sw = await worker();
     expect(await (await sw.request('/recipient.html', 'navigate'))?.text()).toBe('network');
     expect(sw.match).not.toHaveBeenCalled();
@@ -129,7 +129,7 @@ describe('hosted offline build', () => {
       }));
       const slow = sw.request('/', 'navigate');
       const signal = sw.fetch.mock.calls.at(-1)?.[1]?.signal;
-      await vi.advanceTimersByTimeAsync(2_999);
+      await vi.advanceTimersByTimeAsync(999);
       expect(signal?.aborted).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
       expect(await (await slow)?.text()).toBe('cached');
