@@ -741,7 +741,7 @@ describe('the story', () => {
     }
     expect(told).toEqual([
       expect.stringMatching(/^no internet\. it still works$/i), expect.stringMatching(/7467$/), expect.stringMatching(/same four digits$/i),
-      expect.stringMatching(/^a plain payment is refused$/i), expect.stringMatching(/^one farfield transaction paid$/i), expect.stringMatching(/the money is there$/i),
+      expect.stringMatching(/^today, a plain payment is refused$/i), expect.stringMatching(/^one farfield transaction paid$/i), expect.stringMatching(/the money is there$/i),
     ]);
     expect(await page.run(() => document.activeElement!.getAttribute('href'))).toBe('#use');
     await enter();
@@ -1295,6 +1295,42 @@ describe('the recorded screens', () => {
       .toEqual(['/recorded.html#approve', 'Step 4 of 8', 'The field officer checks the person']);
     await open(1536, 730, 'recorded.html');
     expect(await page.run(() => document.querySelector('#step-count')!.textContent)).toBe('Step 1 of 8');
+  });
+
+  it.each([[390, 844], [1024, 768], [1536, 730]])('at %i × %i go on when somebody presses the yellow button on them, by hand', async (width, height) => {
+    await open(width, height, 'recorded.html');
+    const count = () => page.run(() => document.querySelector('#step-count')!.textContent!);
+    /** The middle of the part of the yellow button that shows, in the middle of the window. */
+    const button = () => page.run(() => {
+      const frame = document.querySelector<HTMLIFrameElement>('#screen')!;
+      const box = frame.contentDocument!.querySelector('.primary')?.getBoundingClientRect();
+      if (!box) return undefined;
+      const [top, bottom] = [Math.max(0, box.top), Math.min(frame.clientHeight, box.bottom)];
+      if (bottom - top < 30) return undefined;
+      const place = () => frame.getBoundingClientRect().top + frame.clientTop + (top + bottom) / 2;
+      scrollBy(0, place() - innerHeight / 2);
+      return { x: frame.getBoundingClientRect().left + frame.clientLeft + box.left + box.width / 2, y: place() };
+    });
+    const press = async (x: number, y: number) => {
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    };
+    const pressed: number[] = [];
+    for (let step = 1; step < 8; step++) {
+      expect(await count()).toBe(`Step ${step} of 8`);
+      // The screen is loaded and has moved to what the step is about.
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const at = await button();
+      if (at) {
+        await press(at.x, at.y);
+        pressed.push(step);
+      } else await page.run(() => document.querySelector<HTMLElement>('#next')!.click());
+    }
+    expect(pressed).toEqual(expect.arrayContaining([2, 4]));
+    // The last one has nowhere to go.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const last = await button();
+    if (last) await press(last.x, last.y);
+    expect(await count()).toBe('Step 8 of 8');
   });
 
   it.each([[390, 844], [768, 1024], [1440, 900], [1536, 730]])('at %i × %i open at what the step is about, cut no line and leave the buttons in view', async (width, height) => {

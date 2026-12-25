@@ -41,6 +41,15 @@
     frame.onload = async () => {
       const inside = frame.contentDocument;
       const view = frame.contentWindow;
+      // The yellow button on the screen is what somebody presses there: it goes on, as Next does.
+      const button = inside.querySelector('.primary');
+      if (button && index < steps.length - 1) {
+        button.style.pointerEvents = 'auto';
+        button.addEventListener('click', (event) => {
+          event.preventDefault();
+          show(index + 1);
+        });
+      }
       await inside.fonts.ready;
       const parts = (step.focus ?? []).map((selector) => inside.querySelector(selector)).filter(Boolean);
       if (inside !== frame.contentDocument || !parts.length) return;
