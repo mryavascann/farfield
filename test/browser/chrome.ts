@@ -207,6 +207,8 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
     `--user-data-dir=${profile}`, '--headless=new', '--disable-gpu', '--lang=en-US', '--remote-debugging-port=0',
     '--disable-sync', '--disable-extensions', '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-component-update', '--window-size=1440,900',
+    // A machine without a mouse, like a hosted runner, would get the pages of a touch screen. A test that wants one asks for it.
+    '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4',
     ...(respond ? ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] : []),
     // The hosted CI runner may forbid the user namespaces the sandbox needs; it opens only our own pages.
     ...(process.platform === 'linux' && process.env.CI ? ['--no-sandbox'] : []),
