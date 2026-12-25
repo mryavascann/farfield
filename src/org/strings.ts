@@ -14,7 +14,7 @@ export const strings = {
 
     // first visit
     startTitle: ['Register people.', 'Pay them.'],
-    startText: 'They scan a code, you approve it, the money arrives.',
+    startText: 'They sign up with no signal, you approve it, the money arrives.',
     setupStart: 'Start',
     startNote: 'Test network, no real money.',
 

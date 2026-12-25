@@ -86,6 +86,11 @@ describe('setup steps', () => {
     ]);
   });
 
+  it('says on its first screen that signing up needs no signal', () => {
+    expect(copy.startText).toMatch(/no signal/);
+    expect(copy.startText.length).toBeLessThan(70);
+  });
+
   it('has readable labels for all setup steps and emitted transaction IDs', () => {
     expect(Object.keys(copy.steps)).toEqual([...SETUP_STEPS]);
     expect(Object.values(copy.steps)).toEqual([
