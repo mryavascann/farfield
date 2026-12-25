@@ -11,7 +11,7 @@ Before an aid organisation can send someone digital cash, that person has to reg
 
 With Farfield the money can already be in their account when they next reach a signal. Today, signing up starts with that trip: these are the steps of the [Stellar Disbursement Platform's SMS route][sdp] for someone who lives without a signal.
 
-**At the visit** the page is already saved on the recipient's phone, or comes from the officer's laptop over local Wi-Fi with no internet. They sign up on it and save a private backup card. The officer scans the QR code it shows. **Back online,** the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it; a plain payment to a new person would fail. The recipient pays nothing. **The next time they have internet,** they see the money in their own account; after a sign-up on the officer's Wi-Fi, they first restore the account from the backup card.
+**At the visit** the page is already saved on the recipient's phone, or comes from the officer's laptop over local Wi-Fi with no internet. They sign up on it and save a private backup card. The officer scans the QR code it shows. **Back online,** the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it; today that takes separate ones. The recipient pays nothing. **The next time they have internet,** they see the money in their own account; after a sign-up on the officer's Wi-Fi, they first restore the account from the backup card.
 
 **New in 2026:** the account, its permission to hold USDC and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) made that possible for a contract. The nearest alternative, signing that permission (a trustline) in advance, takes separate transactions, and the sequence can stop halfway. [What CAP-73 adds](#what-cap-73-adds)
 
@@ -47,16 +47,16 @@ Two routes of the Stellar Disbursement Platform (SDP) for a person who has no wa
 | Receive the first payment | Wait for registration to finish and payment to arrive | Sent once the check has passed | The account opens with the first payment when the manager submits |
 | Use the balance | Connect through the wallet | Sign in with the passkey, to a contract account | Open the online recipient page; after a field sign-up, restore the key there from the backup card |
 
-In the recorded run, a [classic payment][tx-recorded.plain] failed with `op_no_destination` because the account did not exist. For that same address, **Open and pay 37.42 USDC in one transaction** recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
+Today one transaction opens the account and another pays, because a payment alone is refused. In the recorded run, a [classic payment][tx-recorded.plain] failed with `op_no_destination`. For that same address, **Open and pay 37.42 USDC in one transaction** recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
 
-![Comparison: the plain payment failed with op_no_destination, the single transaction opened and paid the account](docs/img/compare.png)
+![Comparison: the plain payment is refused, the single transaction opens and pays the account](docs/img/compare.png)
 
 ## Check each claim yourself
 
 | We say | You do | You see |
 |---|---|---|
 | Signing up needs no signal | Open the [recipient page](https://www.farfield.cash/recipient.html) and switch your internet off. Choose **Create my key**, tick the backup box, then **Continue** | Four digits and a registration QR, made offline |
-| A plain payment cannot reach a new person; Farfield can | In [the app](https://www.farfield.cash/org.html), approve someone, choose **See why a plain payment fails**, then press both buttons | **Refused**, then **Paid**: two live transactions to one address, each with its ledger link |
+| A new person's account has to exist before a plain payment; Farfield opens and pays it at once | In [the app](https://www.farfield.cash/org.html), approve someone, choose **See why a plain payment fails**, then press both buttons | **Refused**, then **Paid**: two live transactions to one address, each with its ledger link |
 | No instalment can be paid twice | Open [one person's second payment][tx-nextTranche], then [the attempt to pay it again][tx-rejection.a] (recorded; `npm run demo` makes a new attempt). The amounts differ, 1.75 and 1.00 USDC; both are instalment (`tranche`) 2 | The first succeeded. The repeat is **Failed** on the ledger, one of [twelve refusals](docs/EVIDENCE.md#rejections-flow-6) |
 | Every payment can be traced | Open the [example report](https://www.farfield.cash/report.html) and any transaction in it | The same amount and time on the ledger. The explorer counts in units of 0.0000001 USDC, so `450000000` is 45 USDC |
 | The linked transactions are real | After `npm install`, run `npm run evidence:verify`. It uses no network | **PASS**: every kept record matches the hash of its ledger header. Then open any of the links: the explorer shows the same transaction |
@@ -93,7 +93,7 @@ The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows 
 
 ### 2. One command: `npm run demo`
 
-Run `npm install` once from the repository root, then `npm run demo`. In about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints their transaction links. The failed transactions in flow 6 are expected. When testnet is down or too expensive, the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows), and [more ways to try it](docs/TRYING.md)
+Run `npm install` first. In about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints their transaction links. The failed transactions in flow 6 are expected. When testnet is down or too expensive, the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows), and [more ways to try it](docs/TRYING.md)
 
 ![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
 
@@ -159,7 +159,7 @@ An organisation that pays with the Stellar Disbursement Platform can add Farfiel
 
 ## Code and tests
 
-The contract is in [contracts/disburser](contracts/disburser), signing and transactions in [src/core](src/core), the recipient page in [src/recipient](src/recipient) and the organisation's app in [src/org](src/org). On every push and pull request, GitHub Actions checks TypeScript, runs the TypeScript, Python and Rust tests, opens the built pages in a real browser and verifies the checksum of the bundled Wasm. [Directories, commands and the build of the contract](docs/DEVELOPMENT.md)
+The contract is in [contracts/disburser](contracts/disburser), signing and transactions in [src/core](src/core), the recipient page in [src/recipient](src/recipient) and the organisation's app in [src/org](src/org). On every push, GitHub Actions checks TypeScript, runs the TypeScript, Python and Rust tests, opens the built pages in a real browser and verifies the checksum of the bundled Wasm. [Directories, commands and the build of the contract](docs/DEVELOPMENT.md)
 
 On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone in Chrome. On 25 December the hosted page ran in Safari on Apple's iOS Simulator, with the network cut: iPhone 17 (iOS 26.5) and iPhone 16e (iOS 26.2). Safari was closed and reopened: the page came back, made the key and the QR, and later showed the same code.
 

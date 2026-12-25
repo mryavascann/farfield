@@ -27,7 +27,7 @@ export const STEPS = [
   { id: 'night', small: 'No internet.', big: 'it still |works', line: 'Her phone makes her account key by itself.' },
   { id: 'code', small: 'She shows', big: 'a code', line: 'Her private key stays on her phone.' },
   { id: 'table', small: 'Both screens show the', big: 'same four |digits', line: 'The officer checks them and approves.' },
-  { id: 'refused', small: 'Today, a plain |payment is', big: 'refused', line: 'Her account does not exist yet.' },
+  { id: 'refused', small: 'Today, a plain |payment is', big: 'refused', line: 'A separate transaction opens her account first.' },
   { id: 'paid', small: `One ${PRODUCT_NAME} transaction`, big: 'paid', line: 'It opens her account and pays her.' },
   { id: 'morning', small: 'Back online,', big: 'the money |is there', line: 'She paid nothing. The next payment needs no visit.' },
 ] as const;

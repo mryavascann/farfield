@@ -46,7 +46,7 @@ For local runs, use Node.js 22.12 or newer and run `npm install` once from the r
 
    *The Approve step: the same code, the programme number, and what the recipient signed under **Details**.*
 6. Enter a **Programme number** such as `HH-0042`, then choose **Approve**. The hosted app fills in an example. The phone can now be switched off.
-7. With the laptop online, choose **Pay 37.42 USDC**. To see first what today's path does with this address, choose **See why a plain payment fails**: **Send a plain USDC payment** is refused on the ledger, and **Open and pay 37.42 USDC in one transaction** opens the same address and pays it.
+7. With the laptop online, choose **Pay 37.42 USDC**. To see first why today's path opens the account before it pays, choose **See why a plain payment fails**: **Send a plain USDC payment** is refused on the ledger, and **Open and pay 37.42 USDC in one transaction** opens the same address and pays it.
 8. Under **Pay again**, enter a second amount and choose **Pay again**. The payment count increases without another scan.
 
 To inspect the offline step, check the phone page's response headers and network requests in browser developer tools. The local network response sets `connect-src 'self'`. The registration POST goes back to the kiosk.

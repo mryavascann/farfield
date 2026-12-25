@@ -193,7 +193,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
               <li>Open <a href="${APP_PAGE}">the app</a> and choose <b>Start</b>. It prepares its own test organisation while you go on.</li>
               <li>Choose <b>Use a practice phone</b> The recipient page opens next to it. On it, ${KEY}, then <b>${phoneCopy.sendToPanel}</b>.</li>
               <li>The app goes on by itself. Match the four digits and choose <b>${APPROVE}</b>. An example programme number is filled in.</li>
-              <li>Choose <b>${pay}</b>. The balance appears on the practice phone by itself. Before you pay, <b>See why a plain payment fails</b> shows today’s path: a plain payment is refused on the ledger, then one transaction opens the same address and pays it.</li>
+              <li>Choose <b>${pay}</b>. The balance appears on the practice phone by itself. Before you pay, <b>See why a plain payment fails</b> shows why today’s path opens the account before it pays: a plain payment is refused on the ledger, then one transaction opens the same address and pays it.</li>
             </ol>`)}
         ${more('With your phone and this site', `<ol>
               <li>On your phone, open the ${ext(phonePage, 'recipient page')} while online. The first visit needs internet. Wait for <b>${phoneCopy.readyOffline}</b>.</li>

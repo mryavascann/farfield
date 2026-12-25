@@ -91,7 +91,7 @@ try {
   await panel.click({ selector: '#compare-today' }, 30_000);
   await panel.waitText('FAILED on the ledger', 60_000);
   const comparison = async () => (await state()).registrations[0]!;
-  await keep('panel', panel, 'A plain payment fails', 'The address is not an account yet and has not accepted USDC, so today\'s payment is refused on the ledger.',
+  await keep('panel', panel, 'A plain payment fails', 'The address is not an account yet and has not accepted USDC, so a plain payment is refused on the ledger.',
     [{ hash: (await comparison()).comparison!.classicHash!, label: 'Plain payment' }], ['#compare', '.compare-cards > :first-child']);
   await panel.click({ selector: '#compare-farfield' });
   await panel.waitText('USDC credited', 90_000);

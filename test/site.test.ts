@@ -457,6 +457,19 @@ describe('the site', () => {
     expect(SITE_IMAGES.filter((name) => /phone-offline|\.(?:gif|mp4)$/.test(name))).toEqual([]);
   });
 
+  it('says that today the account is opened first and paid in another transaction, wherever a payment alone is refused', () => {
+    const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
+    const today = /one transaction opens (?:it|the account),? (?:and )?another pays/;
+    const refused = STEPS.find(({ id }) => id === 'refused')!;
+    expect(`${refused.small} ${refused.line}`).toMatch(/^Today, .*separate transaction opens her account first/);
+    const readme = read('README.md');
+    expect(readme.split('## Today vs Farfield')[1]!.split('![Comparison')[0]).toMatch(today);
+    // A payment on its own is not called today's way.
+    for (const text of [readme, read('docs/TRYING.md'), read('docs/EVIDENCE.md'), words(details()), read('src/site/recorded-run.json')]) {
+      expect(text).not.toMatch(/today['’]s path(?: does|: a plain)|today['’]s payment is refused/i);
+    }
+  });
+
   it('uses respectful words', () => {
     const text = (page() + details()).toLowerCase();
     for (const word of ['needy', 'poor', 'victim', 'helpless', 'beneficiar', 'handout', 'charity case', 'vulnerable', 'orbit']) {

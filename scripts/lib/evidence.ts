@@ -48,7 +48,7 @@ const PROVES: Record<string, string> = {
   '2': 'One transaction opens the account, creates its USDC trustline and pays. The amount is chosen after the signature; a separate account submits and pays the fee.',
   '3': 'Later payments need no new signature from the recipient.',
   '4': 'Several accounts are opened in one transaction.',
-  '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`); ' + PRODUCT_NAME + ' opens and pays it.',
+  '+': 'A plain classic payment to the same kind of new address fails on the ledger (`op_no_destination`), so today one transaction opens the account and another pays; ' + PRODUCT_NAME + ' does both in one.',
   '+2': 'The closest route without CAP-73. The recipient signs a complete classic transaction offline. Submitted unchanged, it works. The signature is lost if the amount changes or if the source account sends another transaction first. Both refusals happen at submission: they are not recorded on the ledger, so they have no explorer link and are not counted as ledger evidence.',
   '5a': "The recipient logs in to a test anchor with its own key (SEP-10), withdraws (SEP-24) and pays the anchor from its own account, fee included.",
   '5b': `The recipient moves USDC to another Stellar wallet and pays its own fee. If the wallet has less than ${FEE_SHARE_THRESHOLD_XLM} XLM spendable and the sender has enough XLM, the same transaction adds a ${FEE_SHARE_XLM} XLM fee share.`,
