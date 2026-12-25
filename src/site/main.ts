@@ -96,12 +96,19 @@ const free = (now: number) => now >= started + MOVE + READ;
 const here = () => (spot === 'doors' ? threshold() : place(step));
 const nearest = () => Math.max(0, Math.min(LAST, Math.round((scrollY - visit.offsetTop) / stride())));
 
+/** The photographs behind the first one are drawn from now on. */
+function warm(): void {
+  if (visit.classList.contains('warm')) return;
+  visit.classList.add('warm');
+  scaleTable();
+}
+
 function show(index: number): void {
   step = index;
   stage.dataset.step = String(index);
   bar.dataset.step = String(index);
   phone.dataset.screen = SCREENS[index];
-  if (index) visit.classList.add('warm');
+  if (index) warm();
   scenes.forEach((scene, at) => scene.classList.toggle('on', at === index));
   parts.forEach((part, at) => {
     part.classList.toggle('gone', at < index);
@@ -392,14 +399,20 @@ function stop(): void {
   readStill();
 }
 
-// The photograph of the table is scaled by one length over another. Where the style cannot divide them, this does.
-const divides = window.CSS?.supports?.('transform', 'scale(tan(atan2(1px, 2px)))');
+// The photograph of the table is scaled by one length over another. A browser may not know how to divide them in
+// the style, or say that it does and come to another number. So the result counts: where it is not near, this sets it.
 function scaleTable(): void {
-  if (divides) return;
+  const height = one('.far', visit).clientHeight;
+  if (!height) return; // Not drawn yet.
   const scale = tall.matches
-    ? Math.max(one('.far', visit).clientHeight, innerWidth * 0.749) / 1228
+    ? Math.max(height, innerWidth * 0.759) / 1228
     : (Math.max(innerWidth, innerHeight <= 500 ? 800 : innerHeight * 1.7915) * 1.075) / 2200;
-  for (const desk of all('.desk', visit)) desk.style.setProperty('--desk', scale.toFixed(4));
+  for (const desk of all('.desk', visit)) {
+    desk.style.removeProperty('--desk');
+    const drawn = Number(/^matrix\(([^,]+)/.exec(getComputedStyle(desk).transform)?.[1]);
+    // The bars of a phone's browser come and go, so the two may differ a little.
+    if (!(Math.abs(drawn / scale - 1) < 0.15)) desk.style.setProperty('--desk', scale.toFixed(4));
+  }
 }
 const markBar = () => bar.classList.toggle('filled', scrollY > (live ? place(LAST) + 1 : 24));
 
@@ -443,6 +456,5 @@ function startWhereItWas(): void {
 }
 
 // The first photograph comes first; the others follow when the page is there.
-const warm = () => visit.classList.add('warm');
 if (document.readyState === 'complete') warm();
 else window.addEventListener('load', warm);

@@ -170,6 +170,35 @@ const touch = (enabled: boolean) => page.send('Emulation.setTouchEmulationEnable
 /** What a touchpad sends after a hard throw: a strong start, then a long tail that dies away. */
 const THROW = Array.from({ length: 70 }, (_, i) => Math.max(1, Math.round(420 * 0.93 ** i)));
 
+it('draws the table at its own size also where the style gets the division wrong', async () => {
+  const table = () => page.run(() => {
+    const desk = document.querySelector<HTMLElement>('.far .desk')!;
+    return new DOMMatrix(getComputedStyle(desk).transform).a;
+  });
+  // The browser says that it can divide a length by a length, and comes to another number.
+  const wrong = `new MutationObserver((_, watch) => {
+    if (!document.body) return;
+    watch.disconnect();
+    document.head.append(Object.assign(document.createElement('style'), { textContent: '.desk { --desk: 3; }' }));
+  }).observe(document, { childList: true, subtree: true });`;
+  for (const [width, height] of [[402, 714], [820, 1180], [844, 390], [1180, 820], [1440, 900]] as const) {
+    await open(width, height);
+    const right = await table();
+    const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: wrong }) as { identifier: string };
+    await open(width, height);
+    const mended = await table();
+    // The phone is turned, and turned back.
+    await resize(height, width);
+    await pause(300);
+    await resize(width, height);
+    await pause(300);
+    const turned = await table();
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    expect(right, `${width} × ${height}`).toBeLessThan(1.2);
+    for (const scale of [mended, turned]) expect(scale / right, `${width} × ${height}`).toBeCloseTo(1, 1.7);
+  }
+}, 60_000);
+
 describe('one movement is one step', () => {
   it.each<[string, number[], number]>([
     ['one notch of the wheel', [100], 16], ['ten fast notches', Array<number>(10).fill(240), 16],
