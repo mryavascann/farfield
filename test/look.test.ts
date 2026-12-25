@@ -32,12 +32,13 @@ describe('content security policy', () => {
     expect(directives['frame-src']).toBe(frames);
   });
 
-  it('lets only the site itself hold the hosted recipient page', () => {
+  it('lets only the site itself hold any of the hosted pages', () => {
     const { headers } = JSON.parse(read('vercel.json')) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
     const framing = headers.filter((rule) => rule.headers.some(({ key }) => /frame|security-policy/i.test(key)));
-    expect(framing).toEqual([{ source: '/recipient.html', headers: [
+    expect(framing.map(({ source }) => source)).toEqual(['/(.*)']);
+    expect(framing[0]!.headers).toEqual(expect.arrayContaining([
       { key: 'Content-Security-Policy', value: "frame-ancestors 'self'" }, { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
-    ] }]);
+    ]));
   });
 });
 

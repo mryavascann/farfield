@@ -113,6 +113,7 @@ export const strings = {
     tokenWrongContract: 'This token is for a different USDC contract.',
     tokenExpired: 'This registration expired at ledger {ledger}. Ask the recipient to register again.',
     tokenDuplicate: 'This registration is already here (code {code}).',
+    tokenTooLong: 'This registration is valid for longer than the network allows. The date on the phone may be wrong. Ask the recipient to check it and register again.',
     tokenLocked: 'A payment is pending or was already recorded for this address. A different token cannot replace it.',
     tokenRetired: 'This registration was replaced or removed. Ask for a new token.',
     noOrganisation: 'Press Start first.',

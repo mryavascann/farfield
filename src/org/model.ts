@@ -7,7 +7,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import type { TransactionWindow } from '../core/submit';
 import { addressCode } from '../core/address-code';
 import { hasControlCharacters } from '../core/claim';
-import { TESTNET, USDC, fromStroops, toStroops } from '../core/network';
+import { MAX_SIGNATURE_LEDGERS, TESTNET, USDC, fromStroops, toStroops } from '../core/network';
 import { SETUP_STEPS, type SetupStepId } from '../core/org-setup';
 import { decodeRegistrationToken, TokenError, type DecodedRegistrationToken } from '../core/token';
 
@@ -245,6 +245,7 @@ export type TokenProblem =
   | { kind: 'invalid'; code: string }
   | { kind: 'wrong-contract' }
   | { kind: 'expired'; validUntilLedger: number }
+  | { kind: 'too-long' }
   | { kind: 'retired' | 'locked' }
   | { kind: 'duplicate'; registration: Registration };
 
@@ -255,6 +256,13 @@ export interface TokenCheck {
   currentLedger?: number;
 }
 
+/** What the network would refuse at this ledger: a signature that is over, or one for longer than it allows. */
+export function validityProblem(validUntilLedger: number, ledger?: number): Extract<TokenProblem, { kind: 'expired' | 'too-long' }> | undefined {
+  if (ledger === undefined) return undefined;
+  if (validUntilLedger <= ledger) return { kind: 'expired', validUntilLedger };
+  return validUntilLedger > ledger + MAX_SIGNATURE_LEDGERS ? { kind: 'too-long' } : undefined;
+}
+
 export function checkToken(text: string, c: TokenCheck): { decoded: DecodedRegistrationToken } | { problem: TokenProblem } {
   let decoded: DecodedRegistrationToken;
   try {
@@ -263,10 +271,8 @@ export function checkToken(text: string, c: TokenCheck): { decoded: DecodedRegis
     return { problem: { kind: 'invalid', code: e instanceof TokenError ? e.code : 'BAD_TOKEN' } };
   }
   if (decoded.usdcSac !== c.usdcSac) return { problem: { kind: 'wrong-contract' } };
-  if (c.currentLedger !== undefined && decoded.validUntilLedger <= c.currentLedger) {
-    return { problem: { kind: 'expired', validUntilLedger: decoded.validUntilLedger } };
-  }
-  return { decoded };
+  const problem = validityProblem(decoded.validUntilLedger, c.currentLedger);
+  return problem ? { problem } : { decoded };
 }
 
 export interface AddResult {

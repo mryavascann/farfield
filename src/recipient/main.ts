@@ -237,7 +237,7 @@ export function startRecipientPage(root: HTMLElement, embedded: string, cashOutP
         showMoreBelow(root);
       }
       const page = startOnline(root, online, cashOutPort ?? anchorPortFor(online), preference, practice);
-      // The practice phone lives as long as the panel beside it; nothing of it is kept for later.
+      // The practice phone lives as long as the panel beside it, so its page is not saved to open offline.
       if (online.served === 'hosted' && !practice) void saveForOffline(page);
     }
   } catch (error) {

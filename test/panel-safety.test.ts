@@ -1074,6 +1074,32 @@ it('counts who registered at the kiosk before Start, and goes on by itself only 
   expect(p.field(`card-${next.publicKey()}`), 'whoever just registered comes first').toBeDefined();
 });
 
+it('keeps the open camera when somebody on the network registers meanwhile', async () => {
+  const p = await boot({ ...await org(), registrations: [] }, false, 'kiosk');
+  p.h.showView('register');
+  const inbox: { token: string }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(inbox)));
+  const look = async () => { (fake.poll.mock.calls.find(([, ms]) => ms === 3_000)![0] as () => void)(); await tick(); await tick(); };
+  await look();
+  p.vm().ui.camera = { state: 'on' };
+  inbox.push({ token: await token(key, 200) });
+  await look();
+  expect(p.saved().registrations).toHaveLength(1);
+  expect([p.vm().ui.view, p.vm().ui.camera.state]).toEqual(['register', 'on']);
+  expect(p.text()).toContain('1 waiting');
+});
+
+it('refuses to approve a registration that is valid for longer than the network takes', async () => {
+  // It came in before the panel knew the network's ledger.
+  const state = addRegistration({ ...await org(), registrations: [] }, await token(key, 9_000_000), 'paste', now, { ...check, currentLedger: undefined }).state;
+  const p = await boot(state);
+  p.h.refresh();
+  await tick(); await tick();
+  p.h.attest(who);
+  expect(p.saved().registrations[0]?.status).toBe('received');
+  expect(p.text()).toContain(copy.tokenTooLong);
+});
+
 const press = (p: Awaited<ReturnType<typeof boot>>, name: string) => p.field(name)!.dispatchEvent(new Event('click'));
 const holding = (usdc: string) => ({ stats: { accountsOpened: 1, totalPaid: 1n }, xlm: 100n, usdc: toStroops(usdc), config: { firstTrancheCap: toStroops('250'), openingXlm: 1n } });
 

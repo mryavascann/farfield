@@ -5,7 +5,7 @@ import { addressCode } from '../src/core/address-code';
 import { SimulationFailed } from '../src/core/disburser';
 import { readHandoff } from '../src/core/handoff';
 import { MAX_OPENINGS_PER_TX, splitBatches } from '../src/core/limits';
-import { TESTNET, USDC, testnetConnectSources, toStroops } from '../src/core/network';
+import { MAX_SIGNATURE_LEDGERS, TESTNET, USDC, testnetConnectSources, toStroops } from '../src/core/network';
 import { SETUP_STEPS, nextSetupStep, remainingSetupSeconds } from '../src/core/org-setup';
 import { TxFailedError } from '../src/core/submit';
 import { encodeRegistrationToken } from '../src/core/token';
@@ -213,6 +213,11 @@ describe('organisation state', () => {
     expect(addRegistration(s, 'hello', 'paste', NOW, CHECK).problem).toEqual({ kind: 'invalid', code: 'BAD_PREFIX' });
     const expired = await token(Keypair.random(), 900);
     expect(addRegistration(s, expired.text, 'paste', NOW, CHECK).problem).toEqual({ kind: 'expired', validUntilLedger: 900 });
+    // One nobody could send: the network refuses it, and with it everybody paid in the same transaction.
+    const tooLong = await token(Keypair.random(), CHECK.currentLedger + MAX_SIGNATURE_LEDGERS + 1);
+    expect(addRegistration(s, tooLong.text, 'kiosk', NOW, CHECK)).toMatchObject({ changed: false, problem: { kind: 'too-long' } });
+    const longest = await token(Keypair.random(), CHECK.currentLedger + MAX_SIGNATURE_LEDGERS);
+    expect(addRegistration(s, longest.text, 'kiosk', NOW, CHECK).changed).toBe(true);
     const other = await token(Keypair.random(), 2_000_000, StrKey.encodeContract(new Uint8Array(32)));
     expect(addRegistration(s, other.text, 'paste', NOW, CHECK).problem).toEqual({ kind: 'wrong-contract' });
   });

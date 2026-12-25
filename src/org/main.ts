@@ -60,6 +60,7 @@ import {
   type Registration,
   type RegistrationSource,
   type TokenProblem,
+  validityProblem,
 } from './model';
 import { countPayments, paymentReport, reportFileName } from './payment-report';
 import { batchTitle, copy, fill } from './strings';
@@ -262,9 +263,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
     document.getElementById(`${view}-title`)?.focus({ preventScroll: true });
   }
 
-  /** Someone registered while the panel was waiting for exactly that: show their code. */
+  /** Someone registered while the panel was waiting for exactly that: show their code. An officer about to scan keeps the camera. */
   function meet(recipient?: string): void {
-    if (ui.view !== 'register' || ui.pasteDraft) return render();
+    if (ui.view !== 'register' || ui.pasteDraft || ui.camera.state !== 'off') return render();
     ui.front = recipient;
     goTo('approve');
   }
@@ -286,6 +287,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       case 'invalid': return fill(copy.tokenInvalid, { product: PRODUCT_NAME, code: p.code });
       case 'wrong-contract': return copy.tokenWrongContract;
       case 'expired': return fill(copy.tokenExpired, { ledger: p.validUntilLedger });
+      case 'too-long': return copy.tokenTooLong;
       case 'locked': return copy.tokenLocked;
       case 'retired': return copy.tokenRetired;
       case 'duplicate': return fill(copy.tokenDuplicate, { code: p.registration.addressCode });
@@ -587,9 +589,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
       render();
       return;
     }
-    const ledger = currentLedger();
-    if (ledger !== undefined && reg.validUntilLedger <= ledger) {
-      ui.refErrors[recipient] = fill(copy.tokenExpired, { ledger: reg.validUntilLedger });
+    const problem = validityProblem(reg.validUntilLedger, currentLedger());
+    if (problem) {
+      ui.refErrors[recipient] = problemText(problem);
       render();
       return;
     }

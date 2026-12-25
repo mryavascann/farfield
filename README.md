@@ -106,7 +106,7 @@ The [recorded testnet run](docs/EVIDENCE.md), on [this contract][contract], list
 ## What is signed, and what the contract checks
 
 The recipient's phone authorises `USDC_SAC.trust(recipient)` and nothing else: no amount, no sender, no right to spend ([token format](docs/TOKEN-FORMAT.md)). The officer signs the link between a programme number and an address, and the manager authorises the payment.
-The contract allows one current address per programme number, checks the limits on openings and pays instalments in order. It does not compare addresses across programme numbers; the app refuses a second registration from the same address. [The exact checks](docs/SECURITY-MODEL.md)
+The contract allows one current address per programme number, checks the limits on openings and pays instalments in order. It does not compare addresses across programme numbers; the app keeps one registration per address. [The exact checks](docs/SECURITY-MODEL.md)
 
 ## After the first payment
 
