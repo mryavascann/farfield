@@ -453,8 +453,8 @@ describe('the site', () => {
     expect(above[1]).toContain('][tx-phone]');
     const { transaction } = JSON.parse(readFileSync(resolve(root, `docs/ledger/${hash}.json`), 'utf8')) as { transaction: { successful: boolean } };
     expect(transaction.successful).toBe(true);
-    // Neither file belongs to the site or to what a phone saves.
-    expect(readdirSync(resolve(root, 'site'), { recursive: true }).filter((name) => /\.(?:gif|mp4)$/.test(String(name)))).toEqual([]);
+    // Neither file is among the pictures that the site's build copies; test/site-offline.test.ts builds it and checks both lists.
+    expect(SITE_IMAGES.filter((name) => /phone-offline|\.(?:gif|mp4)$/.test(name))).toEqual([]);
   });
 
   it('uses respectful words', () => {
