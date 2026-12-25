@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { valuesLabel, type RecordedRun, type RecordedStep } from '../src/site/recorded';
+import { battery, PLANE } from '../src/site/visit';
 import { launch, type Page } from '../test/browser/chrome';
 import { galleryHtml } from '../test/browser/gallery';
 import { inlineStyles } from './lib/page';
@@ -27,6 +28,9 @@ const step = (title: string): RecordedStep => {
 /** A recorded screen as a page of its own. A phone draws no scroll bar beside its screen. */
 const recorded = ({ page, html }: RecordedStep) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${run.styles[page]}</style><style>html{scrollbar-width:none}</style><body>${html}</body></html>`;
 
+/** The phone's clock on the cover: when the run was recorded, in UTC. */
+const clock = run.recordedAt.slice(11, 16);
+
 const cover = async () => `<!doctype html><html lang="en"><meta charset="utf-8"><style>${await inlineStyles(resolve(ROOT, 'src/site/base.css'))}</style>
 <style>
   body { position: relative; width: 1600px; height: 900px; overflow: hidden; background: url(valley-evening.webp) 50% 38% / cover; }
@@ -35,7 +39,11 @@ const cover = async () => `<!doctype html><html lang="en"><meta charset="utf-8">
   .hand { position: absolute; top: 284px; left: 32px; width: 668px; height: 1005px; }
   .hand img { position: absolute; width: 100%; height: 100%; }
   .glass { position: absolute; left: 41.87%; top: 1.48%; width: 45.14%; height: 64.13%; overflow: hidden; border-radius: 31px; background: var(--c2); box-shadow: 0 0 0 12px #0a0d0f; }
-  .glass iframe { position: absolute; top: 24px; left: 0; width: 390px; height: 900px; border: 0; transform: scale(0.7732); transform-origin: 0 0; }
+  .glass iframe { position: absolute; top: 32px; left: 0; width: 390px; height: 900px; border: 0; transform: scale(0.7732); transform-origin: 0 0; }
+  .status { position: absolute; z-index: 1; inset: 0 0 auto; display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 16px; background: #fff; color: #0a0d0f; font: 800 16px/1 var(--font-body); }
+  .status svg { width: 20px; height: 20px; fill: currentColor; }
+  .status .plane { margin-left: auto; }
+  .status .battery { width: 24px; height: 13px; }
   .panel { position: absolute; top: 372px; left: 728px; width: 800px; border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 0 0 4px var(--c2), 0 22px 60px rgba(3, 24, 32, 0.5); }
   .panel iframe { display: block; width: 930px; height: 900px; border: 0; transform: scale(0.8603); transform-origin: 0 0; }
   .later { position: absolute; top: 322px; left: 728px; padding: 9px 18px 5px; border-radius: 6px 6px 0 0; background: var(--c2); color: #fff; font: 900 34px/1 var(--font-head); font-stretch: condensed; }
@@ -45,8 +53,8 @@ const cover = async () => `<!doctype html><html lang="en"><meta charset="utf-8">
   <h1><small>Cash support sign-up that works with</small>no signal</h1>
   <div class="later">Later, back online</div>
   <div class="panel"><iframe src="/recorded/panel"></iframe></div>
-  <div class="hand"><div class="glass"><iframe src="/recorded/phone"></iframe></div><img src="hand.webp" alt=""></div>
-  <p>${valuesLabel(run.recordedAt)} Illustration, AI-generated.</p>
+  <div class="hand"><div class="glass"><div class="status">${clock}<svg class="plane" viewBox="0 0 24 24"><path d="${PLANE}"/></svg>${battery}</div><iframe src="/recorded/phone"></iframe></div><img src="hand.webp" alt=""></div>
+  <p>${valuesLabel(run.recordedAt)}</p>
 </body></html>`;
 
 const SCREENS: Record<string, string> = {
@@ -121,7 +129,7 @@ try {
   await page.goto(`${origin}/recorded/account`);
   await take(page, 'recipient-account.png', 390, 0, 'a[href*="stellar.expert"]', 24);
   await show('recipient', 'backup');
-  await take(page, 'recipient-backup.png', 390, 0, '.confirm-check', -26);
+  await take(page, 'recipient-backup.png', 390, 0, '.confirm-check', 24);
   await show('recipient', 'kiosk-sent');
   await take(page, 'recipient-registration.png', 390, 0, '#recipient details', 18);
 } finally {

@@ -398,7 +398,7 @@ describe('the site', () => {
     const run = JSON.parse(read('src/site/recorded-run.json')) as { steps: { transactions: { hash: string; label: string }[] }[] };
     const shown = run.steps.flatMap(({ transactions }) => transactions).filter(({ label }) => /^(?:Plain payment|Opening and first payment)$/.test(label));
     expect(shown).toHaveLength(2);
-    const beside = readme.split('To repeat the ledger comparison')[1]!.split('![Comparison')[0]!;
+    const beside = readme.split('In the recorded run, a [classic payment]')[1]!.replace(/^/, '[classic payment]').split('![Comparison')[0]!;
     const linked = [...beside.matchAll(/\]\[(tx-[^\]]+)\]/g)].map(([, key]) => readme.split(`[${key}]: `)[1]!.split('\n')[0]!.slice(-64));
     expect(linked).toEqual(shown.map(({ hash }) => hash));
     // The hash somebody gets who builds the contract, and the limit the app sets.

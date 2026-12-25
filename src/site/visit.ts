@@ -34,7 +34,7 @@ export const STEPS = [
 type StepId = (typeof STEPS)[number]['id'];
 const heading = ({ small, big }: (typeof STEPS)[number]) => `${small} ${big}`.replaceAll('|', '');
 
-const PLANE = 'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z';
+export const PLANE = 'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z';
 
 /** Shapes that several screens draw. */
 export function visitSymbols(story: Story): string {
@@ -53,7 +53,7 @@ const pageTop = (walked: number) => `<p class="page-top" aria-hidden="true"><b>$
 
 /** The bar at the top of the phone: what the switch does to it. */
 const bars = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 17h3.6v4.5H2zM7.5 12.5h3.6v9H7.5zM13 8h3.6v13.5H13zM18.4 3H22v18.5h-3.6z"/></svg>';
-const battery = '<svg class="battery" viewBox="0 0 30 16" aria-hidden="true"><path fill-rule="evenodd" d="M3 1h21a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3zm.5 2A1.5 1.5 0 0 0 2 4.5v7A1.5 1.5 0 0 0 3.5 13h20a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 23.5 3zM4 5h14v6H4zM28.3 5.5H30v5h-1.7z"/></svg>';
+export const battery = '<svg class="battery" viewBox="0 0 30 16" aria-hidden="true"><path fill-rule="evenodd" d="M3 1h21a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H3a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3zm.5 2A1.5 1.5 0 0 0 2 4.5v7A1.5 1.5 0 0 0 3.5 13h20a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 23.5 3zM4 5h14v6H4zM28.3 5.5H30v5h-1.7z"/></svg>';
 const online = `<p class="status online">${bars}<span>Online</span>${battery}</p>`;
 const offline = `<p class="status offline">${plane}<span>No internet</span>${battery}</p>`;
 

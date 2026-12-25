@@ -77,6 +77,8 @@ Once somebody is paid, choose **Export payments (CSV)** at the foot of the **Pay
 
 The first seven columns have the names used by the Stellar Disbursement Platform's payment export: `Receiver.ExternalID` (the programme number), `ReceiverWallet.Address`, `Amount`, `Asset.Code`, `Asset.Issuer`, `StellarTransactionID` and `Status`. `Tranche` and `LedgerClosedAt` are added. The programme number and amount come from the app; success and time come from the ledger. People opened in one batch share a transaction ID, so the ID and the address together identify a row.
 
+To pay the same people later from the Stellar Disbursement Platform, make its [file for existing wallet addresses](https://github.com/stellar/stellar-disbursement-platform-backend/blob/7.2.0/internal/integrationtests/resources/disbursement_instructions_phone_with_wallet.csv) with one row for each person: `id` is our `Receiver.ExternalID` and `walletAddress` is our `ReceiverWallet.Address`. Add `amount` and the person's `phone` or `email` yourself, because Farfield does not collect them. Our file cannot be uploaded there as it is.
+
 The file links programme numbers to public addresses. Keep it private.
 
 The [example report](https://www.farfield.cash/report.html) shows the same file for eight fictional households on testnet. `npm run evidence:verify` checks its transactions, and `npm run example:programme` runs a programme like it. That command replaces `src/site/example-programme.json`; run `npm run evidence:freeze` after it to keep the new ledger records.

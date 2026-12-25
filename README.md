@@ -44,8 +44,7 @@ Two routes of the Stellar Disbursement Platform (SDP) for a person who has no wa
 | Receive the next payment | No further registration | No further registration | No further registration |
 | Use the balance | Connect through the wallet | Sign in with the passkey, to a contract account | Open the online recipient page; after a field sign-up, restore the key there from the backup card |
 
-To repeat the ledger comparison, approve someone and choose **See why a plain payment fails**. Choose **Send a plain USDC payment**. In the recorded run, the [classic payment][tx-recorded.plain] failed with `op_no_destination` because the account did not exist.
-Choose **Open and pay 37.42 USDC in one transaction**. For that same address, Horizon recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
+In the recorded run, a [classic payment][tx-recorded.plain] failed with `op_no_destination` because the account did not exist. For that same address, **Open and pay 37.42 USDC in one transaction** recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
 
 ![Comparison: the plain payment failed with op_no_destination, the single transaction opened and paid the account](docs/img/compare.png)
 
@@ -60,7 +59,7 @@ Choose **Open and pay 37.42 USDC in one transaction**. For that same address, Ho
 | The linked transactions are real | After `npm install`, run `npm run evidence:verify`. It uses no network | **PASS**: every kept record matches the hash of its ledger header. Then open any of the links: the explorer shows the same transaction on the network |
 | The contract that runs is the code you read | Build it: [one command](docs/DEVELOPMENT.md#the-contract-from-source) | The SHA-256 of the file the app deploys, `6ebece87…8618` |
 
-Also on the ledger: [29 accounts opened in one transaction][tx-batch29], by this same contract file. [What is simulated](#mocked).
+[What is simulated](#mocked)
 
 ## Who pays
 
@@ -89,15 +88,11 @@ The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows 
 3. The app goes on by itself. Match the four digits and choose **Approve**. An example programme number is filled in.
 4. Choose **Pay 37.42 USDC**. The balance appears on the practice phone by itself. **Pay again** sends the next payment.
 
-Once somebody is paid, **Export payments (CSV)** gives the organisation [one row per payment](docs/TRYING.md#export-the-payments), with its time read from the ledger.
-
 ### 2. One command: `npm run demo`
 
-Run `npm install` once from the repository root, then `npm run demo`. In about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints their transaction links. The failed transactions in flow 6 are expected. When testnet is down or too expensive, `npm run evidence:verify` checks the published run without a network, and the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows)
+Run `npm install` once from the repository root, then `npm run demo`. In about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints their transaction links. The failed transactions in flow 6 are expected. When testnet is down or too expensive, the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows), and [more ways to try it](docs/TRYING.md)
 
 ![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
-
-[More ways to try it](docs/TRYING.md): your own phone with no signal, and the field setup with no internet (`npm run kiosk`).
 
 ## Evidence
 
@@ -125,7 +120,7 @@ The recipient page is available in English, Français, Kreyòl ayisyen, Español
 | CAP-73 in Farfield | The routes without it |
 |---|---|
 | **All or nothing.** The account, the permission to hold USDC and the first payment succeed or fail together. | With a [trustline signed in advance](docs/ALTERNATIVES.md#a-trustline-signed-in-advance) they are separate transactions. If the sequence stops halfway, an account is open without its aid. |
-| **Many people at once.** [29 people were opened and paid in one transaction][tx-batch29]. | Every trustline signed in advance is a transaction of its own. |
+| **Many people at once.** [29 accounts opened in one transaction][tx-batch29], by this same contract file. | Every trustline signed in advance is a transaction of its own. |
 | **The amount can wait.** The recipient signs only the permission, with no amount and no sender. | A [complete classic transaction signed in advance](docs/ALTERNATIVES.md#one-classic-transaction-signed-in-advance) fixes the amount, the organisation's account and its sequence number. Signing the trustline alone leaves them open, as separate transactions again. |
 | **Rules on the ledger.** The contract requires an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The app sets 200 openings a day. | Classic payments leave these rules to the organisation's own system. |
 | **An account of their own from the first payment.** It is a standard account that can pay its own fees. | A [claimable balance](docs/ALTERNATIVES.md#claimable-balance) stays outside it until the recipient comes online and claims. A [contract address](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists) needs another account to pay for every spend. |
@@ -146,7 +141,11 @@ Announced, with results not published yet: a [pilot in Northwest Haiti][fonkoze]
 
 A Stellar wallet can make an [FF1 registration token](docs/TOKEN-FORMAT.md#issue-a-token-from-another-wallet) with its own key and show it as a QR, and the officer scans it into the app.
 
-An organisation can keep the Stellar Disbursement Platform for later payments: it accepts [existing wallet addresses][existing], and an account that Farfield opened already has its USDC trustline.
+An organisation that pays with the Stellar Disbursement Platform can add Farfield for the people who have no signal:
+
+1. **In the field,** register them offline, each under the programme's own number.
+2. **Back online,** open the accounts with their first payment, then choose **Export payments (CSV)**: one row per payment, with its time read from the ledger.
+3. **From then on,** pay the same addresses from the platform, which accepts [existing wallet addresses][existing]. Its file also needs an amount and a phone number or email, which you add; the export has [the other columns](docs/TRYING.md#export-the-payments). The USDC trustline is already there.
 
 ## Roadmap
 
@@ -210,9 +209,9 @@ The first commit and our prototypes are from 18 December 2026. No code predates 
 [tx-recorded.opening]: https://stellar.expert/explorer/testnet/tx/67d82803d7b1f88dab9f1263575634efd84e153a683a8a1d1c612f7b1a648fcf
 [tx-nextTranche]: https://stellar.expert/explorer/testnet/tx/4af5771915771fa9b6618f91ed8408205d6ed3c2e5a67f0a38f50f4e3eef1b6e
 [tx-rejection.a]: https://stellar.expert/explorer/testnet/tx/e19793e1771d37c812673718d3033a87abb9446ea32f01e7c8152e641290fe98
-[tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
 [tx-opening]: https://stellar.expert/explorer/testnet/tx/95c41975ece6a5049d7aca47eed8b294d3a3669e61a7f5bf1644e1a4f1b9c190
 [tx-batch8]: https://stellar.expert/explorer/testnet/tx/cbfa9de2de820a73f789c69bad243ab4e5e9f659e016f11a7595fb22079d8055
 [tx-cashOut]: https://stellar.expert/explorer/testnet/tx/a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0
+[tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
 
 <!-- tx-links:end -->
