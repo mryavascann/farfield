@@ -3,7 +3,7 @@
  * every input has a stable id so focus and typing survive a redraw.
  */
 import qrcode from 'qrcode-generator';
-import { PRODUCT_NAME, RECORDED_PAGE, SITE_URL } from '../core/brand';
+import { PRODUCT_NAME, RECORDED_PAGE, REPO_URL, SITE_URL } from '../core/brand';
 import type { Claim } from '../core/disburser';
 import { MAX_OPENINGS_PER_TX } from '../core/limits';
 import { toStroops } from '../core/network';
@@ -469,6 +469,8 @@ function drawMenu(vm: ViewModel, h: Handlers): HTMLElement {
   const { state, ui, config } = vm;
   const list = el('div', undefined, 'menu-list');
   list.append(link(copy.howItWorks, siteUrl(config, 'details.html')), link(copy.recordedRunLink, siteUrl(config, RECORDED_PAGE)));
+  // The laptop's own copy is used where there may be no internet.
+  if (config.served === 'hosted' && REPO_URL) list.append(link(copy.codeLink, REPO_URL));
   if (state && vm.storageOk) {
     list.append(btn(copy.compareLink, () => h.openStep('compare'), { id: 'open-compare' }));
     if (state.setup.contractId) list.append(link(copy.contractLink, explorerContractUrl(config, state.setup.contractId)));

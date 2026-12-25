@@ -29,6 +29,7 @@ export const strings = {
     menu: 'Menu',
     howItWorks: 'How it works',
     recordedRunLink: 'See a recorded example',
+    codeLink: 'Code on GitHub',
     compareLink: 'See why a plain payment fails',
     contractLink: 'View the contract',
     reset: 'Start over',

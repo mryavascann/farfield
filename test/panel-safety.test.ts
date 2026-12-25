@@ -150,6 +150,15 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
+it('links the code from the menu, before and after the setup, but not on the laptop that may have no internet', async () => {
+  const links = (p: Awaited<ReturnType<typeof boot>>) => (p.classed('menu-list')!.children as unknown as HTMLAnchorElement[])
+    .filter(({ textContent }) => textContent === 'Code on GitHub').map(({ href, target, rel }) => ({ href, target, rel }));
+  for (const state of [null, await org()]) {
+    expect(links(await boot(state))).toEqual([{ href: 'https://github.com/mryavascann/farfield', target: '_blank', rel: 'noopener noreferrer' }]);
+    expect(links(await boot(state, false, 'kiosk'))).toEqual([]);
+  }
+});
+
 it('rejects claim control characters before normalizing the programme number', async () => {
   const state = await org();
   for (const code of [...Array.from({ length: 32 }, (_, index) => index), 127]) {
