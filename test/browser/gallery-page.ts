@@ -185,7 +185,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'paid-pending': () => panel(organisation([paid], SETUP_STEPS.length, {
       pending: { kind: 'tranche', hash: HASHES[0]!, beforeLedger: 1, maxTime: 1, items: [{ recipient: a!.recipient, claimId: HASHES[0]!, tranche: 2, amount: '37.42' }] },
     }), { ...pay, networkTrouble: true, rowMessages: { [a!.recipient]: { text: panelCopy.checkingEarlier, kind: 'alert', hash: HASHES[0]! } } }),
-    'paid-failed': () => panel(organisation([paid]), { ...pay, networkTrouble: true, rowMessages: { [a!.recipient]: { text: 'The transaction did not succeed and moved no money.', kind: 'alert', hash: HASHES[2]! } } }),
+    'paid-failed': () => panel(organisation([paid]), { ...pay, networkTrouble: true, notPaid: true, rowMessages: { [a!.recipient]: { text: 'The transaction did not succeed and moved no money.', kind: 'alert', hash: HASHES[2]! } } }),
     gone: () => panel(organisation([paid]), { ...pay, gone: true }),
     'gone-reset': () => panel(organisation([paid]), { ...pay, gone: true, resetPending: true }),
     'register-no-usdc': () => {
@@ -201,7 +201,7 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
     'paid-waiting': () => panel(organisation([paid, row(b!, 'received')]), pay),
     'paid-waiting-practice': () => panel(organisation([paid, row(b!, 'received')]), pay, { practice: { open: true, registered: a!.code } }),
     'pay-spent': () => panel(organisation([row(a!, 'attested')]), { ...pay, spentAt: 'pay', selectionError: fill(panelCopy.selectionUsdc, { total: '37.42', have: '13.54' }) }),
-    'paid-spent': () => panel(organisation([paid]), { ...pay, spentAt: a!.recipient, rowMessages: { [a!.recipient]: { text: fill(panelCopy.amountUsdc, { have: '13.54' }), kind: 'alert' } } }),
+    'paid-spent': () => panel(organisation([paid]), { ...pay, spentAt: a!.recipient, notPaid: true, rowMessages: { [a!.recipient]: { text: fill(panelCopy.amountUsdc, { have: '13.54' }), kind: 'alert' } } }),
     'paid-many': () => panel(organisation([
       { ...paid, payments: [payment(1, 1), payment(2, 2)] }, row(b!, 'paid', { ref: 'HH-0002', payments: [payment(1, 1)] }),
       row(d!, 'unbound', { ref: 'HH-0009', payments: [payment(1, 1)] }),

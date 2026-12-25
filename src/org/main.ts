@@ -2,6 +2,7 @@
  * Organisation panel: wiring between the stored state, the TESTNET calls and the view.
  */
 import { sha256 } from '@noble/hashes/sha2.js';
+import { answer } from '../core/again';
 import type { PayoutCheck } from '../core/effects';
 import { openHandoff, type HandoffEndpoint } from '../core/handoff';
 import { splitBatches } from '../core/limits';
@@ -64,7 +65,7 @@ import { countPayments, paymentReport, reportFileName } from './payment-report';
 import { batchTitle, copy, fill } from './strings';
 import { practicePhone } from './practice';
 import { PanelStorage } from './storage';
-import { drawPanel, initialUi, onlyOne, phonesTurn, screenOf, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type Ui, type View } from './view';
+import { drawPanel, initialUi, onlyOne, phonesTurn, resetBusy, screenOf, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type Ui, type View } from './view';
 
 const POLL_MS = 3_000;
 /** The second tap of a double tap comes within half a second. */
@@ -126,10 +127,13 @@ function start(root: HTMLElement, config: PanelConfig): void {
     return x;
   }
 
-  /** One node can be behind, so the organisation counts as gone only when the network has no account of it either. */
+  /** One node can be behind, so the organisation counts as gone only when the network has neither of its accounts either. No payment of theirs can arrive then. */
   async function lookForOrganisation(): Promise<void> {
     const org = state;
-    if (!org || await accountExists(liveKeys(org.keys).admin.publicKey()).catch(() => true) || !current(org)) return;
+    if (!org) return;
+    const { admin, sender } = liveKeys(org.keys);
+    const there = await Promise.all([admin, sender].map((key) => accountExists(key.publicKey()).catch(() => true)));
+    if (there.includes(true) || !current(org)) return;
     ui.gone = true;
     render();
   }
@@ -301,9 +305,9 @@ function start(root: HTMLElement, config: PanelConfig): void {
   // ---------------------------------------------------------------- setup
 
   async function loadWasm(): Promise<Uint8Array> {
-    const res = await fetch(new URL(config.wasmUrl, location.href).href, { cache: 'no-store' });
+    const res = await answer(fetch(new URL(config.wasmUrl, location.href).href, { cache: 'no-store' }));
     if (!res.ok) throw new Error(`could not load the contract file (HTTP ${res.status})`);
-    const wasm = new Uint8Array(await res.arrayBuffer());
+    const wasm = new Uint8Array(await answer(res.arrayBuffer()));
     if (toHex(sha256(wasm)) !== config.wasmSha256) throw new Error('the contract file does not match its checksum');
     return wasm;
   }
@@ -364,7 +368,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   function requestReset(): void {
-    if (writeBusy(ui, state) || !storage.current()) return;
+    if (resetBusy(ui, state) || !storage.current()) return;
     ui.resetPending = true;
     closeMenu();
     render();
@@ -372,7 +376,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
   }
 
   function confirmReset(): void {
-    if (!ui.resetPending || writeBusy(ui, state) || !storage.save(null)) return render();
+    if (!ui.resetPending || resetBusy(ui, state) || !storage.save(null)) return render();
     state = null;
     stopCamera();
     window.clearInterval(pollTimer);
@@ -637,6 +641,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
     const leaves = left;
     ui.notice = undefined;
     ui.spentAt = undefined;
+    ui.notPaid = false;
     preparing(true);
     return () => { if (left === leaves) preparing(false); };
   }
@@ -689,6 +694,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         ui.unbindPending.delete(item.recipient);
         clearSelection(item.recipient);
       }
+      if (pending.kind === 'tranche') ui.notPaid = !success;
       ui.results = ui.results.filter((r) => r.hash !== pending.hash);
       ui.compareError = undefined;
       ui.recovery = { hash: pending.hash, text: success ? copy.earlierSuccess :
@@ -881,6 +887,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const problem = checkTrancheAmount(text, f.usdc);
       if (problem) {
         ui.rowMessages[recipient] = { text: amountText(problem, f.usdc), kind: 'alert' };
+        ui.notPaid = true;
         if (problem === 'usdc' && spent(f)) ui.spentAt = recipient;
         return;
       }
@@ -894,6 +901,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
       if (!current(org)) return;
       if (!credited) ui.rowMessages[recipient] = { text: fill(copy.effectsMissing, { problems: 'account_credited' }), kind: 'alert', hash };
     } catch (e) {
+      if (!(e instanceof TxUnknownError)) ui.notPaid = true;
       const x = explain(e);
       ui.rowMessages[recipient] = { text: x.text, kind: 'alert', hash: x.hash };
     } finally {

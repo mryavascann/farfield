@@ -14,7 +14,7 @@ import { PRACTICE_STORAGE_KEY } from '../src/shared/practice';
 const fake = vi.hoisted(() => ({
   claim: vi.fn(), prepare: vi.fn(), submit: vi.fn(), lookup: vi.fn(), classic: vi.fn(), exists: vi.fn(),
   post: vi.fn(), receive: (_m: HandoffMessage) => {}, draw: vi.fn(), poll: vi.fn(), horizon: vi.fn(), codes: vi.fn(), setup: vi.fn(),
-  counters: vi.fn(), focused: vi.fn(), point: vi.fn(), still: vi.fn(), scrollTo: vi.fn(),
+  counters: vi.fn(), credit: vi.fn(), focused: vi.fn(), point: vi.fn(), still: vi.fn(), scrollTo: vi.fn(),
 }));
 vi.mock('../src/core/handoff', async (load) => ({
   ...await load<typeof import('../src/core/handoff')>(),
@@ -37,7 +37,7 @@ vi.mock('../src/org/chain', async (load) => ({
   ...await load<typeof import('../src/org/chain')>(),
   latestLedgerReference: async () => ({ ledger: 101, unixSeconds: Date.now() / 1000 }),
   readCounters: fake.counters,
-  verifyCredit: async () => true, verifyOpenings: async () => new Map(),
+  verifyCredit: fake.credit, verifyOpenings: async () => new Map(),
 }));
 vi.mock('../src/org/view', async (load) => {
   const view = await load<typeof import('../src/org/view')>();
@@ -134,6 +134,7 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
   fake.claim.mockResolvedValue(typeof initial === 'object' && initial?.registrations[0]?.status === 'paid' ? bound : null);
   fake.prepare.mockResolvedValue({ tx: { hash: () => Buffer.from(hash, 'hex') }, maxTime: 400 });
   fake.submit.mockResolvedValue({ hash });
+  fake.credit.mockResolvedValue(true);
   fake.lookup.mockResolvedValue({ status: 'NOT_FOUND', txHash: hash, latestLedgerCloseTime: 300, oldestLedger: 1, latestLedger: 102 });
   if (unreadable) fake.counters.mockRejectedValue(new Error('Request failed with status code 503'));
   else fake.counters.mockResolvedValue({ stats: { accountsOpened: 1, totalPaid: 1n }, xlm: 100n, usdc: toStroops('500'),
@@ -144,7 +145,7 @@ async function boot(initial: OrgState | string | null, unavailable = false, serv
   await tick();
   const vm = () => fake.draw.mock.lastCall![1] as ViewModel;
   const h = fake.draw.mock.lastCall![2] as Handlers;
-  return { data, session, localStorage, vm, h, doc, field, main: () => root.querySelector()?.id, text: () => root.all().map((e) => e.textContent).join(' '),
+  return { data, session, localStorage, vm, h, doc, field, main: () => root.querySelector()?.id, classed: (name: string) => root.all().find((e) => e.className === name), text: () => root.all().map((e) => e.textContent).join(' '),
     saved: () => JSON.parse(data.get(STORAGE_KEY)!) as OrgState };
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
@@ -1270,6 +1271,10 @@ it('has one way on when the test network was reset: a new organisation', async (
   expect(p.field('new-organisation')).toBeUndefined();
 });
 
+/** Of the modules this page was started with: every page has its own. */
+const failure = async () => new (await import('../src/core/submit')).TxFailedError('transaction FAILED', hash);
+const sum = (p: Awaited<ReturnType<typeof boot>>) => p.classed('paid-sum');
+
 it('does not leave the last sum under Paid when the next payment failed or is still looked for', async () => {
   const p = await boot(await org(true));
   expect(p.field('pay-title')?.textContent).toBe(copy.paidTitle);
@@ -1277,6 +1282,7 @@ it('does not leave the last sum under Paid when the next payment failed or is st
   p.h.payTranche(who);
   await tick(); await tick();
   expect(p.field('pay-title')?.textContent).toBe(copy.pendingTitle);
+  expect(sum(p)).toBeUndefined();
   expect(p.text()).toMatch(/up to two minutes/);
   expect(p.text()).not.toMatch(/Unknown:/);
 
@@ -1286,5 +1292,108 @@ it('does not leave the last sum under Paid when the next payment failed or is st
   failed.h.payTranche(who);
   await tick(); await tick();
   expect(failed.field('pay-title')?.textContent).toBe(copy.notPaidTitle);
+  expect(sum(failed)).toBeUndefined();
   expect(failed.text()).not.toMatch(/TransactionFailed/);
+
+  // Refused before it was sent, because the test money is spent.
+  fake.submit.mockClear();
+  const spent = await boot(await org(true));
+  fake.counters.mockResolvedValue({ stats: { accountsOpened: 1, totalPaid: 1n }, xlm: 100n, usdc: 1n, config: { firstTrancheCap: toStroops('250'), openingXlm: 1n } });
+  spent.h.refresh();
+  await tick();
+  spent.h.payTranche(who);
+  await tick(); await tick();
+  expect(fake.submit).not.toHaveBeenCalled();
+  expect(spent.field('pay-title')?.textContent).toBe(copy.notPaidTitle);
+});
+
+it('says Paid for a payment that went through, whatever else is still said in a row', async () => {
+  // The ledger took it, and only its effect does not show yet.
+  const p = await boot(await org(true));
+  fake.credit.mockResolvedValue(false);
+  p.h.payTranche(who);
+  await tick(); await tick();
+  expect(p.saved().registrations[0]!.payments).toHaveLength(2);
+  expect(p.text()).toContain('account_credited');
+  expect(p.field('pay-title')?.textContent).toBe(copy.paidTitle);
+  expect(sum(p)).toBeDefined();
+
+  // One person's payment failed before, another's went through now.
+  const other = Keypair.random();
+  const two = await boot(await register(await org(true), other, true, 'e'.repeat(64)));
+  fake.claim.mockImplementation(async (claimId: Uint8Array) => ({ ...bound, recipient: claimId[0] === 0xee ? other.publicKey() : who }));
+  fake.submit.mockRejectedValueOnce(await failure());
+  two.h.payTranche(who);
+  await tick(); await tick();
+  expect(two.field('pay-title')?.textContent).toBe(copy.notPaidTitle);
+  two.h.payTranche(other.publicKey());
+  await tick(); await tick();
+  expect(two.saved().registrations[1]!.payments).toHaveLength(2);
+  expect(two.field('pay-title')?.textContent).toBe(copy.paidTitle);
+
+  // Taking a number back is no payment.
+  const unbind = await boot(await org(true));
+  fake.submit.mockRejectedValueOnce(await failure());
+  unbind.h.confirmUnbind(who);
+  await tick(); await tick();
+  expect(unbind.text()).toContain('moved no money');
+  expect(unbind.field('pay-title')?.textContent).toBe(copy.paidTitle);
+});
+
+it('does not go back to Paid when the payment it looked for never reached the ledger', async () => {
+  for (const status of ['NOT_FOUND', 'FAILED', 'SUCCESS']) {
+    const p = await boot(await org(true));
+    fake.submit.mockRejectedValueOnce(Error('lost response'));
+    p.h.payTranche(who);
+    await tick(); await tick();
+    expect(p.field('pay-title')?.textContent).toBe(copy.pendingTitle);
+    fake.lookup.mockResolvedValue({ status, txHash: hash, latestLedgerCloseTime: 401, oldestLedger: 1, latestLedger: 102 });
+    (fake.poll.mock.lastCall![0] as () => void)();
+    await tick(); await tick();
+    expect(p.saved().pending).toBeUndefined();
+    expect(p.field('pay-title')?.textContent, status).toBe(status === 'SUCCESS' ? copy.paidTitle : copy.notPaidTitle);
+    expect(!!sum(p)).toBe(status === 'SUCCESS');
+  }
+});
+
+it('lets go of a payment under way when the network that would have taken it is gone', async () => {
+  const missing = new Error('HostError: Error(Storage, MissingValue)');
+  const start = async () => {
+    const p = await boot(await org(true));
+    fake.submit.mockRejectedValueOnce(Error('lost response'));
+    p.h.payTranche(who);
+    await tick(); await tick();
+    fake.counters.mockRejectedValue(missing);
+    return p;
+  };
+  const p = await start();
+  p.h.refresh();
+  await tick(); await tick(); await tick();
+  expect(p.main()).toBe('new-organisation');
+  press(p, 'new-organisation');
+  press(p, 'reset-confirm');
+  expect(p.data.has(STORAGE_KEY)).toBe(false);
+
+  // While the account that sends it is there, or nobody can say, it can still arrive.
+  for (const answer of [async () => true, async () => { throw Error('503'); }]) {
+    const kept = await start();
+    const sender = Keypair.fromSecret(kept.saved().keys.sender).publicKey();
+    fake.exists.mockImplementation(async (account: string) => account === sender && answer());
+    kept.h.refresh();
+    await tick(); await tick(); await tick();
+    expect(kept.field('new-organisation')).toBeUndefined();
+    kept.h.requestReset();
+    kept.h.confirmReset();
+    expect(kept.saved().pending).toBeDefined();
+  }
+});
+
+it('sends nobody to a new organisation before the network was asked for its accounts', async () => {
+  const p = await boot(await org(true));
+  fake.exists.mockResolvedValue(true);
+  fake.claim.mockRejectedValue(new Error('HostError: Error(Storage, MissingValue)'));
+  p.h.payTranche(who);
+  await tick(); await tick(); await tick();
+  expect(p.text()).toContain(copy.contractNotFound);
+  expect(p.text()).not.toContain(copy.organisationGone);
 });

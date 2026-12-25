@@ -39,9 +39,12 @@ export interface TransactionWindow {
   maxTime: number;
 }
 
+/** An earlier transaction is asked for in the background, so a slow answer is worth the wait. */
+const OUTCOME_MS = 45_000;
+
 /** NOT_FOUND alone is inconclusive, including when the RPC history has rolled off. */
 export async function transactionOutcome(server: rpc.Server, window: TransactionWindow) {
-  const got = await server.getTransaction(window.hash);
+  const got = await answer(server.getTransaction(window.hash), OUTCOME_MS);
   if (got.txHash !== window.hash) return 'unknown';
   if (got.status === rpc.Api.GetTransactionStatus.SUCCESS) return 'success';
   if (got.status === rpc.Api.GetTransactionStatus.FAILED) return 'failed';

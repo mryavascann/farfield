@@ -81,6 +81,16 @@ describe('declared fee', () => {
     expect(metrics.resourceFee).toBe(26_021n);
   });
 
+  it('gives the call its whole time from the moment it is signed, however long the network took before', async () => {
+    let clock = 4_000_000_000;
+    const slow = Object.fromEntries(Object.entries(server(26_021n)).map(([name, ask]) => [name, (...args: never[]) => { clock += 10; return (ask as (...a: never[]) => unknown)(...args); }]));
+    slow.getLatestLedger = async () => ({ closeTime: String(clock) });
+    const prepared = await new Disburser({ server: slow as unknown as rpc.Server, contractId: USDC.sac, networkPassphrase: TESTNET.networkPassphrase }).prepareAdminCall('unbind', [], { admin });
+    expect(clock).toBeGreaterThan(4_000_000_030);
+    expect(prepared.maxTime).toBe(clock + 120);
+    expect(Number((prepared.tx as Transaction).timeBounds?.maxTime)).toBe(clock + 120);
+  });
+
   it('moves to a fee-bump envelope when one transaction cannot carry it', async () => {
     const { tx } = await client(4_300_000_000n).prepareAdminCall('unbind', [], { admin });
     expect(tx).toBeInstanceOf(FeeBumpTransaction);

@@ -46,9 +46,9 @@ function hostCondition(detail: string): { name: string; text: string } | undefin
   return HOST_CONDITIONS.find((c) => d.includes(c.needle));
 }
 
-/** The host found no contract at the address. */
+/** The host found no contract at the address. One node can be behind, so this alone sends nobody to a new organisation. */
 const gone = (detail: string): Explained | undefined =>
-  (detail.includes('Error(Storage, MissingValue)') ? { name: 'OrganisationGone', text: copy.organisationGone } : undefined);
+  (detail.includes('Error(Storage, MissingValue)') ? { name: 'OrganisationGone', text: copy.contractNotFound } : undefined);
 
 function firstLine(s: string): string {
   return s.split('\n').find((l) => l.trim())?.trim().slice(0, 200) ?? s.slice(0, 200);
@@ -56,7 +56,7 @@ function firstLine(s: string): string {
 
 /** The live network, not the request, stopped the step: what it asked for would work on another day. */
 export const isNetworkTrouble = ({ name }: Explained): boolean =>
-  ['NoTestUsdc', 'NetworkTooExpensive', 'NetworkError', 'TransactionFailed', 'SimulationFailed', 'Unknown'].includes(name);
+  ['OrganisationGone', 'NoTestUsdc', 'NetworkTooExpensive', 'NetworkError', 'TransactionFailed', 'SimulationFailed', 'Unknown'].includes(name);
 
 export function explainError(e: unknown): Explained {
   if (e instanceof NetworkTooExpensive) return { name: e.name, text: e.message };
@@ -79,7 +79,9 @@ export function explainError(e: unknown): Explained {
   if (name) return { name, text: CONTRACT_ERROR_TEXT[name] ?? 'The contract refused the call.' };
   const host = gone(message) ?? hostCondition(message);
   if (host) return host;
-  if (/^no XLM path on the DEX|^DEX purchase failed.*"op_/.test(message)) return { name: 'NoTestUsdc', text: copy.noTestUsdc };
+  if (/^no XLM path on the DEX|^DEX purchase failed.*"op_(too_few_offers|over_source_max)"/.test(message)) return { name: 'NoTestUsdc', text: copy.noTestUsdc };
+  if (/^DEX purchase failed.*"op_underfunded"/.test(message)) return { name: 'NetworkTooExpensive', text: copy.usdcTooDear };
+  if (/"tx_too_late"/.test(message)) return { name: 'NetworkError', text: copy.tooLate };
   if (/^account not found/i.test(message)) {
     return { name: 'NetworkError', text: 'The Stellar test network did not return the paying account. Check the connection and try again. If the network was reset, choose Start over in the menu.' };
   }

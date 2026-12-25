@@ -79,7 +79,7 @@ export interface LedgerReference {
 export async function latestLedgerReference(): Promise<LedgerReference> {
   const res = await answer(fetch(TESTNET.horizonUrl + '/'));
   if (!res.ok) throw new Error(`Horizon ${res.status}`);
-  const body = (await res.json()) as { history_latest_ledger?: number; history_latest_ledger_closed_at?: string };
+  const body = (await answer(res.json())) as { history_latest_ledger?: number; history_latest_ledger_closed_at?: string };
   const ledger = body.history_latest_ledger;
   const closed = Date.parse(body.history_latest_ledger_closed_at ?? '');
   if (!Number.isSafeInteger(ledger) || Number.isNaN(closed)) throw new Error('Horizon gave no latest ledger');

@@ -385,7 +385,8 @@ export class Disburser {
     const loaded = await readAgain(() => this.server.getAccount(sender.publicKey()));
     if (loaded.accountId() !== sender.publicKey()) throw new Error('Unexpected source account for admin authorization');
     const seq = loaded.sequenceNumber();
-    const timebounds = await validFor(this.server);
+    // Its time starts when it is signed. A simulation needs none.
+    let timebounds = { minTime: 0, maxTime: 0 };
     // TransactionBuilder bumps the sequence on build(), so each build starts from a fresh copy.
     const build = (auth: xdr.SorobanAuthorizationEntry[], data?: xdr.SorobanTransactionData, fee = '100'): Transaction => {
       const b = new TransactionBuilder(new Account(loaded.accountId(), seq), { fee, networkPassphrase: this.networkPassphrase, timebounds })
@@ -430,13 +431,15 @@ export class Disburser {
 
     const simulatedFee = BigInt(ok.minResourceFee);
     const data = ok.transactionData.build();
+    const fee = await resourceFeeWithRoom(this.server, simulatedFee, this.inclusionFee, sender);
+    timebounds = await validFor(this.server);
     let maxTime = 0;
     const tx = signForFee((resourceFee) => {
       // The builder adds the resource fee to the inclusion fee.
       const call = build(auth, ok.transactionData.setResourceFee(resourceFee).build(), this.inclusionFee.toString());
       maxTime = Number(call.timeBounds?.maxTime);
       return call;
-    }, await resourceFeeWithRoom(this.server, simulatedFee, this.inclusionFee, sender), this.inclusionFee, sender, this.networkPassphrase);
+    }, fee, this.inclusionFee, sender, this.networkPassphrase);
 
     const fp = data.resources.footprint;
     const all = [...fp.readOnly, ...fp.readWrite];

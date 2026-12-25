@@ -3,6 +3,8 @@ import type { rpc } from '@stellar/stellar-sdk';
 
 /** The longest wait for one answer. */
 const ANSWER_MS = 20_000;
+/** The second time a slow network gets longer. */
+const SLOW_ANSWER_MS = 30_000;
 /** The pauses before a read is repeated. */
 const PAUSES = [1_000, 2_000];
 
@@ -20,7 +22,7 @@ export async function readAgain<T>(read: () => Promise<T>): Promise<T> {
   const started = Date.now();
   for (let attempt = 0; ; attempt++) {
     try {
-      return await answer(read());
+      return await answer(read(), attempt ? SLOW_ANSWER_MS : ANSWER_MS);
     } catch (e) {
       const pause = PAUSES[attempt];
       if (pause === undefined || Date.now() - started > 2 * ANSWER_MS) throw e;
@@ -32,10 +34,13 @@ export async function readAgain<T>(read: () => Promise<T>): Promise<T> {
 const VALID_SECONDS = 120;
 /** A right clock is a few seconds ahead of the last closed ledger, never this far behind it. */
 const CLOCK_BEHIND_SECONDS = 30;
+/** A node can lag, so only a clock that is far ahead is taken for wrong. */
+const CLOCK_AHEAD_SECONDS = 300;
 
-/** How long a transaction built now may wait. The network goes by its own time, so a clock that is behind gives way to it. */
-export async function validFor(server: rpc.Server): Promise<{ minTime: number; maxTime: number }> {
+/** How long a transaction built now may wait. The network goes by its own time, so a wrong clock gives way to it. */
+export async function validFor(server: rpc.Server, seconds = VALID_SECONDS): Promise<{ minTime: number; maxTime: number }> {
   const here = Math.floor(Date.now() / 1000);
   const there = await answer(server.getLatestLedger(), 5_000).then(({ closeTime }) => Number(closeTime), () => here);
-  return { minTime: 0, maxTime: (there - here > CLOCK_BEHIND_SECONDS ? there : here) + VALID_SECONDS };
+  const wrong = there - here > CLOCK_BEHIND_SECONDS || here - there > CLOCK_AHEAD_SECONDS;
+  return { minTime: 0, maxTime: (wrong ? there : here) + seconds };
 }

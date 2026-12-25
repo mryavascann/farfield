@@ -671,7 +671,8 @@ it('never writes over a key that another tab saved in the meantime', async () =>
 });
 
 it('sets an organisation up and pays once although the first answer to every request is lost', async () => {
-  const canned = cannedNetwork({});
+  const taken: string[] = [];
+  const canned = cannedNetwork({ taken });
   const asked = new Map<string, number>();
   ledger = (request) => {
     // The request arrived and did its work. Only its answer is lost.
@@ -698,9 +699,7 @@ it('sets an organisation up and pays once although the first answer to every req
   await pause(800);
   await panel.click({ selector: '#send-selected' });
   await panel.waitText(copy.paidTitle, 90_000);
-  const sent = [...asked].filter(([what]) => what.includes('"sendTransaction"'));
-  expect(sent.length).toBeGreaterThan(3);
-  expect(sent.every(([, times]) => times === 1), 'nothing is sent twice').toBe(true);
+  expect(taken, 'each of them once').toEqual(['pathPaymentStrictReceive', 'hostFunctionTypeUploadContractWasm', 'hostFunctionTypeCreateContractV2', 'transfer', 'transfer', 'set_officer', 'open_and_pay']);
   const { registrations } = await panel.run((key) => JSON.parse(localStorage.getItem(key)!) as OrgState, STORAGE_KEY);
   expect(registrations[0]!.payments).toHaveLength(1);
 }, 240_000);

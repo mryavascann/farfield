@@ -1,18 +1,18 @@
-import { Keypair } from '@stellar/stellar-sdk';
+import { Account, Keypair } from '@stellar/stellar-sdk';
 import type { Disburser } from '../src/core/disburser';
 import { USDC } from '../src/core/network';
 import { openingRent, readPrice, type RentSettings } from '../src/core/rent';
-import { accountExists, fundWithFriendbot, sacBalance, sacTransfer, submitClassic, usdcBalance } from '../src/core/testnet';
+import { accountExists, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, submitClassic, usdcBalance } from '../src/core/testnet';
 
 vi.mock('../src/core/testnet', () => ({
-  accountExists: vi.fn(), sacBalance: vi.fn(), sacTransfer: vi.fn(), usdcBalance: vi.fn(), fundWithFriendbot: vi.fn(), submitClassic: vi.fn(), rpcServer: {},
+  accountExists: vi.fn(), sacBalance: vi.fn(), sacTransfer: vi.fn(), usdcBalance: vi.fn(), fundWithFriendbot: vi.fn(), submitClassic: vi.fn(), rpcServer: { getAccount: vi.fn() },
 }));
 vi.mock('../src/core/rent', async (original) => ({ ...await original<object>(), readPrice: vi.fn() }));
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { fundForPrice, organizationUsable, topUpOrganization, wasmSha256Hex } from '../src/core/org-setup';
+import { fundForPrice, organizationUsable, runSetupStep, topUpOrganization, wasmSha256Hex } from '../src/core/org-setup';
 
 const source = (f: string) => readFileSync(new URL(`../src/core/${f}`, import.meta.url), 'utf8');
 const imports = (text: string) => [...text.matchAll(/from '([^']+)'/g)].map((m) => m[1]!);
@@ -58,6 +58,18 @@ it('tops up a reusable contract with insufficient USDC for the demo', async () =
   const admin = Keypair.random();
   await topUpOrganization(admin, USDC.sac, undefined, 124_500_000n);
   expect(sacTransfer).toHaveBeenCalledWith(admin, USDC.sac, USDC.sac, 300_000_000n);
+});
+
+it('reads the number of the next transaction before the balance, so an earlier transfer that lands late refuses the new one', async () => {
+  const order: string[] = [];
+  const admin = Keypair.random();
+  const source = new Account(admin.publicKey(), '7');
+  vi.mocked(rpcServer.getAccount).mockImplementation(async () => { order.push('number'); return source; });
+  vi.mocked(sacBalance).mockImplementation(async () => { order.push('balance'); return 0n; });
+  vi.mocked(sacTransfer).mockReset().mockResolvedValue({ hash: 'hash' } as Awaited<ReturnType<typeof sacTransfer>>);
+  await runSetupStep('fund-xlm', { keys: { admin, sender: admin, officer: admin }, contractId: USDC.sac, loadWasm: async () => new Uint8Array() });
+  expect(order).toEqual(['number', 'balance']);
+  expect(vi.mocked(sacTransfer).mock.calls[0]).toEqual([admin, expect.any(String), USDC.sac, expect.any(BigInt), source]);
 });
 
 describe('test XLM for a new organisation', () => {

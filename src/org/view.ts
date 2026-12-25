@@ -94,6 +94,8 @@ export interface Ui {
   compareError?: string;
   /** Progress or outcome of the last payment export. */
   report?: Notice | 'reading';
+  /** The payment that was asked for last did not go out. */
+  notPaid?: boolean;
   /** Where a payment was just refused with the test money spent: on Pay, in the comparison or in a paid person's row. */
   spentAt?: string;
   ledgerRef?: LedgerReference;
@@ -179,6 +181,9 @@ export interface ViewModel {
   /** The phone beside the panel, the code of its person once the panel has them, and what is left to do until they are paid. */
   practice?: { open: boolean; registered?: string; owed?: 'approve' | 'pay' };
 }
+
+/** Nothing can be deleted while a payment is under way. On a network that was reset there is nobody left to send it. */
+export const resetBusy = (ui: Ui, state: OrgState | null) => writeBusy(ui, ui.gone && state ? { ...state, pending: undefined } : state);
 
 export function writeBusy(ui: Ui, state: OrgState | null): boolean {
   return ui.setupRunning || ui.sending || !!ui.compareBusy || Object.values(ui.rowBusy).some(Boolean) || !!state?.pending;
@@ -468,7 +473,7 @@ function drawMenu(vm: ViewModel, h: Handlers): HTMLElement {
     list.append(btn(copy.compareLink, () => h.openStep('compare'), { id: 'open-compare' }));
     if (state.setup.contractId) list.append(link(copy.contractLink, explorerContractUrl(config, state.setup.contractId)));
     if (setupComplete(state) && Object.keys(state.setup.txs).length) list.append(setupTransactions(vm));
-    if (!ui.setupRunning) list.append(btn(copy.reset, h.requestReset, { id: 'reset', disabled: writeBusy(ui, state) || ui.resetPending }));
+    if (!ui.setupRunning) list.append(btn(copy.reset, h.requestReset, { id: 'reset', disabled: resetBusy(ui, state) || ui.resetPending }));
   }
   list.append(para(copy.keysNote, undefined, 'keys-note'));
   const menu = disclosure('menu', copy.menu, [list]);
@@ -492,7 +497,7 @@ function drawResetConfirm({ state, ui }: ViewModel, h: Handlers): HTMLElement | 
   const box = el('div', undefined, 'confirm');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', copy.reset);
-  box.append(para(ui.gone ? copy.resetWarning : `${copy.resetWarning} ${copy.contractStays}`), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm', disabled: writeBusy(ui, state) }),
+  box.append(para(ui.gone ? copy.resetWarning : `${copy.resetWarning} ${copy.contractStays}`), btn(copy.resetConfirm, h.confirmReset, { danger: true, id: 'reset-confirm', disabled: resetBusy(ui, state) }),
     btn(copy.cancel, h.cancelReset, { id: 'reset-cancel' }));
   return box;
 }
@@ -864,7 +869,7 @@ function drawPay(vm: ViewModel, h: Handlers): HTMLElement {
 }
 
 /** The way on where the test money is spent. It asks before it deletes anything. */
-const newOrganisation = (vm: ViewModel, h: Handlers) => btn(copy.newOrganisation, h.requestReset, { id: 'new-organisation', primary: !stopped(vm), disabled: writeBusy(vm.ui, vm.state) });
+const newOrganisation = (vm: ViewModel, h: Handlers) => btn(copy.newOrganisation, h.requestReset, { id: 'new-organisation', primary: !stopped(vm), disabled: resetBusy(vm.ui, vm.state) });
 
 const payBlocked = ({ state, ui }: ViewModel) => ui.sending || !!ui.compareBusy || (!!state!.pending && !ui.submitting);
 
@@ -939,7 +944,7 @@ function drawPaidNow(vm: ViewModel, h: Handlers): HTMLElement[] {
   const last = latestPayment(s, vm.ui.results.flatMap((r) => r.hash ?? []))!;
   // The sum of the payment before says nothing about one that failed or is still looked for.
   const unknown = !!s.pending && !vm.ui.submitting;
-  const failed = byStatus(s, 'paid').some((r) => vm.ui.rowMessages[r.recipient]?.kind === 'alert' && vm.ui.spentAt !== r.recipient);
+  const failed = !!vm.ui.notPaid;
   const trouble = unknown || failed;
   const title = heading('pay', unknown ? copy.pendingTitle : failed ? copy.notPaidTitle : copy.paidTitle);
   if (!trouble) title.className = 'paid-now';

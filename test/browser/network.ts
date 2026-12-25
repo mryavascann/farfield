@@ -74,17 +74,24 @@ export interface Ledger {
   open?: Set<string>;
   /** While false, no transaction reaches the ledger. */
   closing?: () => boolean;
+  /** Start with empty balances and write down here what the ledger took: a purchase, a deployment, each call. */
+  taken?: string[];
 }
 
-export function cannedNetwork({ admin = '', open = new Set(), closing = () => true }: Ledger) {
+export function cannedNetwork({ admin = '', open = new Set(), closing = () => true, taken }: Ledger) {
   const friendly = !admin;
   const officers = new Set<string>();
   const claims = new Map<string, Claim>();
   const done = new Map<string, { envelope: string; meta: string; payments: Payment[] }>();
   const refused = new Set<string>();
+  /** What holders have of an asset contract, when they start with nothing. */
+  const held = new Map<string, bigint>();
+  const move = (asset: string, to: string, amount: bigint) => { held.set(asset + to, (held.get(asset + to) ?? 0n) + amount); };
   const parse = (envelope: string) => TransactionBuilder.fromXDR(envelope, TESTNET.networkPassphrase);
 
   function contractRead(contract: string, fn: string, args: readonly xdr.ScVal[]): xdr.ScVal | undefined {
+    if (fn === 'transfer') return xdr.ScVal.scvVoid();
+    if (fn === 'balance' && taken) return i128(held.get(contract + String(scValToNative(args[0]!))) ?? 0n);
     if (fn === 'balance') return i128(toStroops(contract === XLM_SAC ? '600' : '500'));
     const paid = [...claims.values()];
     if (fn === 'stats') return struct({ accounts_opened: xdr.ScVal.scvU32(paid.length), total_paid: i128(paid.reduce((sum, claim) => sum + claim.total, 0n)) });
@@ -133,10 +140,12 @@ export function cannedNetwork({ admin = '', open = new Set(), closing = () => tr
     if (!host) return undefined;
     const payments: Payment[] = [];
     if (host.type === 'hostFunctionTypeCreateContractV2') admin = scValToNative(host.createContractV2.constructorArgs[0]!) as string;
+    taken?.push(host.type === 'hostFunctionTypeInvokeContract' ? String(host.invokeContract.functionName) : host.type);
     if (host.type === 'hostFunctionTypeInvokeContract') {
-      const { functionName, args } = host.invokeContract;
+      const { contractAddress, functionName, args } = host.invokeContract;
       const first: unknown = scValToNative(args[0]!);
-      if (String(functionName) === 'set_officer') officers.add(hex(first as Uint8Array));
+      if (String(functionName) === 'transfer') move(Address.fromScAddress(contractAddress).toString(), String(scValToNative(args[1]!)), scValToNative(args[2]!) as bigint);
+      else if (String(functionName) === 'set_officer') officers.add(hex(first as Uint8Array));
       else for (const item of first as { claim_id: Uint8Array; amount: bigint; recipient?: string; officer?: Uint8Array }[]) {
         const id = hex(item.claim_id);
         const claim = claims.get(id) ?? { recipient: item.recipient!, officer: item.officer!, tranches: 0, total: 0n };
@@ -181,11 +190,20 @@ export function cannedNetwork({ admin = '', open = new Set(), closing = () => tr
   function horizon(method: string, pathname: string, body: string): Reply | undefined {
     if (method === 'POST' && pathname === '/transactions') {
       const tx = parse(new URLSearchParams(body).get('tx')!);
+      const bought = tx.operations.find((operation) => operation.type === 'pathPaymentStrictReceive');
+      if (bought) {
+        const hash = hex(tx.hash());
+        taken?.push(bought.type);
+        move(USDC.sac, bought.destination, toStroops(bought.destAmount));
+        done.set(hash, { envelope: '', meta: RESULT_META, payments: [] });
+        return { body: { hash, successful: true, ledger: LEDGER + 1 } };
+      }
       refused.add(hex(tx.hash()));
       return { status: 400, body: { status: 400, title: 'Transaction Failed', extras: { result_codes: { transaction: 'tx_failed', operations: ['op_no_destination'] } } } };
     }
     if (method !== 'GET') return undefined;
     if (pathname === '/') return { body: { history_latest_ledger: LEDGER, history_latest_ledger_closed_at: new Date().toISOString() } };
+    if (pathname === '/paths/strict-receive') return { body: { _embedded: { records: [{ source_asset_type: 'native', source_amount: '275.0000000', destination_amount: '510.0000000', path: [] }] } } };
     const [, hash, ofIt] = /^\/transactions\/([0-9a-f]{64})(\/effects)?$/.exec(pathname) ?? [];
     if (hash && ofIt && done.has(hash)) return { body: { _embedded: { records: done.get(hash)!.payments.flatMap(effects) }, _links: { next: { href: '' } } } };
     if (hash && !ofIt && done.has(hash)) return { body: { hash, successful: true, ledger: LEDGER + 1, created_at: CLOSED_AT, result_xdr: RESULT } };
@@ -200,7 +218,7 @@ export function cannedNetwork({ admin = '', open = new Set(), closing = () => tr
         created_at: new Date().toISOString(), transaction_hash: transaction, transaction_successful: true,
       })).reverse() } } };
     }
-    const balance = received.length ? fromStroops(received.reduce((sum, { amount }) => sum + amount, 0n)) : friendly ? '510.0000000' : '37.4200000';
+    const balance = received.length ? fromStroops(received.reduce((sum, { amount }) => sum + amount, 0n)) : taken ? fromStroops(held.get(USDC.sac + account) ?? 0n) : friendly ? '510.0000000' : '37.4200000';
     return { body: {
       id: account, account_id: account, sequence: '1', subentry_count: 1, num_sponsored: 0, num_sponsoring: 0,
       thresholds: {}, flags: {}, signers: [], data: {}, _links: {},

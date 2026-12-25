@@ -5,8 +5,10 @@ import { readAgain, validFor } from '../src/core/again';
 import { Disburser, SimulationFailed } from '../src/core/disburser';
 import { openHandoff } from '../src/core/handoff';
 import { TESTNET, USDC } from '../src/core/network';
-import { submitAndWait, TxUnknownError } from '../src/core/submit';
-import { buyUsdc, classicUsdcPayment, fundWithFriendbot, horizonServer, rpcServer } from '../src/core/testnet';
+import { submitAndWait, transactionOutcome, TxUnknownError } from '../src/core/submit';
+import { accountExists, buyUsdc, classicUsdcPayment, fundWithFriendbot, horizonServer, rpcServer, usdcBalance } from '../src/core/testnet';
+import { runSetupStep } from '../src/core/org-setup';
+import { latestLedgerReference } from '../src/org/chain';
 import { explainError, isNetworkTrouble } from '../src/org/errors';
 import { copy } from '../src/org/strings';
 
@@ -54,7 +56,10 @@ it('reads again what the network dropped, and gives up on one that never answers
   const read = vi.fn().mockRejectedValueOnce(dropped()).mockRejectedValueOnce(dropped()).mockResolvedValue('here');
   expect(await outcome(readAgain(read))).toMatchObject({ value: 'here' });
   const silent = await outcome(readAgain(never));
-  expect(silent.seconds).toBeLessThan(50);
+  expect(silent.seconds).toBeLessThan(55);
+  // A network that takes 25 seconds for every answer is slow, not silent.
+  const slow = () => new Promise<string>((resolve) => { setTimeout(() => resolve('here'), 25_000); });
+  expect(await outcome(readAgain(slow))).toMatchObject({ value: 'here' });
   expect(explainError(silent.error)).toMatchObject({ name: 'NetworkError' });
 });
 
@@ -66,24 +71,30 @@ it('takes the time of the network when the clock of this computer is behind', as
   expect((await at(now - 6)).maxTime).toBe(now + 120);
   expect((await at(now - 90)).maxTime).toBe(now + 120);
   expect((await validFor(server({ getLatestLedger: async () => { throw dropped(); } }))).maxTime).toBe(now + 120);
+  // An hour ahead, a payment whose answer is lost would stay open for an hour.
+  expect((await at(now - 3600)).maxTime).toBe(now - 3600 + 120);
+  // The clock is a detail: nobody waits long for it.
+  const silent = await outcome(validFor(server({ getLatestLedger: never })));
+  expect(silent.seconds).toBeLessThanOrEqual(6);
 });
 
-it('sends a contract call and a purchase with that time', async () => {
+it('sends a purchase with that time', async () => {
   const late = Date.now() / 1000 + 300;
-  const sender = Keypair.random();
-  const simulateTransaction = vi.fn<(tx: Transaction) => unknown>().mockResolvedValue({ error: 'stop here' });
-  const client = new Disburser({
-    server: server({ getAccount: async () => new Account(sender.publicKey(), '1'), simulateTransaction, getLatestLedger: async () => ({ closeTime: String(late) }) }),
-    contractId: USDC.sac, networkPassphrase: TESTNET.networkPassphrase,
-  });
-  expect((await outcome(client.prepareAdminCall('unbind', [], { admin: sender }))).error).toBeInstanceOf(SimulationFailed);
-  expect(Number(simulateTransaction.mock.calls[0]![0].timeBounds!.maxTime)).toBe(late + 120);
-
   vi.spyOn(rpcServer, 'getLatestLedger').mockResolvedValue({ closeTime: String(late) } as never);
   const { submit } = market();
   submit.mockResolvedValue({ hash } as never);
-  await outcome(buyUsdc(sender, '510'));
+  await outcome(buyUsdc(Keypair.random(), '510'));
   expect(Number((submit.mock.calls[0]![0] as Transaction).timeBounds!.maxTime)).toBe(late + 120);
+});
+
+it('asks again for a payment that is still looked for, although one answer never comes', async () => {
+  const got = { ...landed, latestLedger: 30, oldestLedger: 1, latestLedgerCloseTime: 1 };
+  const getTransaction = vi.fn().mockImplementationOnce(never).mockResolvedValue(got);
+  const look = () => outcome(transactionOutcome(server({ getTransaction }), { hash, beforeLedger: 10, maxTime: 200 }));
+  const first = await look();
+  expect(first.error).toBeInstanceOf(Error);
+  expect(first.seconds).toBeLessThan(60);
+  expect(await look()).toMatchObject({ value: 'success' });
 });
 
 /** A test market that sells USDC, and what is asked of Horizon. */
@@ -104,12 +115,25 @@ it('looks for a purchase whose answer was lost, and never sends it twice', async
   expect(submit).toHaveBeenCalledTimes(1);
 });
 
-it('finds the refused plain payment on the ledger when the answer to it was lost', async () => {
-  const { submit } = market(undefined, (path) => (path.startsWith('/transactions/') ? { hash: path.split('/')[2], successful: false } : undefined));
-  submit.mockRejectedValue(dropped());
-  const { value } = await outcome(classicUsdcPayment(Keypair.random(), Keypair.random().publicKey(), '5'));
-  expect(value).toMatchObject({ submitStatus: 'failed', hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
-  expect(submit).toHaveBeenCalledTimes(1);
+it('looks for the plain payment until it can no longer arrive, and never sends it twice', async () => {
+  const ledger = () => ({ oldestLedger: 1, latestLedger: 50, latestLedgerCloseTime: Date.now() / 1000 });
+  vi.spyOn(rpcServer, 'getLatestLedger').mockImplementation(async () => ({ sequence: 10, closeTime: String(Date.now() / 1000) }) as never);
+  const pay = async (answer: (hash: string) => object) => {
+    const { submit } = market();
+    submit.mockClear().mockRejectedValue(dropped());
+    vi.spyOn(rpcServer, 'getTransaction').mockImplementation(async (id) => ({ ...ledger(), txHash: id, ...answer(id) }) as never);
+    const ended = await outcome(classicUsdcPayment(Keypair.random(), Keypair.random().publicKey(), '5'));
+    expect(submit).toHaveBeenCalledTimes(1);
+    return { ...ended, until: Number((submit.mock.calls[0]![0] as Transaction).timeBounds!.maxTime) };
+  };
+  expect((await pay(() => ({ status: 'FAILED' }))).value).toMatchObject({ submitStatus: 'failed', hash: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  // It turns up late, after a minute nearly.
+  const from = Date.now();
+  expect((await pay(() => ({ status: Date.now() - from > 50_000 ? 'SUCCESS' : 'NOT_FOUND' }))).value).toMatchObject({ submitStatus: 'success' });
+  const lost = await pay(() => ({ status: 'NOT_FOUND' }));
+  expect(lost.error).toBeInstanceOf(Error);
+  expect(Date.now() / 1000).toBeGreaterThan(lost.until);
+  expect(lost.seconds).toBeLessThan(100);
 });
 
 it('says in plain words that the test market has no USDC, and offers the recorded run', async () => {
@@ -126,6 +150,52 @@ it('says in plain words that the test market has no USDC, and offers the recorde
   }
 });
 
+it('names what stopped a purchase: too little XLM, or too much time', async () => {
+  const { submit } = market();
+  const refuse = (codes: object) => submit.mockRejectedValue(Object.assign(new Error('Transaction Failed'), { response: { data: { extras: { result_codes: codes } } } }));
+  refuse({ transaction: 'tx_failed', operations: ['op_success', 'op_underfunded'] });
+  expect(explainError((await outcome(buyUsdc(Keypair.random(), '510'))).error)).toMatchObject({ name: 'NetworkTooExpensive', text: copy.usdcTooDear });
+  refuse({ transaction: 'tx_too_late' });
+  expect(explainError((await outcome(buyUsdc(Keypair.random(), '510'))).error)).toMatchObject({ name: 'NetworkError', text: copy.tooLate });
+});
+
+it('does not take a purchase for done that the ledger refused', async () => {
+  const { submit } = market(undefined, (path) => (path.startsWith('/transactions/') ? { hash: path.split('/')[2], successful: false } : undefined));
+  submit.mockRejectedValue(dropped());
+  expect((await outcome(buyUsdc(Keypair.random(), '510'))).error).toBeInstanceOf(Error);
+});
+
+it('buys nothing more when the first purchase lands while the next attempt is prepared', async () => {
+  const admin = Keypair.random();
+  const { submit } = market();
+  let landedNow = false;
+  const account = () => Object.assign(new Account(admin.publicKey(), landedNow ? '2' : '1'), { balances: landedNow ? [{ asset_code: USDC.code, asset_issuer: USDC.issuer, balance: '510.0000000' }] : [] });
+  const held = { ok: true, status: 200, json: async () => ({ balances: account().balances }), text: async () => '' };
+  const paths = globalThis.fetch;
+  // What is asked first sees the account before the purchase, everything later sees it after.
+  vi.stubGlobal('fetch', async (url: string) => { if (!url.includes('/accounts/')) return paths(url); const before = { ...held, json: ((b) => async () => b)(await held.json()) }; landedNow = true; return before; });
+  vi.spyOn(horizonServer, 'loadAccount').mockImplementation(async () => { const before = account(); landedNow = true; return before as never; });
+  submit.mockResolvedValue({ hash } as never);
+  await outcome(runSetupStep('buy-usdc', { keys: { admin, sender: admin, officer: admin }, loadWasm: never }));
+  // Its number is the one the first purchase used, so the ledger refuses it.
+  for (const [sent] of submit.mock.calls) expect((sent as Transaction).sequence).toBe('2');
+});
+
+it('gives up on a body that never comes, and asks again after one refusal', async () => {
+  const silentBody = { ok: true, status: 200, json: never, text: never };
+  vi.stubGlobal('fetch', vi.fn(async () => silentBody));
+  expect((await outcome(latestLedgerReference())).seconds).toBeLessThan(60);
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.startsWith(TESTNET.friendbotUrl) ? { ...silentBody, ok: false, status: 500 } : { ok: false, status: 404 })));
+  const refused = await outcome(fundWithFriendbot(Keypair.random().publicKey()));
+  expect(refused.error).toBeInstanceOf(Error);
+  expect(refused.seconds).toBeLessThan(90);
+  const body = { balances: [] };
+  for (const read of [accountExists, usdcBalance]) for (const status of [429, 503]) {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => body })).mockImplementationOnce(async () => ({ ok: false, status, json: async () => body })));
+    expect((await outcome<unknown>(read(USDC.issuer))).error).toBeUndefined();
+  }
+});
+
 it('counts an account that friendbot opened although its answer was lost', async () => {
   const asked: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -137,9 +207,9 @@ it('counts an account that friendbot opened although its answer was lost', async
   expect(asked.filter((host) => host === new URL(TESTNET.friendbotUrl).hostname)).toHaveLength(1);
 });
 
-it('says that the test network was reset when the contract is no longer there', () => {
+it('does not call the organisation gone when one node has no contract', () => {
   for (const error of [new SimulationFailed('record', 'HostError: Error(Storage, MissingValue)\n\nEvent log'), new Error('HostError: Error(Storage, MissingValue)')]) {
-    expect(explainError(error)).toMatchObject({ name: 'OrganisationGone', text: copy.organisationGone });
+    expect(explainError(error)).toMatchObject({ name: 'OrganisationGone', text: copy.contractNotFound });
   }
 });
 

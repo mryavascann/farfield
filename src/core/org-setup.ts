@@ -11,10 +11,11 @@
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import { Contract, Keypair, Operation } from '@stellar/stellar-sdk';
+import { readAgain } from './again';
 import { Disburser } from './disburser';
 import { ACCOUNT_OPENING_STROOPS, TESTNET, USDC, XLM_SAC, fromStroops, toStroops } from './network';
 import { openingRent, readPrice } from './rent';
-import { accountExists, buyUsdc, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, submitClassic, usdcBalance } from './testnet';
+import { accountExists, buyUsdc, buyUsdcUpTo, fundWithFriendbot, rpcServer, sacBalance, sacTransfer, submitClassic, usdcBalance } from './testnet';
 
 /** First-tranche cap: 250 USDC. */
 export const FIRST_TRANCHE_CAP = toStroops('250');
@@ -246,9 +247,11 @@ function needContract(ctx: SetupContext): string {
 }
 
 async function topUp(admin: Keypair, sac: string, contractId: string, target: bigint, name: string): Promise<SetupStepResult> {
+  // In this order: a transfer from an earlier attempt that lands in between has used the number, and this one is refused.
+  const source = await readAgain(() => rpcServer.getAccount(admin.publicKey()));
   const have = await sacBalance(sac, contractId);
   if (have >= target) return { txs: {}, skipped: true };
-  const tx = await sacTransfer(admin, sac, contractId, target - have);
+  const tx = await sacTransfer(admin, sac, contractId, target - have, source);
   return { txs: { [name]: tx.hash }, skipped: false };
 }
 
@@ -261,11 +264,8 @@ export async function runSetupStep(step: SetupStepId, ctx: SetupContext): Promis
     case 'fund-sender':
       return fundOnce(sender.publicKey(), SENDER_OPENINGS);
     case 'buy-usdc': {
-      const want = toStroops(funding.contractUsdc) + toStroops(funding.adminUsdc);
-      const have = toStroops((await usdcBalance(admin.publicKey())) ?? '0');
-      if (have >= want) return { txs: {}, skipped: true };
-      const bought = await buyUsdc(admin, fromStroops(want - have));
-      return { txs: { buyUsdc: bought.hash }, skipped: false };
+      const bought = await buyUsdcUpTo(admin, toStroops(funding.contractUsdc) + toStroops(funding.adminUsdc));
+      return bought ? { txs: { buyUsdc: bought.hash }, skipped: false } : { txs: {}, skipped: true };
     }
     case 'deploy': {
       if (ctx.contractId) return { txs: {}, contractId: ctx.contractId, skipped: true };
