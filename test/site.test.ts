@@ -213,7 +213,7 @@ describe('the site', () => {
     // Headings as GitHub links them.
     const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map(([, title]) =>
       title!.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, '').replaceAll(' ', '-'));
-    const files = { 'README.md': readme, 'docs/TRYING.md': guide };
+    const files = { 'README.md': readme, 'docs/TRYING.md': guide, 'docs/DEVELOPMENT.md': readFileSync(resolve(root, 'docs/DEVELOPMENT.md'), 'utf8') };
     for (const [name, text] of Object.entries(files)) {
       for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
         if (/^https?:/.test(target!)) continue;
@@ -375,14 +375,14 @@ describe('the site', () => {
 
   it('keeps the facts of the README in step with the code and the recorded run', () => {
     const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
-    const [readme, guide] = [read('README.md'), read('docs/TRYING.md')];
+    const [readme, guide, development] = [read('README.md'), read('docs/TRYING.md'), read('docs/DEVELOPMENT.md')];
     // One current fee, with what it is in dollars; the older ones stay in the guide.
     expect([...new Set(readme.match(/≈0\.\d+ XLM/g))]).toEqual(['≈0.03 XLM']);
     expect(readme.split('## Who pays')[1]!.split('\n## ')[0]).toMatch(/\$0\.12.*25 December 2026/);
     for (const fee of ['0.27', '0.17', '0.03']) expect(guide).toContain(fee);
     // The button as it is written on the screen.
     const send = fill(panelCopy.farfieldSend, { amount: '37.42' });
-    for (const [text, times] of [[readme, 2], [guide, 1]] as const) {
+    for (const [text, times] of [[readme, 1], [guide, 1]] as const) {
       expect(text.split(`**${send}**`).length - 1).toBe(times);
       expect(text).not.toContain('**Open and pay in one transaction**');
     }
@@ -394,7 +394,15 @@ describe('the site', () => {
     const linked = [...beside.matchAll(/\]\[(tx-[^\]]+)\]/g)].map(([, key]) => readme.split(`[${key}]: `)[1]!.split('\n')[0]!.slice(-64));
     expect(linked).toEqual(shown.map(({ hash }) => hash));
     // The hash somebody gets who builds the contract, and the limit the app sets.
-    expect(readme).toContain(read('contracts/disburser/artifacts/disburser.wasm.sha256').slice(0, 64));
+    const wasm = read('contracts/disburser/artifacts/disburser.wasm.sha256').slice(0, 64);
+    expect(development).toContain(wasm);
+    expect(readme).toContain(`\`${wasm.slice(0, 8)}…${wasm.slice(-4)}\``);
+    // The 29 openings ran on the contract that is deployed today, and the README says so.
+    expect(JSON.parse(read('docs/measurements/batch.json')).wasmSha256).toBe(wasm);
+    expect(readme).toMatch(/29 accounts opened in one transaction\]\[tx-batch29\], by this same contract file/);
+    // How late the officer may come online.
+    const days = /validityDays: (\d+)/.exec(read('src/recipient/registration.ts'))![1];
+    expect(readme).toContain(`about ${days} days`);
     expect(OFFICER_DAILY_CAP).toBeLessThanOrEqual(500);
     expect(OFFICER_DAILY_CAP).toBeGreaterThanOrEqual(4 * MAX_OPENINGS_PER_TX);
     expect(readme).toContain(`${OFFICER_DAILY_CAP} openings a day`);
@@ -404,6 +412,18 @@ describe('the site', () => {
     expect(readme).toContain(`all ${sum(0)} accounts`);
     expect(readme).toContain(`${sum(1)} of them waited more than a day, the longest ${Math.max(...groups.map((group) => group[2]!))} days`);
     expect(read('.gitignore')).not.toMatch(/must not be|CLAUDE|mergen|kanit/i);
+  });
+
+  it('keeps the README short, with the two ways and the recipient’s own way on its first screen', () => {
+    const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
+    expect(Buffer.byteLength(readme)).toBeLessThan(22_000);
+    const first = readme.split('**Try it**')[0]!;
+    for (const said of ['| **Today** |', '| **Farfield** |', 'travel to a signal', 'backup card']) expect(first, said).toContain(said);
+    const at = (text: string) => { expect(readme.split(text), text).toHaveLength(2); return readme.indexOf(text); };
+    expect(at('\n## Today vs Farfield\n')).toBeLessThan(at('\n## Who pays\n'));
+    expect(readme.split('\n## Who pays\n\n')[1]).toMatch(/^The organisation that runs the programme pays/);
+    // What was run in Apple's simulator is called that.
+    expect(readme).not.toMatch(/(?:physical|real) iPhone/i);
   });
 
   it('uses respectful words', () => {

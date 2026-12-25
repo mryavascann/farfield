@@ -8,6 +8,7 @@ The [README](../README.md#try-it-yourself) has the two shortest routes: one tab 
 - [One computer, two local tabs](#one-computer-two-local-tabs)
 - [Several people at once](#several-people-at-once)
 - [Export the payments](#export-the-payments)
+- [After the first payment](#after-the-first-payment)
 - [A second person in the same browser](#a-second-person-in-the-same-browser)
 - [Six phone checks for the field demo](#six-phone-checks-for-the-field-demo)
 - [When testnet is expensive](#when-testnet-is-expensive)
@@ -79,6 +80,17 @@ The first seven columns have the names used by the Stellar Disbursement Platform
 The file links programme numbers to public addresses. Keep it private.
 
 The [example report](https://www.farfield.cash/report.html) shows the same file for eight fictional households on testnet. `npm run evidence:verify` checks its transactions, and `npm run example:programme` runs a programme like it. That command replaces `src/site/example-programme.json`; run `npm run evidence:freeze` after it to keep the new ledger records.
+
+## After the first payment
+
+Open the online recipient page over HTTPS or on [localhost](http://localhost:8080/). On a different device or site, choose **I already have a backup card**.
+Select the card image, scan its private QR or enter the 12 words. Check the full address and four-digit code before choosing **Confirm and restore key**, then **Open my account**. If a different key is already saved, review the replacement and keep its backup before you confirm.
+
+- **Refresh** reads the balance and recent payments from Horizon.
+- **Move** sends USDC to an open Stellar account that can receive it. Choose **Review payment**, expand **Stellar address** and check the full destination, amount, memo and fee before choosing **Send**.
+  If the destination has almost no spendable XLM, Move adds 0.01 XLM to the same transaction so the other wallet can pay its own fees. See the [exact thresholds](SECURITY-MODEL.md#field-server-and-recipient-checks).
+- The account is a standard Stellar account. Its secret key was imported into the Varial wallet (formerly Freighter) on testnet, and the imported account showed the same balance. The backup card shows that secret key next to the 12 words.
+- **Cash out** signs in to the SDF test anchor with SEP-10 and starts a SEP-24 withdrawal. Complete the anchor's form with test data and confirm the payment. Flow 5a records the anchor status and elapsed time in the [run report](EVIDENCE.md#flows).
 
 ## A second person in the same browser
 

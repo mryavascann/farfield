@@ -35,7 +35,7 @@ describe('published evidence', () => {
     }
   });
 
-  it.each(['README.md', 'docs/SECURITY-MODEL.md'])('keeps %s in sync, changing only the final block', (file) => {
+  it.each(['README.md', 'docs/SECURITY-MODEL.md', 'docs/DEVELOPMENT.md'])('keeps %s in sync, changing only the final block', (file) => {
     const doc = read(file);
     const tx = { ...recordedTransactions(), ...source().transactions };
     // The hash of the contract file is no transaction.

@@ -50,10 +50,10 @@ export function syncReferences(markdown: string, transactions: Transactions, ski
   return body + [START, '', ...lines, '', END].join(newline) + markdown.slice(end + END.length);
 }
 
-/** Validate both documents before replacing either block. */
+/** Validate every document before replacing any block. */
 export function prepareEvidenceSync(json: string): () => void {
   const evidence = JSON.parse(json);
-  const documents = ['README.md', 'docs/SECURITY-MODEL.md'].map((name) => {
+  const documents = ['README.md', 'docs/SECURITY-MODEL.md', 'docs/DEVELOPMENT.md'].map((name) => {
     const path = resolve(ROOT, name);
     const text = readFileSync(path, 'utf8');
     const skipped = evidence.cashOutSkipped ? (name === 'README.md' ? 'docs/' : '') + 'EVIDENCE.md#flows' : undefined;
@@ -68,5 +68,5 @@ export function prepareEvidenceSync(json: string): () => void {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const sync = prepareEvidenceSync(readFileSync(EVIDENCE_JSON, 'utf8'));
   sync();
-  console.log('Evidence links synced in README.md and docs/SECURITY-MODEL.md');
+  console.log('Evidence links synced in README.md, docs/SECURITY-MODEL.md and docs/DEVELOPMENT.md');
 }

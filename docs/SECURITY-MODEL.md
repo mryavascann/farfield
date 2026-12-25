@@ -4,6 +4,16 @@ For a new classic account, three people make distinct decisions. The recipient a
 
 The [disburser](../contracts/disburser/src/lib.rs) enforces the programme rules. Stellar and its asset contracts enforce account authorisation and transfers. The [recorded testnet run](EVIDENCE.md) lists the successful transactions and the reasons for each rejection.
 
+## Who decides what
+
+| Who signs | Device in the field demo | Internet | Decision |
+|---|---|---|---|
+| Recipient | Their own phone | Offline | Signs only `USDC_SAC.trust(recipient)` to accept USDC |
+| Field officer | The field laptop, at the **Approve** step | Offline | Confirms the link between the programme claim and the recipient's address |
+| Programme manager | The same laptop in this demo, at the **Pay** step | Online | Sets the amount and initiates the payment with **Pay** |
+
+The demo uses a separate sender account to sign the transaction envelope and pay the network fee.
+
 ## Three signatures for a new account
 
 1. **Recipient.** The phone signs a V2 Soroban authorisation for `USDC_SAC.trust(recipient)`, with no subcalls. The disburser first sends XLM to create the account. When the USDC Stellar Asset Contract (SAC) creates the trustline it requires the recipient's authorisation. The disburser then transfers USDC. The recipient's signature covers no amount, sender, claim or disburser. It cannot authorise spending. See the scope test [`opening_funds_a_classic_account_and_requests_only_trust_from_recipient`](../contracts/disburser/src/test.rs), the [opening transaction][tx-opening] and the [FF1 format](TOKEN-FORMAT.md).
