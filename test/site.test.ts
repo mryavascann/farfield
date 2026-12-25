@@ -366,7 +366,15 @@ describe('the site', () => {
       expect(text).toContain('Mocked');
       expect(text).not.toMatch(/each checked on Horizon|were checked on Horizon|Create my aid key|beneficiary number|orbit/i);
     }
-    expect(details()).toContain('≈0.17 XLM');
+    // One current fee in the large figure, the recorded opening's own; the dearer day stands in the explanation with its date.
+    const run = JSON.parse(readFileSync(resolve(root, 'src/site/recorded-run.json'), 'utf8')) as { steps: { transactions: { hash: string; label: string }[] }[] };
+    const { hash } = run.steps.flatMap(({ transactions }) => transactions).find(({ label }) => label === 'Opening and first payment')!;
+    const { transaction } = JSON.parse(readFileSync(resolve(root, `docs/ledger/${hash}.json`), 'utf8')) as { transaction: { fee_charged: string } };
+    const now = `≈${(Number(transaction.fee_charged) / 10_000_000).toFixed(2)} XLM`;
+    expect(now).toBe('≈0.03 XLM');
+    expect(details().match(/<li class="cost"><strong>([^<]+)</)![1]).toBe(now);
+    const explained = details().split(`<dt>${now} per new recipient</dt>`)[1]!.split('</dd>')[0]!;
+    expect(explained).toMatch(/23 December 2026.*18 December 2026.*≈0\.17 XLM/s);
     expect(details()).toMatch(/≈0\.00\d XLM/);
     expect(readme.split('## Mocked')[1]).toContain('MoneyGram');
     expect(details()).toContain('For wallets');
@@ -422,6 +430,11 @@ describe('the site', () => {
     const at = (text: string) => { expect(readme.split(text), text).toHaveLength(2); return readme.indexOf(text); };
     expect(at('\n## Today vs Farfield\n')).toBeLessThan(at('\n## Who pays\n'));
     expect(readme.split('\n## Who pays\n\n')[1]).toMatch(/^The organisation that runs the programme pays/);
+    // The page reaches the phone in one of two ways, and the backup card is needed after only one of them.
+    for (const told of [first, readme.split('\n## How it works\n')[1]!.split('\n## ')[0]!]) {
+      expect(told).toMatch(/already saved on (?:it|the recipient’s phone|the recipient's phone), or comes from the officer's laptop over local Wi-Fi/);
+      expect(told).toMatch(/after a sign-up on the officer's Wi-Fi, they first restore/);
+    }
     // What was run in Apple's simulator is called that.
     expect(readme).not.toMatch(/(?:physical|real) iPhone/i);
   });

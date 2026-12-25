@@ -77,6 +77,8 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
   const repo = repoUrl.replace(/\/+$/, '');
   const phonePage = `${SITE_URL}/recipient.html`;
   const name = escape(PRODUCT_NAME);
+  /** The opening of the recorded run: the fee that the README gives too. */
+  const openingCost = (story.paid.feeStroops / 10_000_000).toFixed(2);
   const pay = `Pay ${escape(story.amount)} USDC`;
   const check = (refused: boolean, result: string, label: string, url: string, hash: string) =>
     `<li${refused ? ' class="refused"' : ''}><strong>${result}</strong><span>${label}</span>${txLink(url, hash)}</li>`;
@@ -149,14 +151,14 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
           <li><strong>0</strong><h3>accounts waiting empty</h3></li>
           <li><strong>29</strong><h3>accounts in one transaction</h3></li>
           <li><strong>3</strong><h3>signatures, three decisions</h3></li>
-          <li class="cost"><strong>≈${batchCost} XLM</strong><h3>test network fee per new recipient</h3></li>
+          <li class="cost"><strong>≈${openingCost} XLM</strong><h3>test network fee per new recipient</h3></li>
         </ul>
         ${more('Where these numbers come from', `<dl class="measured">
           <div><dt>1 transaction per person</dt><dd>Account, trustline and payment together. In mainnet samples of 100, 90 and 60 recipient accounts, today’s path took 2–3 transactions per person.</dd></div>
           <div><dt>0 accounts waiting empty</dt><dd>Of 1,039 accounts opened by one mainnet funder, 538 received a payment from the distribution accounts we identified. The other 501 (48%) received none from those sources. ${name} opens an account with its first payment.</dd></div>
           <div><dt>29 accounts in one transaction</dt><dd>Measured on testnet. The app splits larger selections into groups of at most 29.</dd></div>
           <div><dt>3 signatures, three decisions</dt><dd>She accepts USDC, the officer approves the registration, the manager authorises the amount. The contract allows one address per claim and enforces opening limits and payment order.</dd></div>
-          <div><dt>≈${batchCost} XLM per new recipient</dt><dd>The organisation paid this much per person in the <span class="nowrap">29-account</span> batch of 18 December 2026. The next payment cost ≈${nextCost} XLM and required no return visit. Testnet’s prices move with the data it stores, so a live run can cost more or less.</dd></div>
+          <div><dt>≈${openingCost} XLM per new recipient</dt><dd>The opening in the recorded run of ${day(story.receivedAt)} cost this much. In the <span class="nowrap">29-account</span> batch of 18 December 2026 it was ≈${batchCost} XLM per person. The next payment cost ≈${nextCost} XLM and required no return visit. Testnet’s prices move with the data it stores, so a live run can cost more or less.</dd></div>
         </dl>`)}
         ${more(`Each step, today and with ${name}`, `<table class="each-step">
             <thead><tr><th scope="col">Step</th><th scope="col">Today (SMS invitation)</th><th scope="col">With ${name}</th></tr></thead>

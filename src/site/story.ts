@@ -11,6 +11,7 @@ import { valuesLabel, type RecordedOutcome, type RecordedRun, type RecordedStep 
 /** A kept ledger record after it was checked, with what it paid and to whom. */
 export interface StoryOutcome extends RecordedOutcome {
   resultCode: string;
+  feeStroops: number;
   payments: ReadonlyArray<{ to: string; amount: string }>;
 }
 
@@ -31,7 +32,8 @@ export interface Story {
   receivedAt: string;
   effects: string[];
   refused: { hash: string; result: string };
-  paid: { hash: string };
+  /** The one transaction, with the fee the ledger took for it. */
+  paid: { hash: string; feeStroops: number };
 }
 
 export function storyFacts(run: RecordedRun, outcome: (hash: string) => StoryOutcome): Story {
@@ -85,5 +87,5 @@ export function storyFacts(run: RecordedRun, outcome: (hash: string) => StoryOut
   const effects = [...inside(comparison, 'effects').matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(([, effect]) => words(effect!.replace(/<span class="effect-mark"[\s\S]*?<\/span>/, '')));
   if (!effects.some((effect) => effect.startsWith(`${amount} USDC`))) throw new Error(`the comparison does not show the amount ${amount}`);
 
-  return { label: valuesLabel(run.recordedAt), address, code, token, programme, claimHash, amount, allowance, received, receivedAt, effects, refused: { hash: refused, result }, paid: { hash: paid } };
+  return { label: valuesLabel(run.recordedAt), address, code, token, programme, claimHash, amount, allowance, received, receivedAt, effects, refused: { hash: refused, result }, paid: { hash: paid, feeStroops: opening.feeStroops } };
 }

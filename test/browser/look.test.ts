@@ -819,7 +819,7 @@ describe('a recording of these screens', () => {
     await keep('recipient', 'account');
     const run: RecordedRun = { recordedAt: '2026-12-22T13:00:00Z', site: origin, contract: '', styles: { panel: '', recipient: '' }, steps };
     const facts = (recorded: RecordedRun) => storyFacts(recorded, (hash) => ({
-      ledger: 1, closedAt: '2026-12-22T12:52:02Z', successful: hash === paid, resultCode: hash === paid ? 'txSuccess' : 'paymentNoDestination',
+      ledger: 1, closedAt: '2026-12-22T12:52:02Z', successful: hash === paid, feeStroops: 300_000, resultCode: hash === paid ? 'txSuccess' : 'paymentNoDestination',
       payments: hash === paid ? [{ to: address, amount: '37.4200000' }] : [],
     }));
 
