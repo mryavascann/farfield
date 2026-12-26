@@ -128,7 +128,7 @@ The recipient page speaks 18 languages, among them Kreyòl ayisyen, العربي
 | **Rules on the ledger.** The contract requires an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The app sets 200 openings a day. | Classic payments leave these rules to the organisation's own system. |
 | **An account of their own from the first payment.** It is a standard account that can pay its own fees. | A [claimable balance](docs/ALTERNATIVES.md#claimable-balance) stays outside it until the recipient comes online and claims. A [contract address](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists) needs another account to pay for every spend. |
 
-We ran each of these routes on testnet: [the full comparison](docs/ALTERNATIVES.md) has the steps, the transactions and where each one fits.
+We ran each route on testnet: [the comparison](docs/ALTERNATIVES.md) has the steps, transactions and where each fits.
 
 ### Cash support on Stellar today
 
@@ -138,7 +138,7 @@ We ran each of these routes on testnet: [the full comparison](docs/ALTERNATIVES.
 | [GiveDirectly, Venezuela][speed] | $340 each to 3,765 people, funded in USDC on Stellar and received as bolívares in their bank accounts, in a median of two minutes per batch; the longest took 24 hours (October 2026). |
 | [UNHCR, Ukraine][unhcr] | $4.6 million to 2,500 households through Stellar Aid Assist. |
 
-Announced, with results not published yet: a [pilot in Northwest Haiti][fonkoze] by the Fonkoze Foundation, Paon Bleu, Mercy Corps Ventures and the Stellar Development Foundation, planned for April to June 2026, to send $80,000 in USDC to 200 rural women.
+Announced, results not published yet: a [pilot in Northwest Haiti][fonkoze] by the Fonkoze Foundation, Paon Bleu, Mercy Corps Ventures and the Stellar Development Foundation, planned for April to June 2026, to send $80,000 in USDC to 200 rural women.
 
 ## Integrate
 
@@ -159,9 +159,9 @@ An organisation that pays with the Stellar Disbursement Platform can add Farfiel
 
 ## Code and tests
 
-The contract is in [contracts/disburser](contracts/disburser), signing and transactions in [src/core](src/core), the recipient page in [src/recipient](src/recipient) and the organisation's app in [src/org](src/org). On every push, GitHub Actions checks TypeScript, runs the TypeScript, Python and Rust tests, opens the built pages in a real browser and verifies the checksum of the bundled Wasm. [Directories, commands and the build of the contract](docs/DEVELOPMENT.md)
+The contract is in [contracts/disburser](contracts/disburser), signing and transactions in [src/core](src/core), the recipient page in [src/recipient](src/recipient) and the organisation's app in [src/org](src/org). On every push, GitHub Actions checks types, runs the TypeScript, Python and Rust tests, opens the built pages in a real browser and verifies the checksum of the bundled Wasm. [Directories, commands and the contract's build](docs/DEVELOPMENT.md)
 
-On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone in Chrome. On 25 December the hosted page ran in Safari on Apple's iOS Simulator, with the network cut: iPhone 17 (iOS 26.5) and iPhone 16e (iOS 26.2). Safari was closed and reopened: the page came back, made the key and the QR, and later showed the same code.
+On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone in Chrome. On 25 December [the hosted page ran in Safari on Apple's iOS Simulator](https://github.com/mryavascann/ios-safari-check/actions/runs/51828218146), with the network cut: iPhone 17 (iOS 26.5) and iPhone 16e (iOS 26.2). Closed and reopened, the page made the key and the QR, and later showed the same code.
 
 ## Mocked
 
