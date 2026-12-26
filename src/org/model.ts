@@ -288,7 +288,7 @@ const tokenId = (token: string) => toHex(sha256(new TextEncoder().encode(token.t
 /** Keep a digest so polling the kiosk cannot undo a removal or a renewal. */
 export function removeApproval(state: OrgState, recipient: string): OrgState {
   const r = findRegistration(state, recipient);
-  if (!r || r.status !== 'attested' || r.payments.length || state.pending) return state;
+  if (!r || r.payments.length || !(r.status === 'received' || (r.status === 'attested' && !state.pending))) return state;
   return { ...state, registrations: state.registrations.filter((x) => x !== r),
     retiredTokens: [...(state.retiredTokens ?? []), tokenId(r.token)] };
 }

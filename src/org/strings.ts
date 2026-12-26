@@ -129,6 +129,7 @@ export const strings = {
     attestWaits: 'Approve opens after the setup',
     wrongCode: 'Not this code',
     wrongCodeNotice: 'Code {code} is not approved. Scan the code on their phone.',
+    wrongCodePractice: 'Code {code} is not approved. The practice phone starts again.',
     signedShort: 'They agreed to receive USDC. Nothing else.',
     alsoWaiting: 'Also waiting',
     showWaiting: 'Show code {code}',

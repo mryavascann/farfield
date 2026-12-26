@@ -1104,10 +1104,13 @@ function start(root: HTMLElement, config: PanelConfig): void {
     wrongCode(recipient) {
       const reg = state && findRegistration(state, recipient);
       if (!reg) return;
-      // Somebody else may own that code, so it goes on waiting.
+      // The practice phone lies here, so nobody else owns its code: it starts again, and what it signed is not
+      // accepted any more. On any other phone somebody may own that code, so it goes on waiting.
+      const ours = practicePerson() === reg && set(removeApproval(state!, recipient));
+      if (ours) practice.restart();
       ui.front = undefined;
       goTo('register');
-      ui.notice = { text: fill(copy.wrongCodeNotice, { code: reg.addressCode }), kind: 'status' };
+      ui.notice = { text: fill(ours ? copy.wrongCodePractice : copy.wrongCodeNotice, { code: reg.addressCode }), kind: 'status' };
       render();
     },
     remove(recipient) {

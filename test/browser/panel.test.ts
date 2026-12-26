@@ -523,6 +523,34 @@ it('takes the pointer away while the menu is open over it', async () => {
   await pressHere(1, 0, [copy.practiceOpen]);
 });
 
+it('starts the practice phone again when its code is refused, with one thing to read and one to press', async () => {
+  await openPanel(organisation());
+  await panel.click({ text: copy.practiceOpen });
+  const signUp = async () => {
+    await phoneShows(words.createKey);
+    await pressHere(0, 1, []);
+    await panel.click({ text: words.createKey, frame: PHONE });
+    await saveCard(panel, PHONE);
+    await panel.click({ text: words.sendToPanel, frame: PHONE });
+    await until(async () => await title() === copy.approveTitle, 'the step after registering');
+    return panel.run(() => document.querySelector<HTMLElement>('.ask-code')!.innerText);
+  };
+  const refused = await signUp();
+  await pressHere(1, 0, [copy.attest]);
+  await panel.click({ text: copy.wrongCode });
+  await until(async () => await title() === copy.practiceTitle, 'the phone to use');
+  const text = await panel.text();
+  expect(text).toContain(fill(copy.wrongCodePractice, { code: refused }));
+  expect(text).not.toContain(copy.practiceDone);
+  expect(text.split(refused)).toHaveLength(2);
+  expect(await panel.run(() => document.querySelector('#step-approve')!.textContent)).not.toContain('waiting');
+  // The phone has a new person, and only that one can be approved.
+  await signUp();
+  const saved = await panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).registrations.map((r) => r.status), STORAGE_KEY);
+  expect(saved).toEqual(['received']);
+  expect(panel.errors).toEqual([]);
+});
+
 it('goes from the practice phone to a real one, and lets the backup card be read large in between', async () => {
   await openPanel(organisation());
   await panel.click({ text: copy.practiceOpen });

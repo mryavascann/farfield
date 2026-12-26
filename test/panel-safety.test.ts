@@ -1201,6 +1201,37 @@ it('goes on with the same instalments when a freed number is typed in small lett
   expect(freed.saved().registrations[1]).toMatchObject({ status: 'attested', ref: 'HH-0042', claimId: first.claimId });
 });
 
+it('says one thing after the code of the practice phone is refused, and starts that phone again', async () => {
+  const p = await boot(await waiting(key));
+  p.data.set(PRACTICE_STORAGE_KEY, JSON.stringify({ recipient: who }));
+  p.h.openPractice();
+  p.h.showView('approve');
+  const code = p.saved().registrations[0]!.addressCode;
+  press(p, `wrong-${who}`);
+  expect(p.vm().ui.view).toBe('register');
+  expect(p.text()).toContain(`Code ${code} is not approved. The practice phone starts again.`);
+  expect(p.text()).toContain(copy.practiceTitle);
+  for (const gone of [copy.practiceDone, `Pay ${code} first`, 'Scan the code on their phone']) expect(p.text(), gone).not.toContain(gone);
+  // The phone shows where to press; the page beside it has no button of its own that competes.
+  expect(p.main()).toBeUndefined();
+  expect(p.data.has(PRACTICE_STORAGE_KEY), 'the refused person has left the practice phone').toBe(false);
+  // Its key is gone, so that registration must not come back and be paid.
+  expect(p.saved().registrations).toEqual([]);
+  p.h.paste(await token(key, 200));
+  expect(p.saved().registrations).toEqual([]);
+});
+
+it('lets a real person wait after a no, also while the practice phone is open', async () => {
+  const p = await boot(await waiting(key));
+  p.data.set(PRACTICE_STORAGE_KEY, JSON.stringify({ recipient: Keypair.random().publicKey() }));
+  p.h.openPractice();
+  p.h.showView('approve');
+  press(p, `wrong-${who}`);
+  expect(p.saved().registrations).toMatchObject([{ recipient: who, status: 'received' }]);
+  expect(p.data.has(PRACTICE_STORAGE_KEY)).toBe(true);
+  expect(p.text()).toContain('is not approved. Scan the code on their phone.');
+});
+
 it('gives the tab that was overtaken a button to load the page again', async () => {
   const p = await boot(await org(true));
   const reload = vi.fn();
