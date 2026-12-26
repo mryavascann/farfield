@@ -490,6 +490,7 @@ describe('the site', () => {
     expect(isNew).toMatch(/only the trustline .*separate transactions/);
     expect(isNew).toContain('][tx-batch29]');
     expect(readme).not.toMatch(/nearest alternative|made that possible|because a payment alone is refused|today that takes separate/i);
+    for (const path of ['docs/EVIDENCE.md', 'scripts/lib/evidence.ts']) expect(read(path), path).not.toMatch(/so today one transaction opens/);
     // The contract counts instalments for each programme number and does not compare addresses.
     expect(readme).toMatch(/\| One programme number is never paid the same instalment twice \|/);
     // A payment on its own is not called today's way.
