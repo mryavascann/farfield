@@ -58,8 +58,8 @@ const over = (selector: string) => until(async () => {
     const box = document.querySelector(s)!.getBoundingClientRect();
     return x > box.left && x < box.right && y > box.top && y < box.bottom;
   }, selector, at);
-}, `the pointer over ${selector}`, 2_000);
-const gone = () => until(async () => !(await seen()), 'no pointer', 2_000);
+}, `the pointer over ${selector}`);
+const gone = () => until(async () => !(await seen()), 'no pointer');
 const show = (selector: string, step?: string) => page.run((s, options) => window.Pointer.pointAt(document.querySelector(s), options), selector, step === undefined ? {} : { step });
 const animations = (name: string) => page.run((part) => document.querySelector('.press-pointer')!.getAnimations({ subtree: true })
   .filter((animation) => (animation as CSSAnimation).animationName.includes(part)).map((animation) => animation.effect!.getTiming().iterations), name);
@@ -72,10 +72,10 @@ const tip = () => page.run(() => {
 
 it('stands over the thing to press, blinks three times and then stays', async () => {
   await show('#first');
+  expect(new Set(await blinking())).toEqual(new Set([3]));
   await over('#first');
   expect((await seen())!.words).toBe('Click here');
-  expect(new Set(await blinking())).toEqual(new Set([3]));
-  await until(async () => (await blinking()).length === 0, 'the end of the blinking', 6_000);
+  await until(async () => (await blinking()).length === 0, 'the end of the blinking');
   await over('#first');
   // The same place again is nothing new.
   await show('#first');
@@ -87,7 +87,10 @@ it('comes gliding from the right of the window, and its words come when it is th
     window.Pointer.pointAt(document.querySelector('#first'));
     const [ring, words] = [document.querySelector('.press-pointer i')!, document.querySelector('.press-pointer b')!];
     const seen: { x: number; right: number; words: number; top: number; bottom: number }[] = [];
-    for (const start = performance.now(); performance.now() - start < 1_400;) {
+    const pointer = document.querySelector('.press-pointer')!;
+    const coming = () => pointer.getAnimations({ subtree: true }).some((animation) => /come|words/.test((animation as CSSAnimation).animationName));
+    for (let on = true; on;) {
+      on = coming();
       const box = ring.getBoundingClientRect();
       seen.push({ x: box.left + box.width / 2, right: words.getBoundingClientRect().right, words: +getComputedStyle(words).opacity, top: box.top, bottom: box.bottom });
       await new Promise(requestAnimationFrame);
@@ -116,7 +119,8 @@ it('stays in the window on its way when the page moves what it goes to', async (
     target.style.left = `${innerWidth - 200}px`;
     const arrow = document.querySelector('.press-pointer svg')!;
     let right = 0;
-    for (const start = performance.now(); performance.now() - start < 1_100;) {
+    const coming = () => arrow.closest('.press-pointer')!.getAnimations({ subtree: true }).some((animation) => (animation as CSSAnimation).animationName.includes('come'));
+    while (coming()) {
       await new Promise(requestAnimationFrame);
       right = Math.max(right, arrow.getBoundingClientRect().right);
     }
@@ -138,18 +142,18 @@ it('puts its tip where it is told, and on the box of something to tick', async (
     document.querySelector('#first')!.innerHTML = '<i id="knob" style="position:absolute;left:8px;top:16px;width:28px;height:28px"></i>First';
     window.Pointer.pointAt(document.querySelector('#first'), { at: document.querySelector('#knob')! });
   });
-  await until(() => on('#knob'), 'the tip at the knob', 3_000);
+  await until(() => on('#knob'), 'the tip at the knob');
   await page.run(() => {
     document.querySelector('#second')!.outerHTML = '<label id="second" style="position:absolute;top:320px;left:200px;width:300px"><input type="checkbox" id="tick"> I saved my backup card and can find it again without this phone</label>';
     window.Pointer.pointAt(document.querySelector('#second'));
   });
-  await until(() => on('#tick'), 'the tip at the box', 3_000);
+  await until(() => on('#tick'), 'the tip at the box');
 });
 
 it('keeps its tip off the words of a button', async () => {
   await page.run(() => { document.querySelector<HTMLElement>('#first')!.style.cssText = 'width:300px;font-size:20px'; });
   await show('#first');
-  await until(async () => (await blinking()).length === 0, 'the end of the blinking', 6_000);
+  await until(async () => (await blinking()).length === 0, 'the end of the blinking');
   const { ring, words, button } = await page.run(() => {
     const range = document.createRange();
     range.selectNodeContents(document.querySelector('#first')!);
@@ -165,8 +169,8 @@ it('is one pointer that goes from place to place', async () => {
   await show('#first');
   await over('#first');
   await show('#second');
-  await over('#second');
   expect((await blinking()).length).toBeGreaterThan(0);
+  await over('#second');
   await page.run(() => window.Pointer.stopPointing());
   await gone();
 });
@@ -232,7 +236,7 @@ it('keeps its words on the part of the page it is told, and off the text there',
   expect(usual.left < button.right && usual.right > button.left && usual.top < button.bottom && usual.bottom > button.top, 'its words over the button').toBe(false);
 
   await page.run(() => window.Pointer.pointAt(document.querySelector('#third'), { step: 'sheet', within: document.querySelector('#sheet')! }));
-  await until(async () => (await label()).right < 420, 'the words on the sheet', 2_000);
+  await until(async () => (await label()).right < 420, 'the words on the sheet');
   const under = await label();
   expect(under.top).toBeGreaterThan(button.bottom);
 
@@ -240,7 +244,7 @@ it('keeps its words on the part of the page it is told, and off the text there',
   const note = await box('#note');
   const meets = (a: typeof note) => a.left < note.right && a.right > note.left && a.top < note.bottom && a.bottom > note.top;
   expect(meets(under), 'the text comes where the words were').toBe(true);
-  await until(async () => !meets(await label()), 'the words off the text', 2_000);
+  await until(async () => !meets(await label()), 'the words off the text');
   expect((await label()).right).toBeLessThan(420);
   await over('#third');
 });
@@ -260,7 +264,7 @@ it('covers no other button with its words while the page is scrolled', async () 
     });
     for (let top = 0; top <= 480; top += 40) {
       await page.run((y) => scrollTo(0, y), top);
-      await new Promise((done) => { setTimeout(done, 330); });
+      await page.wait(330);
       const covered = await page.run(() => {
         const [words, pointer] = [document.querySelector('.press-pointer b')!, document.querySelector('.press-pointer')!];
         if (getComputedStyle(pointer).visibility !== 'visible' || getComputedStyle(words).visibility !== 'visible') return [];
@@ -285,7 +289,7 @@ it('stands at the end of words that run from right to left', async () => {
     document.querySelector('#first')!.textContent = 'أنشئ مفتاحي الآن';
   });
   await show('#first');
-  await until(async () => (await blinking()).length === 0, 'the end of the blinking', 6_000);
+  await until(async () => (await blinking()).length === 0, 'the end of the blinking');
   const { x, left, width, covered } = await page.run(() => {
     const range = document.createRange();
     range.selectNodeContents(document.querySelector('#first')!);

@@ -41,7 +41,13 @@ export function findBrowser(): string {
   throw new Error('No Chrome or Edge found. Install one, or set BROWSER_PATH to its executable.');
 }
 
-export async function until<T>(read: () => Promise<T | undefined | null | false> | T | undefined | null | false, what: string, timeout = 10_000): Promise<T> {
+/**
+ * How long a condition may take. It only bounds a run in which something is broken: a hosted runner can be many
+ * times slower than a laptop, so a test waits for what it needs to see and never counts on when that comes.
+ */
+const PATIENCE = 45_000;
+
+export async function until<T>(read: () => Promise<T | undefined | null | false> | T | undefined | null | false, what: string, timeout = PATIENCE): Promise<T> {
   const deadline = Date.now() + timeout;
   for (;;) {
     const value = await read();
@@ -123,41 +129,83 @@ export class Page {
     return until(() => this.text().then((all) => all.includes(text), () => false), `“${text}” on the page`, timeout);
   }
 
+  /**
+   * So long by the page's own clock and frames. On a busy machine the page runs behind the test; after this, all it
+   * had planned to do by then is done.
+   */
+  wait(ms: number): Promise<void> {
+    return this.run(async (time) => {
+      const frames = async () => { for (let i = 0; i < 2 && !document.hidden; i++) await new Promise(requestAnimationFrame); };
+      await frames();
+      await new Promise((resolve) => setTimeout(resolve, time));
+      await frames();
+    }, ms);
+  }
+
+  /** Presses of the mouse on one spot, handed over together: the page gets them as one quick hand makes them. */
+  async press(at: { x: number; y: number }, times = 1): Promise<void> {
+    const timestamp = Date.now() / 1000;
+    await Promise.all(Array.from({ length: times }, (_, i) => ['mousePressed', 'mouseReleased'].map((type) =>
+      this.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: i + 1, timestamp }))).flat());
+  }
+
   front(): Promise<unknown> { return this.send('Page.bringToFront'); }
 
-  /** Scroll to the first enabled match and click it. */
+  /**
+   * Scroll to the first enabled match and click it. A page can move between the moment a place is measured and the
+   * press; a press that lands on something else fails here, by name, and not in whatever waits for its effect.
+   */
   async click(match: Match, timeout?: number, times = 1): Promise<void> {
     const find = () => this.run((m) => {
       const frame = m.frame ? document.querySelector<HTMLIFrameElement>(m.frame) : null;
       const page = m.frame ? frame?.contentDocument : document;
-      if (!page) return null;
+      if (!page) return { why: 'its frame is not there' };
       const found = 'selector' in m ? [...page.querySelectorAll<HTMLElement>(m.selector)]
         : [...page.querySelectorAll<HTMLElement>('button, a, label, summary')].filter((e) => e.innerText.trim() === m.text);
       const node = found.find((e) => e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled && getComputedStyle(e).pointerEvents !== 'none');
-      if (!node) return null;
+      if (!node) return { why: found.length ? 'it is hidden or disabled' : 'it is not on the page' };
+      // A picture without its size yet pushes away what is under it when it comes.
+      if ([...page.images].some((image) => image.loading !== 'lazy' && !image.complete)) return { why: 'a picture is still loading' };
       node.scrollIntoView({ block: 'center', behavior: 'instant' });
       const box = node.getBoundingClientRect();
       const point = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      const name = (e: Element | null) => (e ? `<${e.tagName.toLowerCase()} class="${e.getAttribute('class') ?? ''}">` : 'nothing');
       const hit = page.elementFromPoint(point.x, point.y);
-      if (!hit || !(node.contains(hit) || hit.contains(node))) return null;
-      if (!frame) return point;
+      if (!hit || !(node.contains(hit) || hit.contains(node))) return { why: `${name(hit)} is over it` };
+      const view = page.defaultView as unknown as { aim?: { meant(e: Element): boolean; landed?: string }; aimed?: true } & Window;
+      // The same button drawn anew is still the one that was meant.
+      view.aim = { meant: (e) => node.contains(e) || e === hit || ('selector' in m ? !!e.closest(m.selector)
+        : e.closest<HTMLElement>('button, a, label, summary')?.innerText.trim() === m.text) };
+      if (!view.aimed) {
+        view.aimed = true;
+        view.addEventListener('pointerdown', ({ target }) => {
+          if (view.aim && view.aim.landed === undefined) view.aim.landed = view.aim.meant(target as Element) ? '' : name(target as Element);
+        }, true);
+      }
+      if (!frame) return { at: point };
       const around = frame.getBoundingClientRect();
       const seen = { x: around.left + frame.clientLeft + point.x, y: around.top + frame.clientTop + point.y };
-      return document.elementFromPoint(seen.x, seen.y) === frame ? seen : null;
-    }, match);
-    let last: { x: number; y: number } | null = null;
+      const over = document.elementFromPoint(seen.x, seen.y);
+      return over === frame ? { at: seen } : { why: `${name(over)} is over its frame` };
+    }, match) as Promise<{ at?: { x: number; y: number }; why?: string }>;
+    let last: { x: number; y: number } | undefined;
+    let why: string | undefined;
     // Like a person, wait until the target stops moving before pressing it.
     const at = await until(async () => {
       const before = last;
-      last = await find();
+      const now = await find();
+      last = now.at;
+      why = now.why ?? 'it keeps moving';
       return before && last && before.x === last.x && before.y === last.y ? last : undefined;
-    }, `something to click: ${JSON.stringify(match)}`, timeout);
-    for (let clickCount = 1; clickCount <= times; clickCount++) {
-      for (const type of ['mousePressed', 'mouseReleased']) {
-        await this.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
-      }
-    }
+    }, `something to click: ${JSON.stringify(match)}`, timeout).catch((error: Error) => { throw new Error(`${error.message}: ${why}`); });
+    await this.press(at, times);
     this.clicks++;
+    // The press may have opened another page, which knows nothing of it.
+    const landed = await this.run((selector) => {
+      const view = selector ? document.querySelector<HTMLIFrameElement>(selector)?.contentWindow : window;
+      return (view as unknown as { aim?: { landed?: string } } | null | undefined)?.aim?.landed ?? '';
+    }, match.frame ?? null).catch(() => '');
+    if (landed) throw new Error(`The press on ${JSON.stringify(match)} landed on ${landed}: the page moved under it`);
   }
 
   /** Two presses on the same spot, whatever the first one moved there. */
@@ -299,7 +347,7 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
     const port = await until(() => {
       if (child.exitCode !== null) throw new Error(`${executable} exited with code ${child.exitCode}`);
       return readFile(join(profile, 'DevToolsActivePort'), 'utf8').then((text) => text.split('\n').length > 1 && text.split('\n'), () => false as const);
-    }, `${executable} to start`, 20_000);
+    }, `${executable} to start`, 120_000);
     connection = await Connection.open(`ws://127.0.0.1:${port[0]}${port[1]}`, onEvent);
     if (site) await connection.send('Fetch.enable', { patterns: [{ urlPattern: `${site.origin}/*` }] });
     await connection.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
