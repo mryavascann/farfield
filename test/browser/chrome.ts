@@ -315,7 +315,12 @@ export async function launch(respond?: (request: PageRequest) => Reply | undefin
       // A new tab waits before its first request until it is resumed; it may answer nothing before that.
       await Promise.all([
         page.send('Page.enable'), page.send('Runtime.enable'),
-        ...(respond ? [page.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })] : []),
+        ...(respond ? [
+          page.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] }),
+          // The answers are here, so the page is online, also on a machine that is not.
+          page.send('Network.enable'),
+          page.send('Network.overrideNetworkState', { offline: false, latency: 0, downloadThroughput: 0, uploadThroughput: 0, connectionType: 'wifi' }),
+        ] : []),
         connection!.send('Runtime.runIfWaitingForDebugger', {}, session),
       ]);
       pages.push(page);
