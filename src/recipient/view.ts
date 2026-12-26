@@ -42,11 +42,19 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
 /** The one action a screen is for, a line that leads elsewhere or back, or a plain button. */
 export type Look = 'primary' | 'row' | 'row back' | 'plain';
 
+/** The second tap of a double tap comes within half a second. */
+const DOUBLE_PRESS_MS = 700;
+/** When a button was last pressed, by the hand and not by the page, which can be busy making the key. */
+let pressedAt = -Infinity;
+
 export function button(text: string, action: () => void, look: Look = 'plain'): HTMLButtonElement {
   const node = element('button', text);
   node.type = 'button';
   node.className = look === 'primary' ? `primary ${textSize(text)}` : look;
-  node.addEventListener('click', action);
+  node.addEventListener('click', (e) => {
+    pressedAt = e.timeStamp;
+    action();
+  });
   return node;
 }
 
@@ -200,7 +208,11 @@ export function backupCard(mnemonic: string, code: string, language: Language): 
     larger.setAttribute('aria-label', copy.backupCard);
     larger.setAttribute('aria-haspopup', 'dialog');
     card.append(larger);
-    card.addEventListener('click', () => showLarge(copy.backupCard, copy.hide, written(10)));
+    card.addEventListener('click', (e) => {
+      // The card comes to lie where “Create my key” was: the second half of that press must not show its words.
+      if (e.timeStamp - pressedAt < DOUBLE_PRESS_MS) return;
+      showLarge(copy.backupCard, copy.hide, written(10));
+    });
   }
   void backupPng(qr, words, code, keyLines, copy, direction(language)).then((png) => {
     if (!card.isConnected) return;

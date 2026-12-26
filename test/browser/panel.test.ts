@@ -514,6 +514,40 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   expect([...panel.errors, ...browser.refused]).toEqual([]);
 });
 
+it('does not open the secret words with the second press on “Create my key”, and opens them with a later one', async () => {
+  const card = () => panel.run((phone) => {
+    const inside = document.querySelector<HTMLIFrameElement>(phone)!.contentDocument!;
+    return { there: !!inside.querySelector('.backup-card'), large: !!inside.querySelector('dialog') };
+  }, PHONE);
+  // Two clicks of a mouse, which the browser counts, and two taps of a finger, which some browsers do not.
+  for (const counted of [true, false]) {
+    await openPanel(organisation());
+    await panel.click({ text: copy.practiceOpen });
+    await phoneShows(words.createKey);
+    const spot = await panel.run((phone, text) => {
+      const frame = document.querySelector<HTMLIFrameElement>(phone)!;
+      const around = frame.getBoundingClientRect();
+      const box = [...frame.contentDocument!.querySelectorAll('button')].find((b) => b.innerText.trim() === text)!.getBoundingClientRect();
+      return { x: around.left + frame.clientLeft + box.left + box.width / 2, y: around.top + frame.clientTop + box.top + box.height / 2 };
+    }, PHONE, words.createKey);
+    if (counted) await panel.press(spot, 2);
+    else await Promise.all([panel.press(spot), panel.press(spot)]);
+    await until(async () => (await card()).there, 'the backup card');
+    expect(await panel.run((phone, at) => {
+      const frame = document.querySelector<HTMLIFrameElement>(phone)!;
+      const around = frame.getBoundingClientRect();
+      const box = frame.contentDocument!.querySelector('.backup-card')!.getBoundingClientRect();
+      const y = at.y - around.top - frame.clientTop;
+      return box.top < y && y < box.bottom;
+    }, PHONE, spot), 'the card lies where the button was').toBe(true);
+    await panel.wait(300);
+    expect((await card()).large, counted ? 'two clicks' : 'two taps').toBe(false);
+    await panel.wait(700);
+    await panel.click({ selector: '.backup-card', frame: PHONE });
+    await until(async () => (await card()).large, 'the card to open by a press of its own');
+  }
+});
+
 it('takes the pointer away while the menu is open over it', async () => {
   await openPanel(organisation());
   await pressHere(1, 0, [copy.practiceOpen]);
