@@ -6,18 +6,18 @@ Cash support sign-up that works with no signal.
 
 **[Watch the film](https://youtu.be/9mXa7Fi93rI)** (1:26, with English subtitles)
 
-Before an aid organisation can send someone digital cash, that person has to register. Farfield is for places with no signal, where a field officer meets people in person.
+Before an aid organisation can send someone digital cash, that person has to register. Farfield is for programmes in places with no signal, where a field officer meets people in person and they have a phone with a browser.
 
 | | A new person in a place with no signal |
 |---|---|
 | **Today** | visit → office → SMS invitation → they travel to a signal → download a wallet → enter a code → **paid** |
-| **Farfield** | visit → office → **paid** |
+| **Farfield** | visit → office → **paid** → they see it at their next signal |
 
-With Farfield the money can already be in their account when they next reach a signal. Today, signing up starts with that trip: these are the steps of the [Stellar Disbursement Platform's SMS route][sdp] for someone who lives without a signal.
+Today, signing up starts with a trip to a signal: these are the steps of the [Stellar Disbursement Platform's SMS route][sdp] for someone without a signal.
 
 **At the visit** the page is already saved on the recipient's phone, or comes from the officer's laptop over local Wi-Fi with no internet. They sign up on it and save a private backup card. The officer scans the QR code it shows. **Back online,** the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it. The recipient pays nothing. **The next time they have internet,** they see the money in their own account; after a sign-up on the officer's Wi-Fi, they first restore the account from the backup card.
 
-**New in 2026:** the account, its permission to hold USDC (a trustline) and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) lets a contract do that. A classic transaction signed in advance can do all three too, but the amount and the organisation's sequence number are fixed at the visit; signing only the trustline leaves them open, but takes separate transactions. Here the organisation sets the amount later and can open [29 people at once][tx-batch29]. [What CAP-73 adds](#what-cap-73-adds)
+**New in 2026:** [Protocol 26][protocol] ([CAP-73][cap]) lets one contract call open the account, let it hold USDC (a trustline) and make the first payment, from a permission the recipient signed with no signal and with no amount in it. The organisation sets the amount later and can open [29 people at once][tx-batch29]. A classic transaction signed in advance either fixes the amount at the visit or takes separate steps. [What CAP-73 adds](#what-cap-73-adds)
 
 ![Screen recording. Left: a phone in airplane mode makes a key and shows the code 3991 with a QR code. Right: the organisation's app scans it, shows 3991 too and pays 37.42 USDC. Only then does the phone leave airplane mode, and it shows 37.42 USDC](docs/img/phone-offline.gif)
 
@@ -32,7 +32,7 @@ With Farfield the money can already be in their account when they next reach a s
 
 **Agencies already collect people's data offline,** with tools such as [KoboCollect][ifrc] and [SCOPE][scope], while the means to pay [can still come late][wfp]. Farfield brings back a signed permission too, and one transaction turns it into an open account with the first payment in it.
 
-**Today the account and the money come separately.** In [three mainnet distributions we measured](docs/measurements/mainnet-disbursements.md), all 245 accounts whose first payment we could see were opened in one transaction and paid in another. 30 of them waited more than a day, the longest 21 days.
+**Today the account and the money come separately.** In [three mainnet distributions we measured](docs/measurements/mainnet-disbursements.md), all 245 accounts whose first payment we could see were opened in one transaction and paid in another. 30 of them waited more than a day, the longest 21 days; the ledger does not show why.
 
 ## Today vs Farfield
 
@@ -73,10 +73,10 @@ The organisation that runs the programme pays. For each new person it spends two
 
 ## How it works
 
-1. **At the visit,** the recipient's phone needs no signal and no internet. The page is already saved on it, or comes from the officer's laptop over local Wi-Fi. The phone creates a Stellar key and a backup card, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four digits. The secret key stays with the recipient.
-2. **Back online,** the organisation sets the amount and sends the transaction. `open_and_pay` funds the account, creates its trustline (the account's permission to hold USDC) and makes the first payment. If any item fails, the whole transaction rolls back. The signed permission stays valid for about 90 days, so the officer has that long to get back online.
+1. **At the visit,** the recipient's phone needs no signal and no internet. The page is already saved on it, or comes from the officer's laptop over local Wi-Fi. The phone creates a Stellar key and a backup card, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four digits. The secret key stays with the recipient if the computer that serves the page is honest: [a changed page could copy it](docs/SECURITY-MODEL.md#field-server-and-recipient-checks).
+2. **Back online,** the organisation sets the amount and sends the transaction. `open_and_pay` funds the account, creates its trustline and makes the first payment. If any item fails, the whole transaction rolls back. The signed permission stays valid for about 90 days.
 3. **When the recipient is online,** they open the recipient page and see the balance; after a sign-up on the officer's Wi-Fi, they first restore the key from the backup card.
-4. **Later payments** need nothing from the recipient, who can stay offline. The manager calls `pay_tranche` with the next number.
+4. **Later payments** need nothing from the recipient, who can stay offline. The manager pays one person, or several in one `pay_tranche` call.
 
 [Who signs and decides what](docs/SECURITY-MODEL.md#who-decides-what)
 
@@ -93,13 +93,13 @@ The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows 
 
 ### 2. One command: `npm run demo`
 
-Run `npm install` first. In about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints their transaction links. The failed transactions in flow 6 are expected. When testnet is down or too expensive, the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows), and [more ways to try it](docs/TRYING.md)
+After `npm install`, in about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints their transaction links. The failures in flow 6 are expected. When testnet is down or too expensive, the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows), and [more ways to try it](docs/TRYING.md)
 
 ![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
 
 ## Evidence
 
-The [evidence run of 22 December](docs/EVIDENCE.md), on [this contract][contract], lists timings, checks, outcomes and fees, [higher that day](docs/TRYING.md#when-testnet-is-expensive): signing with no network, [the opening][tx-opening], [the next payment][tx-nextTranche], a [batch of eight][tx-batch8], [cash-out through a test anchor][tx-cashOut], a move to another wallet and twelve refusals. The [ledger records](docs/ledger) of every linked transaction are in this repository. [Each flow with its code](docs/DEVELOPMENT.md#flows)
+The [evidence run of 22 December](docs/EVIDENCE.md), on [this contract][contract], lists timings, checks, outcomes and fees, [higher that day](docs/TRYING.md#when-testnet-is-expensive): signing with no network, [the opening][tx-opening], [the next payment][tx-nextTranche], a [batch of eight][tx-batch8], [cash-out through a test anchor][tx-cashOut], a move to another wallet and twelve refusals. The [ledger records](docs/ledger) of every linked transaction are in this repository.
 
 ## What is signed, and what the contract checks
 
@@ -108,7 +108,7 @@ The contract allows one current address per programme number, checks the limits 
 
 ## After the first payment
 
-On the online recipient page, **I already have a backup card** opens the account on any phone, from the card's image, its private QR or its 12 words. The page shows the balance and the payments. **Move** sends USDC to another Stellar account. **Cash out** withdraws through the SDF test anchor (SEP-10 and SEP-24). It is a standard Stellar account, so its secret key also works in other wallets. [The steps](docs/TRYING.md#after-the-first-payment)
+On the online recipient page, **I already have a backup card** opens the account on any phone, from the card's image, its private QR or its 12 words. **Move** sends USDC to another Stellar account. **Cash out** withdraws through the SDF test anchor (SEP-10 and SEP-24). It is a standard Stellar account, so its secret key also works in other wallets. [The steps](docs/TRYING.md#after-the-first-payment)
 
 <img src="docs/img/recipient-account.png" alt="Online recipient page with a balance of 37.42 USDC, Move and Cash out, and the received payment" width="300">
 
@@ -161,7 +161,7 @@ An organisation that pays with the Stellar Disbursement Platform can add Farfiel
 
 The contract is in [contracts/disburser](contracts/disburser), signing and transactions in [src/core](src/core), the recipient page in [src/recipient](src/recipient) and the organisation's app in [src/org](src/org). On every push, GitHub Actions checks types, runs the TypeScript, Python and Rust tests, opens the built pages in a real browser and verifies the checksum of the bundled Wasm. [Directories, commands and the contract's build](docs/DEVELOPMENT.md)
 
-On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone in Chrome. On 25 December [the hosted page ran in Safari on Apple's iOS Simulator](https://github.com/mryavascann/ios-safari-check/actions/runs/51828218146), with the network cut: iPhone 17 (iOS 26.5) and iPhone 16e (iOS 26.2). Closed and reopened, the page made the key and the QR, and later showed the same code.
+On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone, a Redmi Note 17 Pro with Chrome: it made the key and the backup card, the laptop's camera read its QR, and the page showed 45 USDC. On 25 December [the hosted page ran in Safari on Apple's iOS Simulator](https://github.com/mryavascann/ios-safari-check/actions/runs/51828218146), with the network cut: iPhone 17 (iOS 26.5) and iPhone 16e (iOS 26.2). Closed and reopened, the page made the key and the QR, and later showed the same code.
 
 ## Mocked
 

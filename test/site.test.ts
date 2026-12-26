@@ -486,8 +486,7 @@ describe('the site', () => {
     expect(readme.split('| Use the balance |')[1]!.split('\n\n')[1]).toMatch(/^A plain payment to someone with no account is refused\./);
     // docs/ALTERNATIVES.md shows a classic transaction that opens, trusts and pays. What it fixes at the visit is the difference.
     const isNew = readme.split('**New in 2026:**')[1]!.split('\n')[0]!;
-    expect(isNew).toMatch(/classic transaction signed in advance can do all three too, but .*amount.*sequence number.*at the visit/);
-    expect(isNew).toMatch(/only the trustline .*separate transactions/);
+    expect(isNew).toMatch(/classic transaction signed in advance either fixes the amount at the visit or takes separate steps/);
     expect(isNew).toContain('][tx-batch29]');
     expect(readme).not.toMatch(/nearest alternative|made that possible|because a payment alone is refused|today that takes separate/i);
     for (const path of ['docs/EVIDENCE.md', 'scripts/lib/evidence.ts']) expect(read(path), path).not.toMatch(/so today one transaction opens/);
