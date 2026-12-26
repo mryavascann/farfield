@@ -15,6 +15,7 @@ import {
   addRegistration,
   attestRegistration,
   checkRef,
+  programmeRef,
   checkSelection,
   checkTrancheAmount,
   displayUsdc,
@@ -257,6 +258,53 @@ describe('organisation state', () => {
     s = recordUnbind(s, a.recipient);
     expect(s.registrations[0]!.status).toBe('unbound');
     expect(checkRef(s, 'HH-0042', b.recipient)).toBeNull();
+  });
+
+  it.each([
+    ['small letters', 'hh-0042'], ['wide letters', 'ＨＨ-００４２'], ['a long dash', 'HH–0042'], ['a minus sign', 'HH−0042'],
+    ['a dash that does not break', 'HH\u20110042'], ['a space that does not show', 'HH-\u200b0042'], ['a mark that does not show', 'HH-\u00ad0042'],
+  ])('takes a number written another way for the same number (%s)', async (_way, other) => {
+    const [a, b] = await Promise.all([token(), token()]);
+    let s = addRegistration(org(), a.text, 'paste', NOW, CHECK).state;
+    s = addRegistration(s, b.text, 'paste', NOW, CHECK).state;
+    s = attestRegistration(s, a.recipient, { ref: 'HH-0042', ...attestation });
+    expect(checkRef(s, other, b.recipient)).toBe('in-use');
+    expect(() => attestRegistration(s, b.recipient, { ref: other, ...attestation })).toThrow('programme number in-use');
+    s = recordPayment(s, a.recipient, { kind: 'opening', hash: 'h', amount: '1.0000000', tranche: 1, at: NOW });
+    expect(checkRef(s, other, b.recipient)).toBe('in-use');
+    // The contract counts instalments under the first spelling, so whoever gets the freed number gets that one.
+    s = recordUnbind(s, a.recipient);
+    expect(checkRef(s, other, b.recipient)).toBeNull();
+    expect(programmeRef(s, other)).toBe('HH-0042');
+    expect(attestRegistration(s, b.recipient, { ref: other, ...attestation }).registrations[1]!.ref).toBe('HH-0042');
+  });
+
+  it('keeps different numbers apart, and a new number as it is written', async () => {
+    const [a, b] = await Promise.all([token(), token()]);
+    let s = addRegistration(org(), a.text, 'paste', NOW, CHECK).state;
+    s = addRegistration(s, b.text, 'paste', NOW, CHECK).state;
+    s = attestRegistration(s, a.recipient, { ref: 'hh-0042', ...attestation });
+    expect(s.registrations[0]!.ref).toBe('hh-0042');
+    for (const other of ['HH-0043', 'HH0042', 'HH 0042', 'HH-0042-B', 'ĞH-0042']) {
+      expect(checkRef(s, other, b.recipient), other).toBeNull();
+      expect(programmeRef(s, other), other).toBe(other);
+    }
+    // An example is not offered where somebody holds that number in small letters.
+    s = attestRegistration({ ...s, registrations: [{ ...s.registrations[0]!, status: 'received' }, s.registrations[1]!] }, a.recipient, { ref: 'hh-0001', ...attestation });
+    expect(programmeNumbers(s, {}, true)[b.recipient]).toBe('HH-0002');
+  });
+
+  it('leaves what is already saved as it is, both spellings of a number included', async () => {
+    const [a, b, c] = await Promise.all([token(), token(), token()]);
+    let s = [a, b, c].reduce((all, t) => addRegistration(all, t.text, 'paste', NOW, CHECK).state, org());
+    s = attestRegistration(s, a.recipient, { ref: 'HH-0042', ...attestation });
+    const old = { ...s, registrations: [s.registrations[0]!, { ...s.registrations[1]!, ...s.registrations[0]!, token: b.text, recipient: b.recipient,
+      addressCode: s.registrations[1]!.addressCode, ref: 'hh-0042', claimId: 'e'.repeat(64) }, s.registrations[2]!] };
+    expect(parseOrgState(JSON.stringify(old))).toEqual(old);
+    // Freed, each spelling still leads to its own instalments.
+    const freed = { ...old, registrations: old.registrations.map((r) => (r.ref
+      ? { ...r, status: 'unbound' as const, payments: [{ kind: 'opening' as const, hash: 'f'.repeat(64), amount: '1', tranche: 1, at: NOW }] } : r)) };
+    for (const [typed, ref] of [['HH-0042', 'HH-0042'], ['hh-0042', 'hh-0042'], ['Hh-0042', 'HH-0042']]) expect(programmeRef(freed, typed!)).toBe(ref);
   });
 
   it('round-trips through storage and refuses damaged state', async () => {

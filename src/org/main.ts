@@ -47,7 +47,7 @@ import {
   findRegistration,
   mergeInbox,
   newOrgState,
-  normalizeRef,
+  programmeRef,
   parseAmount,
   programmeNumbers,
   recordComparison,
@@ -551,7 +551,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
     if (problem) return { error: {
       empty: copy.refEmpty, 'too-long': copy.refTooLong, 'in-use': copy.refInUse, control: copy.refControl,
     }[problem] };
-    const ref = normalizeRef(raw);
+    const ref = programmeRef(org, raw);
     try {
       return { ref, claim: claimIdHex(org.programSalt, ref) };
     } catch {

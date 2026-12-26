@@ -6,7 +6,7 @@ import { DEMO_FUNDING, SETUP_STEPS } from '../src/core/org-setup';
 import { encodeRegistrationToken } from '../src/core/token';
 import { signTrustAuthorization } from '../src/core/trust-auth';
 import { testnetPanelConfig } from '../src/org/config';
-import { addRegistration, attestRegistration, checkRef, DEFAULT_AMOUNT, mergeInbox, newOrgState, recordPayment, STORAGE_KEY, type OrgState } from '../src/org/model';
+import { addRegistration, attestRegistration, checkRef, DEFAULT_AMOUNT, mergeInbox, newOrgState, recordPayment, recordUnbind, STORAGE_KEY, type OrgState } from '../src/org/model';
 import type { Handlers, ViewModel } from '../src/org/view';
 import { copy } from '../src/org/strings';
 import { PRACTICE_STORAGE_KEY } from '../src/shared/practice';
@@ -1174,6 +1174,31 @@ it('has a no for a code that is not on their phone, and sends the officer to sca
   p.h.paste(await token(other, 200));
   expect(p.field(`card-${other.publicKey()}`)).toBeDefined();
   expect(p.field(`card-${who}`)).toBeUndefined();
+});
+
+it('goes on with the same instalments when a freed number is typed in small letters', async () => {
+  const other = Keypair.random();
+  const state = await waiting(key);
+  const p = await boot(state);
+  p.h.showView('approve');
+  p.h.refDraft(who, 'HH-0042');
+  p.h.attest(who);
+  const first = p.saved().registrations[0]!;
+  const paid = recordPayment(p.saved(), who, { hash, kind: 'opening', amount: '1', tranche: 1, at: now });
+  const next = addRegistration(paid, await token(other, 200), 'paste', now, check).state;
+
+  const held = await boot(next);
+  held.h.showView('approve');
+  held.h.refDraft(other.publicKey(), 'hh-0042');
+  held.h.attest(other.publicKey());
+  expect(held.saved().registrations[1]!.status).toBe('received');
+  expect(held.text()).toContain(copy.refInUse);
+
+  const freed = await boot(recordUnbind(next, who));
+  freed.h.showView('approve');
+  freed.h.refDraft(other.publicKey(), 'hh-0042');
+  freed.h.attest(other.publicKey());
+  expect(freed.saved().registrations[1]).toMatchObject({ status: 'attested', ref: 'HH-0042', claimId: first.claimId });
 });
 
 it('gives the tab that was overtaken a button to load the page again', async () => {

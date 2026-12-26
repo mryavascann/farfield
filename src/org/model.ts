@@ -342,13 +342,28 @@ export function normalizeRef(ref: string): string {
   return ref.trim().replace(/\s+/g, ' ');
 }
 
-/** A reference is taken while another registration holds it and has not been unbound. */
+/** What makes two spellings one number: not the case, the width or the kind of dash, nor a mark that does not show. */
+const sameNumber = (ref: string): string =>
+  normalizeRef(ref.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\p{Pd}\u2212]/gu, '-')).toUpperCase();
+
+/**
+ * The number to approve. The contract counts instalments under the hash of the exact spelling, so a number
+ * that was paid before keeps the spelling it was paid under.
+ */
+export function programmeRef(state: OrgState, ref: string): string {
+  const n = normalizeRef(ref);
+  const paid = state.registrations.filter((r) => r.ref !== undefined && r.payments.length > 0).map((r) => r.ref!);
+  return paid.includes(n) ? n : paid.find((earlier) => sameNumber(earlier) === sameNumber(n)) ?? n;
+}
+
+/** A reference is taken while another registration holds it, in any spelling, and has not been unbound. */
 export function checkRef(state: OrgState, ref: string, recipient: string): RefProblem | null {
   if (hasControlCharacters(ref)) return 'control';
   const n = normalizeRef(ref);
   if (n.length === 0) return 'empty';
   if (n.length > MAX_REF_LENGTH) return 'too-long';
-  const holder = state.registrations.find((r) => r.recipient !== recipient && r.ref === n && r.status !== 'unbound' && r.status !== 'received');
+  const holder = state.registrations.find((r) => r.recipient !== recipient && r.ref !== undefined && sameNumber(r.ref) === sameNumber(n) &&
+    r.status !== 'unbound' && r.status !== 'received');
   return holder ? 'in-use' : null;
 }
 
@@ -358,7 +373,7 @@ export function checkRef(state: OrgState, ref: string, recipient: string): RefPr
  */
 export function programmeNumbers(state: OrgState, typed: Readonly<Record<string, string>>, examples: boolean): Record<string, string> {
   const received = byStatus(state, 'received');
-  const used = new Set([...state.registrations.map((r) => r.ref), ...received.map((r) => normalizeRef(typed[r.recipient] ?? ''))]);
+  const used = new Set([...state.registrations.map((r) => r.ref ?? ''), ...received.map((r) => typed[r.recipient] ?? '')].map(sameNumber));
   let last = 0;
   const example = (): string => {
     let ref: string;
@@ -382,7 +397,7 @@ export function attestRegistration(
   if (!r || r.status !== 'received') throw new Error('only a new registration can be attested');
   const problem = checkRef(state, a.ref, recipient);
   if (problem) throw new Error(`programme number ${problem}`);
-  return withRegistration(state, { ...r, status: 'attested', ref: normalizeRef(a.ref), claimId: a.claimId, attestation: a.attestation, attestedAt: a.now });
+  return withRegistration(state, { ...r, status: 'attested', ref: programmeRef(state, a.ref), claimId: a.claimId, attestation: a.attestation, attestedAt: a.now });
 }
 
 export function recordPayment(state: OrgState, recipient: string, p: PaymentRecord): OrgState {
