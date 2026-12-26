@@ -9,7 +9,7 @@ import type { RestoreState } from './restore';
 import type { RecipientRecord } from './state';
 import { copy as english, fill, strings, type CopyKey, type Language, type RecipientCopy } from './strings';
 import { showWhereToPress } from './where-to-press';
-import { backupCard, button, element, lead, localized, ltr, registrationCode, screenTop, textSize, warning, whatISigned, type Look } from './view';
+import { backupCard, backupCheck, button, element, lead, localized, ltr, registrationCode, screenTop, textSize, warning, whatISigned, type Look } from './view';
 
 export type AccountView =
   | { step: 'unavailable' | 'loading' | 'unopened' | 'error' }
@@ -545,12 +545,7 @@ export function drawOnline(root: HTMLElement, model: ViewModel, dispatch: Dispat
       section.append(actionButton(copy.restore, dispatch, 'restore', 'primary'));
       break;
     case 'backup': {
-      const checkbox = element('input');
-      checkbox.type = 'checkbox';
-      checkbox.checked = draft.backupAcknowledged ?? false;
-      const label = element('label');
-      label.className = 'confirm-check';
-      label.append(checkbox, copy.backupSaved);
+      const { label, checkbox } = backupCheck(draft.backupAcknowledged ?? false, copy.backupSaved);
       const next = actionButton(copy.continue, dispatch, 'backup-saved', 'primary');
       next.disabled = !checkbox.checked;
       checkbox.addEventListener('change', () => {

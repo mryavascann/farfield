@@ -42,17 +42,21 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: st
 /** The one action a screen is for, a line that leads elsewhere or back, or a plain button. */
 export type Look = 'primary' | 'row' | 'row back' | 'plain';
 
-/** The second tap of a double tap comes within half a second. */
-const DOUBLE_PRESS_MS = 700;
-/** When a button was last pressed, by the hand and not by the page, which can be busy making the key. */
-let pressedAt = -Infinity;
+/** The second tap of a double tap comes within half a second, and near the first. */
+const DOUBLE_PRESS = { ms: 700, px: 40 };
+/** Where and when a button was last pressed: by the hand's time, as the page can be busy making the key. */
+let pressed = { x: 0, y: 0, at: -Infinity };
+
+/** The second half of a double press, which lands on whatever the first half put under it. */
+const isSecondHalf = (e: MouseEvent): boolean =>
+  e.timeStamp - pressed.at < DOUBLE_PRESS.ms && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < DOUBLE_PRESS.px;
 
 export function button(text: string, action: () => void, look: Look = 'plain'): HTMLButtonElement {
   const node = element('button', text);
   node.type = 'button';
   node.className = look === 'primary' ? `primary ${textSize(text)}` : look;
   node.addEventListener('click', (e) => {
-    pressedAt = e.timeStamp;
+    pressed = { x: e.clientX, y: e.clientY, at: e.timeStamp };
     action();
   });
   return node;
@@ -174,6 +178,19 @@ function image(src: string, alt: string): HTMLImageElement {
   return node;
 }
 
+export function backupCheck(checked: boolean, text: string): { label: HTMLLabelElement; checkbox: HTMLInputElement } {
+  const checkbox = element('input');
+  checkbox.type = 'checkbox';
+  checkbox.checked = checked;
+  const label = element('label');
+  label.className = 'confirm-check';
+  label.append(checkbox, text);
+  label.addEventListener('click', (e) => {
+    if (isSecondHalf(e)) e.preventDefault();
+  });
+  return { label, checkbox };
+}
+
 export function backupCard(mnemonic: string, code: string, language: Language): HTMLElement {
   const copy = strings[language];
   const words = normalizeMnemonic(mnemonic).split(' ');
@@ -209,8 +226,8 @@ export function backupCard(mnemonic: string, code: string, language: Language): 
     larger.setAttribute('aria-haspopup', 'dialog');
     card.append(larger);
     card.addEventListener('click', (e) => {
-      // The card comes to lie where “Create my key” was: the second half of that press must not show its words.
-      if (e.timeStamp - pressedAt < DOUBLE_PRESS_MS) return;
+      // The card can come to lie where “Create my key” was, and must not show its words by that press.
+      if (isSecondHalf(e)) return;
       showLarge(copy.backupCard, copy.hide, written(10));
     });
   }
@@ -308,12 +325,7 @@ export function drawPage(root: HTMLElement, model: ViewModel, actions: ViewActio
   } else if (welcome) {
     section.append(footer, button(copy.createKey, actions.create, 'primary'));
   } else if (state.step === 'backup' && state.record) {
-    const checkbox = element('input');
-    checkbox.type = 'checkbox';
-    checkbox.checked = state.backupAcknowledged;
-    const label = element('label');
-    label.className = 'confirm-check';
-    label.append(checkbox, copy.backupSaved);
+    const { label, checkbox } = backupCheck(state.backupAcknowledged, copy.backupSaved);
     const next = button(copy.continue, () => actions.dispatch({ type: 'continue' }), 'primary');
     next.disabled = !checkbox.checked;
     checkbox.addEventListener('change', () => {

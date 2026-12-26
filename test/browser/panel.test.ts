@@ -128,7 +128,8 @@ const phoneShows = (text: string, timeout?: number) => until(async () => (await 
 
 /**
  * The backup card is written out until its picture is drawn, and the box under it moves up then: tick it when the
- * card has come to rest, and go on.
+ * card has come to rest, and go on. Nobody saves a card sooner than this after “Create my key”, and the page takes a
+ * press so soon on the same spot for the second half of a double one.
  */
 async function saveCard(page: Page, frame?: string): Promise<void> {
   const box = () => page.run((selector) => {
@@ -137,6 +138,7 @@ async function saveCard(page: Page, frame?: string): Promise<void> {
     return { drawn: !!picture?.complete && picture.naturalWidth > 0, ticked: !!inside?.querySelector<HTMLInputElement>('.confirm-check input')?.checked };
   }, frame ?? null);
   await until(async () => (await box()).drawn, 'the picture of the backup card, which is there as text');
+  await page.wait(700);
   await page.click({ selector: '.confirm-check', ...(frame && { frame }) });
   await until(async () => (await box()).ticked, 'the tick in the box');
   await page.click({ text: words.continue, ...(frame && { frame }) });
@@ -545,6 +547,24 @@ it('does not open the secret words with the second press on “Create my key”,
     await panel.wait(700);
     await panel.click({ selector: '.backup-card', frame: PHONE });
     await until(async () => (await card()).large, 'the card to open by a press of its own');
+  }
+});
+
+it('does not tick “I saved my backup” with the second press on “Create my key”', async () => {
+  await openPanel(organisation());
+  // In a window of this height the box comes to lie where the button was.
+  await panel.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  try {
+    await panel.click({ text: copy.practiceOpen });
+    await phoneShows(words.createKey);
+    await panel.doubleClick({ text: words.createKey, frame: PHONE });
+    await phoneShows(words.backupTitle);
+    await panel.wait(300);
+    expect(await panel.run((phone) => document.querySelector<HTMLIFrameElement>(phone)!.contentDocument!.querySelector<HTMLInputElement>('.confirm-check input')!.checked, PHONE)).toBe(false);
+    await saveCard(panel, PHONE);
+    await phoneShows(words.sendToPanel);
+  } finally {
+    await panel.send('Emulation.clearDeviceMetricsOverride');
   }
 });
 
