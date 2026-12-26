@@ -15,9 +15,9 @@ Before an aid organisation can send someone digital cash, that person has to reg
 
 With Farfield the money can already be in their account when they next reach a signal. Today, signing up starts with that trip: these are the steps of the [Stellar Disbursement Platform's SMS route][sdp] for someone who lives without a signal.
 
-**At the visit** the page is already saved on the recipient's phone, or comes from the officer's laptop over local Wi-Fi with no internet. They sign up on it and save a private backup card. The officer scans the QR code it shows. **Back online,** the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it; today that takes separate ones. The recipient pays nothing. **The next time they have internet,** they see the money in their own account; after a sign-up on the officer's Wi-Fi, they first restore the account from the backup card.
+**At the visit** the page is already saved on the recipient's phone, or comes from the officer's laptop over local Wi-Fi with no internet. They sign up on it and save a private backup card. The officer scans the QR code it shows. **Back online,** the organisation sends **one transaction** that opens the recipient's Stellar account and pays USDC into it. The recipient pays nothing. **The next time they have internet,** they see the money in their own account; after a sign-up on the officer's Wi-Fi, they first restore the account from the backup card.
 
-**New in 2026:** the account, its permission to hold USDC and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) made that possible for a contract. The nearest alternative, signing that permission (a trustline) in advance, takes separate transactions, and the sequence can stop halfway. [What CAP-73 adds](#what-cap-73-adds)
+**New in 2026:** the account, its permission to hold USDC (a trustline) and the first payment are one transaction, from a permission signed with no signal. [Protocol 26][protocol] ([CAP-73][cap]) lets a contract do that. A classic transaction signed in advance can do all three too, but the amount and the organisation's sequence number are fixed at the visit; signing only the trustline leaves them open, but takes separate transactions. Here the organisation sets the amount later and can open [29 people at once][tx-batch29]. [What CAP-73 adds](#what-cap-73-adds)
 
 ![Screen recording. Left: a phone in airplane mode makes a key and shows the code 3991 with a QR code. Right: the organisation's app scans it, shows 3991 too and pays 37.42 USDC. Only then does the phone leave airplane mode, and it shows 37.42 USDC](docs/img/phone-offline.gif)
 
@@ -47,7 +47,7 @@ Two routes of the Stellar Disbursement Platform (SDP) for a person who has no wa
 | Receive the first payment | Wait for registration to finish and payment to arrive | Sent once the check has passed | The account opens with the first payment when the manager submits |
 | Use the balance | Connect through the wallet | Sign in with the passkey, to a contract account | Open the online recipient page; after a field sign-up, restore the key there from the backup card |
 
-Today one transaction opens the account and another pays, because a payment alone is refused. In the recorded run, a [classic payment][tx-recorded.plain] failed with `op_no_destination`. For that same address, **Open and pay 37.42 USDC in one transaction** recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
+A plain payment to someone with no account is refused. In the recorded run, a [classic payment][tx-recorded.plain] failed with `op_no_destination`. For that same address, **Open and pay 37.42 USDC in one transaction** recorded `account_created`, `trustline_created` and `account_credited` [together][tx-recorded.opening].
 
 ![Comparison: the plain payment is refused, the single transaction opens and pays the account](docs/img/compare.png)
 
@@ -57,7 +57,7 @@ Today one transaction opens the account and another pays, because a payment alon
 |---|---|---|
 | Signing up needs no signal | Open the [recipient page](https://www.farfield.cash/recipient.html) and switch your internet off. Choose **Create my key**, tick the backup box, then **Continue** | Four digits and a registration QR, made offline |
 | A new person's account has to exist before a plain payment; Farfield opens and pays it at once | In [the app](https://www.farfield.cash/org.html), approve someone, choose **See why a plain payment fails**, then press both buttons | **Refused**, then **Paid**: two live transactions to one address, each with its ledger link |
-| No instalment can be paid twice | Open [one person's second payment][tx-nextTranche], then [the attempt to pay it again][tx-rejection.a] (recorded; `npm run demo` makes a new attempt). The amounts differ, 1.75 and 1.00 USDC; both are instalment (`tranche`) 2 | The first succeeded. The repeat is **Failed** on the ledger, one of [twelve refusals](docs/EVIDENCE.md#rejections-flow-6) |
+| One programme number is never paid the same instalment twice | Open [one person's second payment][tx-nextTranche], then [the attempt to pay it again][tx-rejection.a] (recorded; `npm run demo` makes a new attempt). The amounts differ, 1.75 and 1.00 USDC; both are instalment (`tranche`) 2 | The first succeeded. The repeat is **Failed** on the ledger, one of [twelve refusals](docs/EVIDENCE.md#rejections-flow-6) |
 | Every payment can be traced | Open the [example report](https://www.farfield.cash/report.html) and any transaction in it | The same amount and time on the ledger. The explorer counts in units of 0.0000001 USDC, so `450000000` is 45 USDC |
 | The linked transactions are real | After `npm install`, run `npm run evidence:verify`. It uses no network | **PASS**: every kept record matches the hash of its ledger header. Then open any of the links: the explorer shows the same transaction |
 | The contract that runs is the code you read | Build it: [one command](docs/DEVELOPMENT.md#the-contract-from-source) | The SHA-256 of the file the app deploys, `6ebece87…8618` |
@@ -116,7 +116,7 @@ The recipient page speaks 18 languages, among them Kreyòl ayisyen, العربي
 
 ## Why Stellar
 
-[CAP-73][cap] lets a contract create the USDC trustline as part of the first payment, from a permission signed offline. [Every Stellar feature Farfield uses, with its code](docs/DEVELOPMENT.md#stellar-features)
+[CAP-73][cap] puts the USDC trustline inside the first payment. [Every Stellar feature Farfield uses, with its code](docs/DEVELOPMENT.md#stellar-features)
 
 ### What CAP-73 adds
 
@@ -124,7 +124,7 @@ The recipient page speaks 18 languages, among them Kreyòl ayisyen, العربي
 |---|---|
 | **All or nothing.** The account, the permission to hold USDC and the first payment succeed or fail together. | With a [trustline signed in advance](docs/ALTERNATIVES.md#a-trustline-signed-in-advance) they are separate transactions. If the sequence stops halfway, an account is open without its aid. |
 | **Many people at once.** [29 accounts opened in one transaction][tx-batch29], by this same contract file. | Every trustline signed in advance is a transaction of its own. |
-| **The amount can wait.** The recipient signs only the permission, with no amount and no sender. | A [complete classic transaction signed in advance](docs/ALTERNATIVES.md#one-classic-transaction-signed-in-advance) fixes the amount, the organisation's account and its sequence number. Signing the trustline alone leaves them open, as separate transactions again. |
+| **The amount can wait.** The recipient signs only the permission, with no amount and no sender. | A [complete classic transaction signed in advance](docs/ALTERNATIVES.md#one-classic-transaction-signed-in-advance) fixes the amount, the organisation's account and its sequence number. |
 | **Rules on the ledger.** The contract requires an officer's attestation for every opening, one current recipient per programme number, tranches in order and a daily limit per officer. The app sets 200 openings a day. | Classic payments leave these rules to the organisation's own system. |
 | **An account of their own from the first payment.** It is a standard account that can pay its own fees. | A [claimable balance](docs/ALTERNATIVES.md#claimable-balance) stays outside it until the recipient comes online and claims. A [contract address](docs/ALTERNATIVES.md#usdc-to-a-contract-address-before-its-contract-exists) needs another account to pay for every spend. |
 
@@ -208,6 +208,7 @@ The first commit and our prototypes are from 18 December 2026. No code predates 
 
 <!-- tx-links:start -->
 
+[tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
 [tx-phone]: https://stellar.expert/explorer/testnet/tx/8122d149b308e268a7922a9b317d5bdefc90824552626f95d7252b1d8430122e
 [tx-recorded.plain]: https://stellar.expert/explorer/testnet/tx/4a1583df850e773160564360bd53c00703fa74fc0ad31f71b498b661372f4ddb
 [tx-recorded.opening]: https://stellar.expert/explorer/testnet/tx/67d82803d7b1f88dab9f1263575634efd84e153a683a8a1d1c612f7b1a648fcf
@@ -216,6 +217,5 @@ The first commit and our prototypes are from 18 December 2026. No code predates 
 [tx-opening]: https://stellar.expert/explorer/testnet/tx/95c41975ece6a5049d7aca47eed8b294d3a3669e61a7f5bf1644e1a4f1b9c190
 [tx-batch8]: https://stellar.expert/explorer/testnet/tx/cbfa9de2de820a73f789c69bad243ab4e5e9f659e016f11a7595fb22079d8055
 [tx-cashOut]: https://stellar.expert/explorer/testnet/tx/a95e8f22ff55a782ddaf581c02e2857540d6c25b5ba0cdf76796224274c090a0
-[tx-batch29]: https://stellar.expert/explorer/testnet/tx/d7761f11b1c9a702d77f7211df6fbdbd55e0c7fa387f8c91970a076cd8789730
 
 <!-- tx-links:end -->

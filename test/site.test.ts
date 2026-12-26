@@ -478,13 +478,20 @@ describe('the site', () => {
     expect(SITE_IMAGES.filter((name) => /phone-offline|\.(?:gif|mp4)$/.test(name))).toEqual([]);
   });
 
-  it('says that today the account is opened first and paid in another transaction, wherever a payment alone is refused', () => {
+  it('says what a plain payment cannot do, and never that only a contract can open and pay in one transaction', () => {
     const read = (path: string) => readFileSync(resolve(root, path), 'utf8');
-    const today = /one transaction opens (?:it|the account),? (?:and )?another pays/;
     const refused = STEPS.find(({ id }) => id === 'refused')!;
     expect(`${refused.small} ${refused.line}`).toMatch(/^Today, .*separate transaction opens her account first/);
     const readme = read('README.md');
-    expect(readme.split('## Today vs Farfield')[1]!.split('![Comparison')[0]).toMatch(today);
+    expect(readme.split('| Use the balance |')[1]!.split('\n\n')[1]).toMatch(/^A plain payment to someone with no account is refused\./);
+    // docs/ALTERNATIVES.md shows a classic transaction that opens, trusts and pays. What it fixes at the visit is the difference.
+    const isNew = readme.split('**New in 2026:**')[1]!.split('\n')[0]!;
+    expect(isNew).toMatch(/classic transaction signed in advance can do all three too, but .*amount.*sequence number.*at the visit/);
+    expect(isNew).toMatch(/only the trustline .*separate transactions/);
+    expect(isNew).toContain('][tx-batch29]');
+    expect(readme).not.toMatch(/nearest alternative|made that possible|because a payment alone is refused|today that takes separate/i);
+    // The contract counts instalments for each programme number and does not compare addresses.
+    expect(readme).toMatch(/\| One programme number is never paid the same instalment twice \|/);
     // A payment on its own is not called today's way.
     for (const text of [readme, read('docs/TRYING.md'), read('docs/EVIDENCE.md'), words(details()), read('src/site/recorded-run.json')]) {
       expect(text).not.toMatch(/today['’]s path(?: does|: a plain)|today['’]s payment is refused/i);
