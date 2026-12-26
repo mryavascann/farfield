@@ -1,5 +1,5 @@
 import { Keypair, scValToNative, type xdr } from '@stellar/stellar-sdk';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readHandoff, type HandoffMessage } from '../src/core/handoff';
 import { TESTNET, USDC, toStroops } from '../src/core/network';
 import { DEMO_FUNDING, SETUP_STEPS } from '../src/core/org-setup';
@@ -37,7 +37,7 @@ vi.mock('../src/org/chain', async (load) => ({
   ...await load<typeof import('../src/org/chain')>(),
   latestLedgerReference: async () => ({ ledger: 101, unixSeconds: Date.now() / 1000 }),
   readCounters: fake.counters,
-  verifyCredit: fake.credit, verifyOpenings: async () => new Map(),
+  verifyCredits: fake.credit, verifyOpenings: async () => new Map(),
 }));
 vi.mock('../src/org/view', async (load) => {
   const view = await load<typeof import('../src/org/view')>();
@@ -1488,4 +1488,125 @@ it('sends nobody to a new organisation before the network was asked for its acco
   await tick(); await tick(); await tick();
   expect(p.text()).toContain(copy.contractNotFound);
   expect(p.text()).not.toContain(copy.organisationGone);
+});
+
+/** Paid people, each with a claim of their own that the contract knows. */
+async function household(size: number) {
+  const people = Array.from({ length: size }, (_, i) => ({ key: Keypair.random(), claimId: (i + 1).toString(16).padStart(2, '0').repeat(32) }));
+  let state: OrgState = { ...await org(), registrations: [] };
+  for (const { key: k, claimId } of people) state = await register(state, k, true, claimId);
+  return { state, who: people.map(({ key: k }) => k.publicKey()) };
+}
+async function bootHousehold(size: number, saved?: OrgState) {
+  const { state, who: all } = saved ? { state: saved, who: saved.registrations.map((r) => r.recipient) } : await household(size);
+  const p = await boot(state);
+  // As the ledger has it: what the panel has recorded.
+  fake.claim.mockImplementation(async (bytes: Uint8Array) => ({ ...bound, recipient: all[bytes[0]! - 1], tranchesPaid: p.saved().registrations[bytes[0]! - 1]!.payments.length }));
+  const button = () => p.field('pay-chosen');
+  const sent = () => fake.prepare.mock.calls.map(([fn, args]) => [fn, scValToNative((args as xdr.ScVal[])[0]!)]);
+  // As a browser does it: the field holds the text before the page hears of it.
+  const type = (recipient: string, text: string) => { p.field('tranche-' + recipient)!.value = text; p.h.trancheDraft(recipient, text); };
+  return { ...p, who: all, button, sent, type, tranches: () => p.saved().registrations.map((r) => r.payments.map((x) => x.tranche)) };
+}
+
+describe('paying several people again', () => {
+  it('pays everyone chosen in one transaction, and asks again who gets the one after', async () => {
+    const p = await bootHousehold(3);
+    expect(p.button()).toMatchObject({ disabled: true });
+    p.h.payChosen();
+    await tick();
+    expect(fake.prepare, 'nobody is chosen to begin with').not.toHaveBeenCalled();
+    p.h.toggleAllAgain(true);
+    expect(p.button()).toMatchObject({ disabled: false, textContent: 'Pay 3 people again: 112.26 USDC' });
+    p.h.toggleAgain(p.who[1]!, false);
+    p.type(p.who[2]!, '5');
+    expect(p.button()?.textContent).toBe('Pay 2 people again: 42.42 USDC');
+    let atSend: OrgState | undefined;
+    fake.submit.mockImplementationOnce(async () => { atSend = p.saved(); return { hash }; });
+    p.h.payChosen();
+    p.h.payChosen();
+    p.h.payTranche(p.who[0]!);
+    await tick(); await tick();
+    expect(p.sent()).toMatchObject([['pay_tranche', [{ tranche: 2, amount: toStroops('37.42') }, { tranche: 2, amount: toStroops('5') }]]]);
+    expect(atSend?.pending).toMatchObject({ kind: 'tranche', hash, items: [{ recipient: p.who[0], tranche: 2 }, { recipient: p.who[2], tranche: 2 }] });
+    expect(fake.submit).toHaveBeenCalledOnce();
+    expect(p.saved().pending).toBeUndefined();
+    expect(p.tranches()).toEqual([[1, 2], [1], [1, 2]]);
+    expect(p.classed('paid-sum')?.textContent).toBe('42.42 USDC');
+    expect(p.text()).toContain('Transaction 1 of 1: 2 people paid again');
+    expect(p.button()).toMatchObject({ disabled: true });
+    p.h.payChosen();
+    await tick();
+    expect(fake.submit).toHaveBeenCalledOnce();
+  });
+
+  it('is there only for more than one person', async () => {
+    expect((await bootHousehold(1)).button()).toBeUndefined();
+  });
+
+  it.each(['SUCCESS', 'FAILED'])('looks for a lost answer after a reload and never sends it again (%s)', async (status) => {
+    const p = await bootHousehold(2);
+    fake.submit.mockRejectedValueOnce(Error('lost response'));
+    p.h.toggleAllAgain(true);
+    p.h.payChosen();
+    await tick(); await tick();
+    expect(p.text()).toContain('Checking the earlier transaction');
+    const later = await bootHousehold(2, p.saved());
+    later.h.toggleAllAgain(true);
+    later.h.payChosen();
+    await tick();
+    expect(fake.submit).toHaveBeenCalledOnce();
+    fake.lookup.mockResolvedValue({ status, txHash: hash, ledger: 111 });
+    later.h.refresh();
+    await tick(); await tick();
+    expect(later.saved().pending).toBeUndefined();
+    expect(later.tranches()).toEqual(status === 'SUCCESS' ? [[1, 2], [1, 2]] : [[1], [1]]);
+    expect(later.button(), 'and somebody has to choose again').toMatchObject({ disabled: true });
+    expect(fake.submit).toHaveBeenCalledOnce();
+  });
+
+  it('sends nothing when one of them was paid or bound elsewhere in the meantime', async () => {
+    for (const change of [{ tranchesPaid: 2 }, { recipient: Keypair.random().publicKey() }, { bound: false }]) {
+      const p = await bootHousehold(2);
+      const known = fake.claim.getMockImplementation()!;
+      fake.claim.mockImplementation(async (bytes: Uint8Array) => ({ ...await known(bytes), ...(bytes[0] === 2 && change) }));
+      p.h.toggleAllAgain(true);
+      p.h.payChosen();
+      await tick(); await tick();
+      expect(fake.submit).not.toHaveBeenCalled();
+      expect(p.text()).toMatch(/Refresh before paying/);
+      expect(p.tranches()).toEqual([[1], [1]]);
+      expect(p.field('pay-title')?.textContent).toBe(copy.notPaidTitle);
+    }
+  });
+
+  it('names a wrong amount at its person, and a sum the contract does not hold', async () => {
+    const p = await bootHousehold(2);
+    p.h.toggleAllAgain(true);
+    p.type(p.who[1]!, '1,5');
+    p.h.payChosen();
+    await tick(); await tick();
+    expect(p.vm().ui.rowMessages).toEqual({ [p.who[1]!]: { text: copy.amountFormat, kind: 'alert' } });
+    p.type(p.who[1]!, '480');
+    p.h.payChosen();
+    await tick(); await tick();
+    expect(p.text()).toContain('The selection needs 517.42 USDC; the contract holds 500 USDC.');
+    expect(fake.prepare).not.toHaveBeenCalled();
+  });
+
+  it('splits what does not fit in one transaction, and stops at the first that fails', async () => {
+    const p = await bootHousehold(31);
+    p.h.sharedAmount('1');
+    fake.submit.mockResolvedValueOnce({ hash }).mockRejectedValueOnce(await failure());
+    p.h.toggleAllAgain(true);
+    p.h.payChosen();
+    for (let i = 0; i < 6; i++) await tick();
+    expect(p.sent().map(([, items]) => (items as unknown[]).length)).toEqual([29, 2]);
+    expect(p.tranches().map((t) => t.length)).toEqual([...Array<number>(29).fill(2), 1, 1]);
+    expect(p.text()).toContain('Transaction 1 of 2: 29 people paid again');
+    expect(p.text()).toContain('Transaction 2 of 2 failed.');
+    expect(p.field('pay-title')?.textContent, 'most of them have their money').toBe(copy.paidTitle);
+    // Who is left stays chosen; who was paid does not.
+    expect(p.button()?.textContent).toBe('Pay 2 people again: 2 USDC');
+  });
 });

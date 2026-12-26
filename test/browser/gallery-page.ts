@@ -210,6 +210,12 @@ function panelScreens([a, b, c, d]: readonly Person[]): Record<string, () => voi
       claims: { [a!.recipient]: { recipient: a!.recipient, officer: new Uint8Array(), tranchesPaid: 2, totalPaid: 748_400_000n, bound: true } },
       unbindPending: new Set([b!.recipient]),
     }),
+    'paid-chosen': () => panel(organisation([
+      paid, row(b!, 'paid', { ref: 'HH-0002', payments: [payment(1, 1)] }), row(c!, 'paid', { ref: 'HH-0003', payments: [payment(1, 1)] }),
+    ]), {
+      ...pay, again: new Set([a!.recipient, b!.recipient]), trancheDrafts: { [b!.recipient]: '118.75' },
+      results: [{ title: 'Transaction 1 of 1: 3 people paid again', hash: HASHES[2]!, rows: [] }],
+    }),
     'compare-none': () => panel(organisation(), { ...compare, compareTarget: undefined }),
     'compare-ready': () => panel(organisation(approved), compare),
     'compare-refused': () => panel(organisation([row(a!, 'attested', { comparison: refused })]), compare),

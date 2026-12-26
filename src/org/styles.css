@@ -483,6 +483,9 @@ details.paid { padding-top: 0; border-top: 0; }
 .paid-people > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-column-gap: 24px; align-items: center; padding: 8px 0 0; border-bottom: 1px solid var(--line); }
 .paid-people > li:last-child { border-bottom: 0; }
 .paid-people > li > details, .paid-people > li > .notice { grid-column: 1 / 3; margin-bottom: 0; }
+.pay-chosen { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 10px; padding-bottom: 14px; border-bottom: 2px solid var(--line); }
+.pay-chosen button { min-height: 52px; }
+.pay-chosen .notice { flex: 1 0 100%; margin: 12px 0 0; }
 .paid-line { overflow-wrap: break-word; overflow-wrap: anywhere; font: 800 1.1em/1.2 var(--font-body); }
 .paid-line .code { margin-right: 0.25em; font-size: 1.9em; line-height: 1; vertical-align: -0.12em; }
 .tranche { display: flex; align-items: center; }
@@ -687,6 +690,7 @@ details.paid { padding-top: 0; border-top: 0; }
   .paid-people > li { display: block; }
   .tranche { margin: 6px 0; }
   .tranche button { flex: 1 1 auto; }
+  .pay-chosen button { width: 100%; }
   .export button { width: 100%; }
   .export .hint { margin-left: 0; }
   .verdict, .with-phone .verdict { font-size: 25vw; overflow-wrap: break-word; overflow-wrap: anywhere; white-space: normal; }

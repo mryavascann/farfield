@@ -101,9 +101,14 @@ export interface BoundItem {
   tranche: number;
 }
 
+/** The next payment to somebody whose account is open. `tranche` is the last one they had. */
+export interface TrancheItem extends BoundItem {
+  amount: bigint;
+}
+
 export type WriteRequest =
   | { kind: 'opening'; items: readonly OpeningItem[] }
-  | { kind: 'tranche'; target: BoundItem; amount: bigint }
+  | { kind: 'tranche'; items: readonly TrancheItem[] }
   | { kind: 'unbind'; target: BoundItem };
 
 async function checkBinding(contractId: string, target: BoundItem): Promise<void> {
@@ -157,19 +162,19 @@ export async function readClaim(contractId: string, claimIdHexValue: string): Pr
 }
 
 async function prepareBound(contractId: string, keys: LiveKeys, request: Exclude<WriteRequest, { kind: 'opening' }>) {
-  const { target } = request;
-  const recheck = () => checkBinding(contractId, target);
+  const targets: readonly BoundItem[] = request.kind === 'unbind' ? [request.target] : request.items;
+  const recheck = () => Promise.all(targets.map((target) => checkBinding(contractId, target)));
   await recheck();
-  const claimId = fromHex(target.claimId);
   const d = disburserAt(contractId);
   if (request.kind === 'unbind') {
-    const prepared = await d.prepareAdminCall('unbind', [xdr.ScVal.scvBytes(claimId)], keys);
+    const { target } = request;
+    const prepared = await d.prepareAdminCall('unbind', [xdr.ScVal.scvBytes(fromHex(target.claimId))], keys);
     return { prepared, items: [{ ...target, amount: '0' }], recheck };
   }
-  const tranche = target.tranche + 1;
-  const args = [xdr.ScVal.scvVec([trancheToScVal({ claimId, tranche, amount: request.amount })])];
+  const next = request.items.map((it) => ({ ...it, tranche: it.tranche + 1 }));
+  const args = [xdr.ScVal.scvVec(next.map((it) => trancheToScVal({ claimId: fromHex(it.claimId), tranche: it.tranche, amount: it.amount })))];
   const prepared = await d.prepareAdminCall('pay_tranche', args, keys);
-  return { prepared, items: [{ ...target, tranche, amount: fromStroops(request.amount) }], recheck };
+  return { prepared, items: next.map((it) => ({ ...it, amount: fromStroops(it.amount) })), recheck };
 }
 
 export async function prepareWrite(contractId: string, keys: LiveKeys, request: WriteRequest) {
@@ -192,14 +197,11 @@ export async function submitWrite(contractId: string, prepared: PreparedCall) {
   return disburserAt(contractId).submit(prepared);
 }
 
-export async function verifyCredit(hash: string, recipient: string, amount: bigint): Promise<boolean> {
-  const want = fromStroops(amount);
-  const effects = await waitFor(
-    () => transactionEffects(hash),
-    (e) => e.some((x) => x.type === 'account_credited' && x.account === recipient && x.amount === want),
-    45_000,
-  );
-  return effects.some((x) => x.type === 'account_credited' && x.account === recipient && x.amount === want);
+/** Horizon shows the money of one payment with everybody it was for. */
+export async function verifyCredits(hash: string, items: ReadonlyArray<{ recipient: string; amount: bigint }>): Promise<boolean> {
+  const all = (e: Awaited<ReturnType<typeof transactionEffects>>) => items.every((it) =>
+    e.some((x) => x.type === 'account_credited' && x.account === it.recipient && x.amount === fromStroops(it.amount)));
+  return all(await waitFor(() => transactionEffects(hash), all, 45_000));
 }
 
 export interface TodaysPath {

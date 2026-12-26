@@ -85,6 +85,9 @@ export interface Ui {
   results: ResultBlock[];
   claims: Record<string, Claim | null>;
   trancheDrafts: Record<string, string>;
+  /** Who of the paid gets the next payment together. Nobody, until somebody chooses them. */
+  again: Set<string>;
+  againError?: string;
   rowBusy: Record<string, boolean>;
   rowMessages: Record<string, Notice & { hash?: string }>;
   unbindPending: Set<string>;
@@ -122,6 +125,7 @@ export function initialUi(state: OrgState | null): Ui {
     results: [],
     claims: {},
     trancheDrafts: {},
+    again: new Set(),
     rowBusy: {},
     rowMessages: {},
     unbindPending: new Set(),
@@ -161,6 +165,9 @@ export interface Handlers {
   sendSelected(): void;
   trancheDraft(recipient: string, value: string): void;
   payTranche(recipient: string): void;
+  toggleAgain(recipient: string, on: boolean): void;
+  toggleAllAgain(on: boolean): void;
+  payChosen(): void;
   requestUnbind(recipient: string): void;
   cancelUnbind(recipient: string): void;
   confirmUnbind(recipient: string): void;
@@ -814,6 +821,20 @@ function selectedTotal(ui: Ui, state: OrgState): string | undefined {
 }
 const payLabel = (total: string | undefined) => (total ? fill(copy.paySelected, { total }) : copy.payIncomplete);
 
+const nextAmount = (ui: Ui, state: OrgState, recipient: string): string => ui.trancheDrafts[recipient] ?? sharedAmount(ui, state);
+const chosenAgain = (ui: Ui, state: OrgState) => byStatus(state, 'paid').filter((r) => ui.again.has(r.recipient));
+function chosenLabel(ui: Ui, state: OrgState): string {
+  const chosen = chosenAgain(ui, state);
+  const total = paymentTotal(chosen.map((r) => nextAmount(ui, state, r.recipient)));
+  return total ? fill(chosen.length === 1 ? copy.payChosen.one : copy.payChosen.other, { count: chosen.length, total }) : copy.payChosenNone;
+}
+
+/** The button for everyone chosen says what it pays while an amount is typed. */
+export function showChosen(ui: Ui, state: OrgState): void {
+  const button = document.getElementById('pay-chosen');
+  if (button) button.textContent = chosenLabel(ui, state);
+}
+
 /** Carry a typed amount to the button and to the people who get it, without a redraw. */
 export function showAmounts(ui: Ui, state: OrgState): void {
   const button = document.getElementById('send-selected');
@@ -828,10 +849,11 @@ export function showAmounts(ui: Ui, state: OrgState): void {
   put('default-amount', largeAmount(ui, state));
   for (const r of state.registrations) {
     put(idFor('amt', r.recipient), amountOf(ui, state, r.recipient));
-    put(idFor('tranche', r.recipient), ui.trancheDrafts[r.recipient] ?? sharedAmount(ui, state));
+    put(idFor('tranche', r.recipient), nextAmount(ui, state, r.recipient));
     const own = document.getElementById(idFor('own', r.recipient));
     if (own) showOwnAmount(own, ui, state, r.recipient);
   }
+  showChosen(ui, state);
 }
 
 function drawPay(vm: ViewModel, h: Handlers): HTMLElement {
@@ -1084,6 +1106,34 @@ function drawExport({ report }: Ui, h: Handlers): HTMLElement {
   return box;
 }
 
+function checkbox(id: string, checked: boolean, disabled: boolean, onChange: (on: boolean) => void): HTMLInputElement {
+  const box = el('input');
+  box.type = 'checkbox';
+  box.id = id;
+  box.checked = checked;
+  box.disabled = disabled;
+  box.addEventListener('change', () => onChange(box.checked));
+  return box;
+}
+
+/** The next payment for several people in one transaction. */
+function drawPayChosen(paid: readonly Registration[], vm: ViewModel, h: Handlers): HTMLElement {
+  const { ui } = vm;
+  const s = vm.state!;
+  const busy = writeBusy(ui, s);
+  const form = el('form', undefined, 'pay-chosen');
+  const all = el('label', undefined, 'check');
+  all.append(checkbox('again-all', paid.every((r) => ui.again.has(r.recipient)), busy, h.toggleAllAgain), el('span', copy.selectAll));
+  const submit = el('button', chosenLabel(ui, s));
+  submit.type = 'submit';
+  submit.id = 'pay-chosen';
+  submit.disabled = busy || !chosenAgain(ui, s).length;
+  form.append(all, submit);
+  submitOnce(form, h.payChosen);
+  if (ui.againError) form.append(para(ui.againError, 'alert', 'notice error'));
+  return form;
+}
+
 /** Everyone who was paid, each with the next payment one press away. What else is known of an only one goes to `beside`. */
 function drawPaid(vm: ViewModel, h: Handlers, shown: boolean, beside?: HTMLElement[]): HTMLElement | null {
   const { ui, config } = vm;
@@ -1096,13 +1146,18 @@ function drawPaid(vm: ViewModel, h: Handlers, shown: boolean, beside?: HTMLEleme
   const list = el('ul', undefined, 'paid-people');
   for (const r of paid) {
     const li = el('li');
-    const line = el('p', undefined, 'paid-line');
+    const line = paid.length > 1 ? el('label', undefined, 'check paid-line') : el('p', undefined, 'paid-line');
+    if (paid.length > 1) {
+      const box = checkbox(idFor('again', r.recipient), ui.again.has(r.recipient), writeBusy(ui, s), (on) => h.toggleAgain(r.recipient, on));
+      box.setAttribute('aria-label', fill(copy.select, { code: r.addressCode }));
+      line.append(box);
+    }
     line.append(el('strong', r.addressCode, 'code'), ' ', el('span', r.ref ?? ''));
     line.title = r.recipient;
     const busy = !!ui.rowBusy[r.recipient] || (!!s.pending && !ui.submitting);
     const form = el('form', undefined, 'tranche');
     const id = idFor('tranche', r.recipient);
-    const input = amountInput(ui.trancheDrafts[r.recipient] ?? sharedAmount(ui, s), (v) => h.trancheDraft(r.recipient, v));
+    const input = amountInput(nextAmount(ui, s, r.recipient), (v) => h.trancheDraft(r.recipient, v));
     input.id = id;
     input.disabled = busy;
     input.setAttribute('aria-label', fill(copy.nextAmount, { code: r.addressCode }));
@@ -1150,6 +1205,7 @@ function drawPaid(vm: ViewModel, h: Handlers, shown: boolean, beside?: HTMLEleme
     news ||= !!msg || busy || unbinding;
     list.append(li);
   }
+  if (paid.length > 1) parts.push(drawPayChosen(paid, vm, h));
   if (paid.length) parts.push(list);
   if (unbound.length) {
     const ul = el('ul', undefined, 'plain');

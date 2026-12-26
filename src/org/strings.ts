@@ -203,7 +203,10 @@ export const strings = {
     resultsTitle: 'What the payment did',
     batchProgress: 'Transaction {index} of {count}: {accounts}',
     batchSent: 'Transaction {index} of {count}: {accounts} opened',
+    againProgress: 'Transaction {index} of {count}: {people}',
+    againSent: 'Transaction {index} of {count}: {people} paid again',
     batchFailed: 'Transaction {index} of {count} failed. {text}',
+    peopleCount: { one: '{count} person', other: '{count} people' },
     accountCount: { one: '{count} account', other: '{count} accounts' },
     effectAccount: 'Account created',
     effectTrustline: 'USDC trustline created',
@@ -224,6 +227,8 @@ export const strings = {
     nextPerson: 'Next person',
     payAgainTitle: 'Pay again',
     nextTranche: 'Pay again',
+    payChosen: { one: 'Pay {count} person again: {total} USDC', other: 'Pay {count} people again: {total} USDC' },
+    payChosenNone: 'Pay the selected again',
     nextAmount: 'Next amount (USDC) for code {code}',
     noRecipientSignature: 'No signature needed from them.',
     paidRow: 'Code {code} · {ref} · {address}',
@@ -316,6 +321,11 @@ export function trancheCount(count: number): string {
 export function batchTitle(kind: 'progress' | 'sent', label: { index: number; count: number; size: number }): string {
   const accounts = fill(label.size === 1 ? copy.accountCount.one : copy.accountCount.other, { count: label.size });
   return fill(kind === 'sent' ? copy.batchSent : copy.batchProgress, { ...label, accounts });
+}
+
+export function againTitle(kind: 'progress' | 'sent', label: { index: number; count: number; size: number }): string {
+  const people = fill(label.size === 1 ? copy.peopleCount.one : copy.peopleCount.other, { count: label.size });
+  return fill(kind === 'sent' ? copy.againSent : copy.againProgress, { ...label, people });
 }
 
 export function setupTransactionsSummary(count: number): string {

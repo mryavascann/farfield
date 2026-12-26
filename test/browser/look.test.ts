@@ -725,7 +725,7 @@ describe('the organisation panel', () => {
     const cut: string[] = [];
     for (const width of [360, 390, 768, 1001, 1024, 1100, 1180, 1280, 1366, 1440, 1920]) {
       await open('org', width, 810);
-      for (const screen of ['pay-one', 'pay-practice', 'pay-three', 'paid', 'paid-practice']) {
+      for (const screen of ['pay-one', 'pay-practice', 'pay-three', 'paid', 'paid-practice', 'paid-chosen']) {
         await show(screen);
         for (const amount of ['37.42', '250', '118.75', '249.1234567']) {
           cut.push(...await page.run((text) => [...document.querySelectorAll<HTMLInputElement>('#default-amount, [id^="tranche-"]')].flatMap((input) => {

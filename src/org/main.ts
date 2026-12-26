@@ -26,9 +26,10 @@ import {
   readCounters,
   submitWrite,
   todaysPath,
-  verifyCredit,
+  verifyCredits,
   verifyOpenings,
   type OpeningItem,
+  type TrancheItem,
   type WriteRequest,
 } from './chain';
 import { readPanelConfig, type PanelConfig } from './config';
@@ -64,10 +65,10 @@ import {
   validityProblem,
 } from './model';
 import { countPayments, paymentReport, reportFileName } from './payment-report';
-import { batchTitle, copy, fill } from './strings';
+import { againTitle, batchTitle, copy, fill } from './strings';
 import { practicePhone } from './practice';
 import { PanelStorage } from './storage';
-import { drawPanel, initialUi, onlyOne, phonesTurn, resetBusy, screenOf, sharedAmount, showAmounts, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type Ui, type View } from './view';
+import { drawPanel, initialUi, onlyOne, phonesTurn, resetBusy, screenOf, sharedAmount, showAmounts, showChosen, showClaimHash, writeBusy, type Handlers, type OpeningEffects, type ResultBlock, type Ui, type View } from './view';
 
 const POLL_MS = 3_000;
 /** The second tap of a double tap comes within half a second. */
@@ -601,6 +602,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
 
   function clearSelection(recipient: string, resetComparison = true): void {
     ui.selected.delete(recipient);
+    ui.again.delete(recipient);
     delete ui.amountDrafts[recipient];
     delete ui.amountErrors[recipient];
     delete ui.accountStatus[recipient];
@@ -662,6 +664,8 @@ function start(root: HTMLElement, config: PanelConfig): void {
       for (const it of pending.items) {
         delete ui.claims[it.recipient];
         if (request.kind === 'opening') clearSelection(it.recipient, false);
+        // Whoever was just paid is not paid once more before somebody chooses them again.
+        ui.again.delete(it.recipient);
       }
       return pending.hash;
     });
@@ -803,7 +807,7 @@ function start(root: HTMLElement, config: PanelConfig): void {
         return;
       }
       const openings = chosen.map((r, i) => openingItem(r, items[i]!.amount));
-      await sendBatches(openings);
+      await sendBatches(openings, { request: (items) => ({ kind: 'opening', items }), title: batchTitle, check: checkEffects });
     } catch (e) {
       ui.selectionError = explain(e).text;
     } finally {
@@ -815,9 +819,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
     }
   }
 
-  async function sendBatches(openings: OpeningItem[]): Promise<void> {
-    const batches = splitBatches(openings);
-    const blocks: ResultBlock[] = batches.map((b, i) => ({ title: batchTitle('progress', { index: i + 1, count: batches.length, size: b.length }), rows: [] }));
+  /** One transaction after the other. The first that does not go through stops those after it. */
+  async function sendBatches<T>(all: T[], how: {
+    request(batch: T[]): WriteRequest; title: typeof batchTitle; check(block: ResultBlock, hash: string, batch: T[]): Promise<void>;
+  }): Promise<void> {
+    const batches = splitBatches(all);
+    const blocks: ResultBlock[] = batches.map((b, i) => ({ title: how.title('progress', { index: i + 1, count: batches.length, size: b.length }), rows: [] }));
     ui.results = blocks;
     render();
     const checks: Array<Promise<void>> = [];
@@ -825,14 +832,14 @@ function start(root: HTMLElement, config: PanelConfig): void {
       const block = blocks[i]!;
       const label = { index: i + 1, count: batches.length, size: batch.length };
       try {
-        const hash = await write({ kind: 'opening', items: batch });
-        block.title = batchTitle('sent', label);
+        const hash = await write(how.request(batch));
+        block.title = how.title('sent', label);
         block.hash = hash;
         block.checking = true;
         render();
         // "Paid" takes the place of the amount; in a small window its button stood further down.
         if (ui.view === 'pay' && !byStatus(state!, 'attested').length) window.scrollTo(0, 0);
-        checks.push(checkEffects(block, hash, batch));
+        checks.push(how.check(block, hash, batch));
       } catch (e) {
         const x = explain(e);
         block.title = e instanceof TxUnknownError ? copy.checkingEarlier :
@@ -862,6 +869,59 @@ function start(root: HTMLElement, config: PanelConfig): void {
     render();
   }
 
+  async function checkCredits(block: ResultBlock, hash: string, batch: readonly TrancheItem[]): Promise<void> {
+    const org = state!;
+    const credited = await verifyCredits(hash, batch).catch(() => false);
+    if (!current(org)) return;
+    if (!credited) block.error = fill(copy.effectsMissing, { problems: 'account_credited' });
+    block.checking = false;
+    render();
+  }
+
+  const trancheItem = (r: Registration, amount: bigint): TrancheItem =>
+    ({ recipient: r.recipient, claimId: r.claimId!, tranche: r.payments.at(-1)!.tranche, amount });
+
+  /** The next payment for everyone chosen, together. */
+  async function payChosen(): Promise<void> {
+    if (!state || !setupComplete(state) || writeBusy(ui, state) || !storage.current()) return;
+    const chosen = byStatus(state, 'paid').filter((r) => ui.again.has(r.recipient));
+    if (!chosen.length) return;
+    const amounts = chosen.map((r) => displayedAmount(r.recipient, 'tranche'));
+    ui.sending = true; // set before any await: a second click finds the panel busy
+    for (const r of chosen) {
+      ui.rowBusy[r.recipient] = true;
+      delete ui.rowMessages[r.recipient];
+    }
+    const ended = beginPayment();
+    ui.againError = undefined;
+    ui.results = [];
+    render();
+    try {
+      const f = await funds();
+      const problems = amounts.map((text) => checkTrancheAmount(text, f.usdc));
+      for (const [i, p] of problems.entries()) if (p) ui.rowMessages[chosen[i]!.recipient] = { text: amountText(p, f.usdc), kind: 'alert' };
+      if (problems.some((p) => p)) return;
+      const items = chosen.map((r, i) => trancheItem(r, toStroops(amounts[i]!)));
+      const total = items.reduce((sum, it) => sum + it.amount, 0n);
+      if (total > f.usdc) {
+        ui.againError = fill(copy.selectionUsdc, { total: displayUsdc(total), have: displayUsdc(f.usdc) });
+        return;
+      }
+      await sendBatches(items, { request: (batch) => ({ kind: 'tranche', items: batch }), title: againTitle, check: checkCredits });
+    } catch (e) {
+      ui.againError = explain(e).text;
+    } finally {
+      // Not when some of them have their money, nor while the outcome is open.
+      ui.notPaid = !state?.pending && !chosen.some((r) => !ui.again.has(r.recipient));
+      ui.sending = false;
+      for (const r of chosen) ui.rowBusy[r.recipient] = false;
+      ended();
+      void checkEarlier();
+      render();
+      void refresh();
+    }
+  }
+
   async function payTranche(recipient: string): Promise<void> {
     if (!state || unresolved() || ui.rowBusy[recipient] || !storage.current()) return;
     const reg = findRegistration(state, recipient);
@@ -882,12 +942,12 @@ function start(root: HTMLElement, config: PanelConfig): void {
         return;
       }
       const amount = toStroops(text);
-      const target = { recipient, claimId: reg.claimId, tranche: reg.payments.at(-1)!.tranche };
-      const hash = await write({ kind: 'tranche', target, amount });
-      const tranche = target.tranche + 1;
+      const item = trancheItem(reg, amount);
+      const hash = await write({ kind: 'tranche', items: [item] });
+      const tranche = item.tranche + 1;
       ui.rowMessages[recipient] = { text: fill(copy.trancheSent, { tranche, amount: displayUsdc(amount) }), kind: 'status', hash };
       render();
-      const credited = await verifyCredit(hash, recipient, amount).catch(() => false);
+      const credited = await verifyCredits(hash, [item]).catch(() => false);
       if (!current(org)) return;
       if (!credited) ui.rowMessages[recipient] = { text: fill(copy.effectsMissing, { problems: 'account_credited' }), kind: 'alert', hash };
     } catch (e) {
@@ -1164,7 +1224,18 @@ function start(root: HTMLElement, config: PanelConfig): void {
     sendSelected: () => void sendSelected(),
     trancheDraft(recipient, value) {
       ui.trancheDrafts[recipient] = value;
+      if (state) showChosen(ui, state);
     },
+    toggleAgain(recipient, on) {
+      if (on) ui.again.add(recipient);
+      else ui.again.delete(recipient);
+      render();
+    },
+    toggleAllAgain(on) {
+      ui.again = new Set(on && state ? byStatus(state, 'paid').map((r) => r.recipient) : []);
+      render();
+    },
+    payChosen: () => void payChosen(),
     payTranche: (r) => void payTranche(r),
     requestUnbind(r) {
       ui.unbindPending.add(r);

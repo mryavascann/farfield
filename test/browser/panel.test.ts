@@ -801,6 +801,33 @@ it('gives the organisation its payments as a file, a line for each, under the wa
   expect([...panel.errors, ...browser.refused]).toEqual([]);
 });
 
+it('pays two people again with one transaction, however often the button is pressed', async () => {
+  let { state } = await withRegistration(organisation());
+  ({ state } = await withRegistration(state));
+  await openPanel(state);
+  for (const next of [copy.approveTitle, copy.payTitle.other]) {
+    await panel.click({ text: copy.attest });
+    await until(async () => await title() === next, next);
+    await settled();
+  }
+  await panel.click({ selector: '#send-selected' });
+  await until(async () => await title() === copy.paidTitle && !(await people()).pending, 'the first payments');
+  await settled();
+  const button = () => panel.run(() => { const b = document.querySelector<HTMLButtonElement>('#pay-chosen')!; return { text: b.innerText, off: b.disabled }; });
+  await until(() => panel.run(() => !document.querySelector<HTMLInputElement>('#again-all')!.disabled), 'the panel to be free again');
+  expect(await button()).toEqual({ text: copy.payChosenNone, off: true });
+  await panel.click({ selector: '#again-all' });
+  expect(await button()).toEqual({ text: fill(copy.payChosen.other, { count: 2, total: '74.84' }), off: false });
+  await panel.doubleClick({ selector: '#pay-chosen' });
+  await until(async () => (await people()).payments === 4 && !(await people()).pending, 'both second payments');
+  const hashes = await panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).registrations.map((r) => r.payments.map((x) => x.hash)), STORAGE_KEY);
+  expect(hashes[0], 'both in the same two transactions').toEqual(hashes[1]);
+  expect(new Set(hashes[0]).size).toBe(2);
+  await panel.waitText('Transaction 1 of 1: 2 people paid again');
+  expect(await button()).toEqual({ text: copy.payChosenNone, off: true });
+  expect(await panel.run(drawnByMistake)).toEqual([]);
+});
+
 it('never writes over a key that another tab saved in the meantime', async () => {
   const tab = browser.pages[0]!;
   await tab.goto(`${origin}/blank`);
