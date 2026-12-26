@@ -1,20 +1,40 @@
 name: Repeat the tests
 
-# Only on its own branch: the same tests many times over, on idle and on busy machines, to find those that depend on speed.
+# Only on its own branch: the same tests many times over. A run that fails is red.
 on:
   push:
     branches: [browser-test-runs]
   workflow_dispatch:
 
 jobs:
-  measure:
-    name: ${{ matrix.machine }} ${{ matrix.run }}
+  as-in-ci:
+    name: as in CI ${{ matrix.run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        machine: [idle, busy]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Unit tests, in another order each time
+        run: npx vitest run --sequence.shuffle --sequence.seed=${{ matrix.run }}
+      - name: Browser tests
+        if: ${{ !cancelled() }}
+        run: npm run test:browser
+
+  busy-without-network:
+    name: busy, without a network ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
         run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
@@ -24,15 +44,13 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Keep every core busy
-        if: matrix.machine == 'busy'
         run: for i in $(seq "$(nproc)"); do nohup yes > /dev/null 2>&1 & done
-      - name: Unit tests, in another order each time
-        run: npx vitest run --sequence.shuffle --sequence.seed=${{ matrix.run }} 2>&1 | tee unit.txt | tail -60 || true
+      - name: Unit tests
+        run: >
+          sudo --preserve-env=PATH,CI unshare --net bash -c 'ip link set lo up && ! curl -s -m 5 https://github.com > /dev/null
+          && exec setpriv --reuid=runner --regid=runner --init-groups env HOME=/home/runner PATH="$PATH" npx vitest run'
       - name: Browser tests
-        run: npm run test:browser 2>&1 | tee browser.txt | tail -400 || true
-      - name: What failed
-        run: |
-          for log in unit.txt browser.txt; do
-            echo "== $log"
-            sed 's/\x1b\[[0-9;]*m//g' $log | grep -E '^ FAIL|^(Assertion)?Error:|^TypeError:|^ +(Tests|Duration) ' || true
-          done
+        if: ${{ !cancelled() }}
+        run: >
+          sudo --preserve-env=PATH,CI unshare --net bash -c 'ip link set lo up
+          && exec setpriv --reuid=runner --regid=runner --init-groups env HOME=/home/runner PATH="$PATH" npm run test:browser'
