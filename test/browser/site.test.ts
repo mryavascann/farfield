@@ -17,7 +17,7 @@ import { STEPS } from '../../src/site/visit';
 import { audit, ring } from './audit';
 import { launch, until, type Browser, type Page } from './chrome';
 
-declare global { interface Window { blocked: string[]; seen: { step: number; at: number }[] } }
+declare global { interface Window { blocked: string[]; seen: { step: number; at: number; by: number }[]; stir: { at: number; turned: number; by: number }; shown(): Promise<void> } }
 
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webp': 'image/webp', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm' };
 /** What is pressed to go on from each step. */
@@ -54,7 +54,23 @@ beforeAll(async () => {
   page = browser.pages[0]!;
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.blocked = [];
-    addEventListener('securitypolicyviolation', (event) => window.blocked.push(event.violatedDirective + ' ' + event.blockedURI));` });
+    addEventListener('securitypolicyviolation', (event) => window.blocked.push(event.violatedDirective + ' ' + event.blockedURI));
+    // When the page was last touched or moved, how far the wheel has turned in it, and when its last turn was made.
+    window.stir = { at: 0, turned: 0, by: 0 };
+    for (const type of ['wheel', 'touchstart', 'touchmove', 'touchend', 'keydown', 'click', 'scroll', 'resize']) addEventListener(type, (event) => {
+      const now = () => { stir.at = performance.now(); };
+      if (type === 'wheel') Object.assign(stir, { turned: stir.turned + event.deltaY, by: event.timeStamp });
+      now();
+      setTimeout(now);
+    }, { capture: true, passive: true });
+    // The next recorded screen is in its frame, and at its place there.
+    window.shown = async () => {
+      const inside = () => document.querySelector('#screen').contentDocument;
+      while (inside()?.readyState !== 'complete' || !inside().body?.childElementCount || inside().read) await new Promise((resolve) => setTimeout(resolve, 20));
+      inside().read = true;
+      await inside().fonts.ready;
+      for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+    };` });
 });
 
 afterAll(async () => {
@@ -83,7 +99,7 @@ async function open(width = 1440, height = 900, name = 'index.html', scale = 1):
   await page.run(async () => { await document.fonts.ready; });
 }
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms: number) => page.wait(ms);
 const live = () => page.run(() => document.querySelector('#visit')!.classList.contains('live'));
 const step = () => page.run(() => Number(document.querySelector<HTMLElement>('.stage')!.dataset.step));
 /** Whether the page has moved within the last few frames. */
@@ -93,21 +109,28 @@ const moving = () => page.run(async () => {
   return scrollY !== before;
 });
 const waitStep = async (index: number) => {
-  await until(async () => (await step()) === index && !(await moving()), `step ${index + 1}, “${SCENES[index]}”`, 6_000);
+  await until(async () => (await step()) === index && !(await moving()), `step ${index + 1}, “${SCENES[index]}”`);
 };
+/** Nothing has touched or moved the page for so long by its own clock, and everything in it has come to its place. */
+const rest = (ms: number) => page.run(async (time) => {
+  const left = () => window.stir.at + time - performance.now();
+  const moves = () => document.getAnimations().some((one) => one instanceof CSSTransition && one.playState === 'running');
+  while (left() > 0 || moves()) await new Promise((resolve) => setTimeout(resolve, Math.max(20, left())));
+  for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+}, ms);
 /** The scene has come and may be left again. */
-const settled = () => pause(MOVE + READ + QUIET + 60);
+const settled = () => rest(MOVE + READ + QUIET + 60);
 /** Go straight to a step, as its part of the line does, and wait until it is drawn. */
 const goTo = async (index: number) => {
   await page.run((at) => document.querySelectorAll<HTMLElement>('.parts a')[at]!.click(), index);
   await waitStep(index);
-  await pause(650);
+  await rest(650);
 };
 /** Note every step the page shows from now on, and when. */
 const watchSteps = () => page.run(() => {
   const stage = document.querySelector<HTMLElement>('.stage')!;
   window.seen = [];
-  new MutationObserver(() => window.seen.push({ step: Number(stage.dataset.step), at: performance.now() }))
+  new MutationObserver(() => window.seen.push({ step: Number(stage.dataset.step), at: performance.now(), by: window.stir.by }))
     .observe(stage, { attributes: true, attributeFilter: ['data-step'] });
 });
 const seen = () => page.run(() => window.seen.map((item) => item.step));
@@ -122,9 +145,7 @@ const point = async (selector: string, times = 1) => {
     }
     return null;
   }, selector), `${selector} in view`);
-  for (let clickCount = 1; clickCount <= times; clickCount++) {
-    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount });
-  }
+  await page.press(at, times);
 };
 /** Where the two doors are in the window: the heading's distance from the bar, what is below the links, and the page's place. */
 const doors = () => page.run(() => {
@@ -147,24 +168,35 @@ const press = async (key: string, code = key, windowsVirtualKeyCode = 13, text?:
 };
 const enter = () => press('Enter', 'Enter', 13, '\r');
 const tab = () => press('Tab', 'Tab', 9);
-/** Real turns of the wheel over the middle of the page, one every `every` milliseconds. */
-const wheel = async (turns: number[], every = 16) => {
+/**
+ * Real turns of the wheel over the middle of the page, one every `every` milliseconds, until it is `enough`. Each says
+ * when it was made, as a hand would, so a busy machine that brings them late does not make another movement of them.
+ */
+const wheel = async (turns: readonly number[], every = 16, enough?: () => Promise<boolean>) => {
+  const turned = () => page.run(() => window.stir.turned);
+  const [before, start] = [await turned(), Date.now()];
   const sent: Promise<unknown>[] = [];
-  for (const deltaY of turns) {
-    sent.push(page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 300, y: 300, deltaX: 0, deltaY }));
-    await pause(every);
+  let far = 0;
+  for (const [i, deltaY] of turns.entries()) {
+    if (await enough?.()) break;
+    sent.push(page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 300, y: 300, deltaX: 0, deltaY, timestamp: (start + i * every) / 1000 }));
+    far += deltaY;
+    await new Promise((resolve) => setTimeout(resolve, start + (i + 1) * every - Date.now()));
   }
   await Promise.all(sent);
+  // The browser has taken them all before the page gets the last one.
+  await until(async () => Math.abs(await turned() - before - far) < 1, 'every turn of the wheel on the page');
 };
 /** One finger over the screen of a phone, from one height to another. */
 const swipe = async (from: number, to: number, x = 195) => {
-  const at = (y: number) => [{ x, y }];
-  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from) });
+  const start = Date.now();
+  const send = (type: string, i: number, y?: number) => page.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y }], timestamp: (start + i * 30) / 1000 });
+  await send('touchStart', 0, from);
   for (let i = 1; i <= 12; i++) {
-    await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from + ((to - from) * i) / 12) });
-    await pause(12);
+    await new Promise((resolve) => setTimeout(resolve, start + i * 30 - Date.now()));
+    await send('touchMove', i, from + ((to - from) * i) / 12);
   }
-  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await send('touchEnd', 13);
 };
 const touch = (enabled: boolean) => page.send('Emulation.setTouchEmulationEnabled', { enabled, ...(enabled && { maxTouchPoints: 5 }) });
 /** What a touchpad sends after a hard throw: a strong start, then a long tail that dies away. */
@@ -188,7 +220,7 @@ it('draws the table at its size in every window, also after the window was turne
       for (const each of scales) expect(each / scale, `${width} × ${height}`).toBeCloseTo(1, 2);
     }
   }
-}, 60_000);
+});
 
 describe('one movement is one step', () => {
   it.each<[string, number[], number]>([
@@ -222,17 +254,12 @@ describe('one movement is one step', () => {
   it('goes on through the whole story to the doors while the wheel keeps turning, one step after the other', async () => {
     await open(1440, 900);
     await watchSteps();
-    let turning = true;
-    const hand = (async () => { while (turning) await wheel([100], 60); })();
-    try {
-      await until(async () => (await doors()).heading < 60, 'the two doors', 20_000);
-    } finally {
-      turning = false;
-      await hand;
-    }
+    await wheel(Array<number>(600).fill(100), 60, async () => (await doors()).heading < 60);
+    expect((await doors()).heading, 'the two doors').toBeLessThan(60);
     const times = await page.run(() => window.seen);
     expect(times.map((item) => item.step)).toEqual([1, 2, 3, 4, 5, 6]);
-    for (const [index, { at }] of times.entries()) if (index) expect(at - times[index - 1]!.at).toBeGreaterThanOrEqual(AGAIN - 40);
+    // By the turns themselves: how late each of them reached the page says nothing about the story.
+    for (const [index, { by }] of times.entries()) if (index) expect(by - times[index - 1]!.by).toBeGreaterThanOrEqual(AGAIN - 1);
     await settled();
     expect((await doors()).heading).toBeGreaterThanOrEqual(12);
   });
@@ -371,6 +398,8 @@ describe('one movement is one step', () => {
       for (let i = 0; i < 16 && !(await there()); i++) {
         await swipe(from, to);
         await pause(260);
+        // A throw into one that still runs would go several times as far.
+        await until(async () => !(await moving()), 'the page to run out');
         places.push(await top());
       }
       expect(await there(), places.join(', ')).toBe(true);
@@ -1288,11 +1317,10 @@ describe('every window', () => {
       const frame = document.querySelector<HTMLIFrameElement>('#screen')!;
       const next = document.querySelector<HTMLButtonElement>('#next')!;
       const seen: { page: number; screen: number }[] = [];
+      await window.shown();
       while (!next.disabled) {
-        const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
         next.click();
-        await loaded;
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await window.shown();
         seen.push({ page: Math.round(scrollY), screen: Math.round(frame.contentWindow!.scrollY) });
       }
       return seen;
@@ -1372,7 +1400,7 @@ describe('the recorded screens', () => {
     for (let step = 1; step < 8; step++) {
       expect(await count()).toBe(`Step ${step} of 8`);
       // The screen is loaded and has moved to what the step is about.
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      await page.run(() => window.shown());
       const at = await button();
       if (at) {
         await press(at.x, at.y);
@@ -1381,9 +1409,10 @@ describe('the recorded screens', () => {
     }
     expect(pressed).toEqual(expect.arrayContaining([2, 4]));
     // The last one has nowhere to go.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    await page.run(() => window.shown());
     const last = await button();
     if (last) await press(last.x, last.y);
+    await pause(300);
     expect(await count()).toBe('Step 8 of 8');
   });
 
@@ -1395,7 +1424,7 @@ describe('the recorded screens', () => {
       const frame = document.querySelector<HTMLIFrameElement>('#screen')!;
       const [previous, next] = ['#previous', '#next'].map((id) => document.querySelector<HTMLButtonElement>(id)!);
       for (const [index, step] of steps.entries()) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        await window.shown();
         const [view, inside] = [frame.contentWindow!, frame.contentDocument!];
         const name = `step ${index + 1}`;
         for (const button of [previous!, next!]) if (button.getBoundingClientRect().bottom > innerHeight) problems.push(`${name}: ${button.textContent} is below the window`);
@@ -1432,7 +1461,7 @@ describe('the recorded screens', () => {
 describe('what is downloaded', () => {
   const images = () => [...new Set(served.filter((name) => name.startsWith('img/')).map((name) => name.slice(4)))].sort();
   const size = async (names: string[]) => (await Promise.all([...new Set(names)].map((name) => readFile(join(folder, name))))).reduce((sum, body) => sum + body.length, 0);
-  const settle = async () => { for (let before = -1; before !== served.length;) { before = served.length; await new Promise((resolve) => setTimeout(resolve, 700)); } };
+  const settle = async () => { for (let before = -1; before !== served.length;) { before = served.length; await pause(700); } };
 
   it('stays small on a phone: under 0.9 MB for the story, and no photograph for a large screen', async () => {
     served = [];
@@ -1446,9 +1475,10 @@ describe('what is downloaded', () => {
     await page.run(async () => {
       for (let top = 0; top < document.documentElement.scrollHeight; top += innerHeight / 2) {
         scrollTo({ top, behavior: 'instant' });
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
       }
     });
+    await until(() => images().length >= PHONE_IMAGES.length, 'the photographs below the story').catch(() => undefined);
     await settle();
     expect(images()).toEqual([...PHONE_IMAGES].sort());
     served = [];
@@ -1482,7 +1512,7 @@ it('opens the built files under the address of the site, its service worker incl
     const [tab] = own.pages;
     await tab!.goto('https://www.farfield.cash/recipient.html');
     // It is active only when it has kept every file of its list.
-    await until(() => tab!.run(async () => (await navigator.serviceWorker.getRegistrations()).some(({ active }) => active)), 'the service worker of the files', 20_000);
+    await until(() => tab!.run(async () => (await navigator.serviceWorker.getRegistrations()).some(({ active }) => active)), 'the service worker of the files');
     expect(await tab!.run(() => [isSecureContext, location.host])).toEqual([true, 'www.farfield.cash']);
     expect(asked).toEqual(expect.arrayContaining(['recipient.html', 'sw.js']));
   } finally { await own.close(); }

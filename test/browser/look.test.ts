@@ -170,7 +170,7 @@ describe('the keyboard', () => {
       expect([...reached].filter(([, visible]) => !visible).map(([control]) => control), `${screen}: no visible focus`).toEqual([]);
       expect(reached.size, `${screen}: controls reached`).toBe(controls);
     }
-  }, 120_000);
+  });
 });
 
 /** The fonts that really drew the text of the first match. */
@@ -641,7 +641,7 @@ describe('the organisation panel', () => {
         await show(screen);
         await page.run(() => document.querySelector('.primary:not(:disabled)')!.scrollIntoView({ block: 'nearest' }));
         await until(async () => !(await touched()).includes('no pointer'), `${screen}: the pointer`);
-        await until(async () => !(await touched()).length, 'a free place', 1_000).catch(() => undefined);
+        await until(async () => !(await touched()).length, 'a free place').catch(() => undefined);
         const found = await touched();
         if (found.length) wrong[`${screen} ${width}`] = found;
       }

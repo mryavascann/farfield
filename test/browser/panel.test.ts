@@ -116,15 +116,31 @@ function whereToPress(phone: string) {
   };
 }
 /** The pointer comes to a button once it has stopped moving; then it is the only one, on the one yellow button. */
-async function pressHere(page: number, phone: number, main: string[], timeout = 5_000): Promise<void> {
+async function pressHere(page: number, phone: number, main: string[]): Promise<void> {
   const want = { pointers: { page, phone }, main };
   const now = () => panel.run(whereToPress, PHONE);
-  await until(async () => JSON.stringify(await now()) === JSON.stringify(want), JSON.stringify(want), timeout).catch(() => undefined);
+  await until(async () => JSON.stringify(await now()) === JSON.stringify(want), JSON.stringify(want)).catch(() => undefined);
   expect(await now()).toEqual(want);
 }
 const title = () => panel.run(() => document.querySelector('.panel-sheet h2')!.textContent);
 const inPhone = () => panel.run((frame) => document.querySelector<HTMLIFrameElement>(frame)?.contentDocument?.body?.innerText ?? '', PHONE);
 const phoneShows = (text: string, timeout?: number) => until(async () => (await inPhone()).includes(text), `“${text}” on the practice phone`, timeout);
+
+/**
+ * The backup card is written out until its picture is drawn, and the box under it moves up then: tick it when the
+ * card has come to rest, and go on.
+ */
+async function saveCard(page: Page, frame?: string): Promise<void> {
+  const box = () => page.run((selector) => {
+    const inside = selector ? document.querySelector<HTMLIFrameElement>(selector)?.contentDocument : document;
+    const picture = inside?.querySelector<HTMLImageElement>('.backup-card.pictured > img');
+    return { drawn: !!picture?.complete && picture.naturalWidth > 0, ticked: !!inside?.querySelector<HTMLInputElement>('.confirm-check input')?.checked };
+  }, frame ?? null);
+  await until(async () => (await box()).drawn, 'the picture of the backup card, which is there as text');
+  await page.click({ selector: '.confirm-check', ...(frame && { frame }) });
+  await until(async () => (await box()).ticked, 'the tick in the box');
+  await page.click({ text: words.continue, ...(frame && { frame }) });
+}
 
 beforeEach(() => {
   browser.refused.length = 0;
@@ -165,6 +181,37 @@ it('begins at the first step for whoever comes from the end of the demo, also wh
   expect(await title()).toBe(copy.startTitle.join(' '));
 });
 
+/**
+ * A screen that has just come takes no press at first. However late a busy machine brings the next press, for the page
+ * no more than `ms` have passed: a timer for longer than that waits until it is let go.
+ */
+async function holdTimers(ms: number): Promise<() => Promise<unknown>> {
+  await panel.run((ms) => {
+    const [start, stop] = [window.setTimeout, window.clearTimeout] as [(run: TimerHandler, delay?: number) => number, (id?: number) => void];
+    const [held, now] = [new Map<number, () => void>(), new Map<number, number>()];
+    let holding = true;
+    Object.assign(window, {
+      setTimeout: (run: TimerHandler, delay = 0) => {
+        const id = start(run, delay);
+        if (!holding || delay <= ms) return id;
+        stop(id);
+        held.set(id, () => now.set(id, start(run, delay - ms)));
+        return id;
+      },
+      clearTimeout: (id: number) => {
+        held.delete(id);
+        stop(now.get(id) ?? id);
+      },
+      letGo: () => {
+        holding = false;
+        for (const go of held.values()) go();
+        held.clear();
+      },
+    });
+  }, ms);
+  return () => panel.run(() => (window as unknown as { letGo(): void }).letGo());
+}
+
 it('approves one person per decision, not per double click or held key', async () => {
   let state = organisation();
   const people: string[] = [];
@@ -183,15 +230,18 @@ it('approves one person per decision, not per double click or held key', async (
   expect(await approved()).toBe(0);
 
   await panel.click({ selector: `#attest-${people[0]}` });
-  expect(await approved()).toBe(1);
+  await until(async () => await approved() === 1, 'the first approval');
   // The next person comes to the front, and their button lands where this one was.
   expect(await inFront()).toBe(`card-${people[1]}`);
+  await settled();
+  const letGo = await holdTimers(400);
   await panel.doubleClick({ selector: `#attest-${people[1]}` });
   expect(await approved()).toBe(2);
   expect(await inFront()).toBe(`card-${people[2]}`);
   await panel.run((id) => document.getElementById(id)!.focus(), `ref-${people[2]}`);
   await panel.holdEnter(1);
   expect(await approved(), 'a key is held back like a finger').toBe(2);
+  await letGo();
   await settled();
   await panel.holdEnter(5);
   expect(await approved()).toBe(3);
@@ -205,7 +255,6 @@ const people = () => panel.run((key) => {
 }, STORAGE_KEY);
 /** A screen that has just come takes no press at first. */
 const settled = () => until(() => panel.run(() => !document.querySelector('.settling')), 'the screen to take a press');
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('the second tap of a double tap', () => {
   const middle = (selector: string) => panel.run((s) => {
@@ -222,9 +271,11 @@ describe('the second tap of a double tap', () => {
   /** Two real taps on one spot. Slower than a double click, which the browser itself counts as one. */
   const tapTwice = async (selector: string) => {
     const at = await middle(selector);
+    const letGo = await holdTimers(400);
     await tap(at);
-    await pause(400);
+    await panel.wait(400);
     await tap(at);
+    await letGo();
   };
   /** The same press again 400 ms after `next` came, whatever lies where; a key on a button makes such a click as well. */
   const pressAgainOn = (next: string) => panel.run((selector) => {
@@ -240,7 +291,7 @@ describe('the second tap of a double tap', () => {
     });
     seen.observe(document.body, { childList: true, subtree: true });
   }, next);
-  const pressed = () => until(() => panel.run(() => (window as unknown as { pressed: number }).pressed === 1), 'the second press', 20_000);
+  const pressed = () => until(() => panel.run(() => (window as unknown as { pressed: number }).pressed === 1), 'the second press');
 
   beforeEach(async () => {
     await openPanel(null);
@@ -259,11 +310,11 @@ describe('the second tap of a double tap', () => {
     await until(() => panel.run((id) => document.getElementById(id)?.getClientRects().length, `attest-${recipient}`), 'Approve');
     await tapTwice(`#attest-${recipient}`);
     expect(await title()).toBe(copy.payTitle.one);
-    await pause(1_000);
+    await panel.wait(1_000);
     expect(await people()).toEqual({ status: ['attested'], payments: 0, pending: false });
     // The next press counts again.
     await tap(await middle('#send-selected'));
-    await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+    await until(async () => await title() === copy.paidTitle, 'the payment');
     expect((await people()).payments).toBe(1);
   });
 
@@ -274,7 +325,7 @@ describe('the second tap of a double tap', () => {
     await openPanel(two.state);
     await until(() => panel.run((id) => document.getElementById(id)?.getClientRects().length, `attest-${one.recipient}`), 'Approve');
     await tapTwice(`#attest-${one.recipient}`);
-    await pause(1_000);
+    await panel.wait(1_000);
     expect((await people()).status).toEqual(['attested', 'received']);
     expect(await panel.run(() => document.querySelector('.person')!.id)).toBe(`card-${two.recipient}`);
   });
@@ -285,7 +336,7 @@ describe('the second tap of a double tap', () => {
     await pressAgainOn(next);
     await panel.click({ selector: '#send-selected' });
     await pressed();
-    await pause(300);
+    await panel.wait(300);
     expect(await title()).toBe(copy.paidTitle);
     expect(await people()).toEqual({ status: ['paid'], payments: 1, pending: false });
   });
@@ -311,7 +362,7 @@ describe('the second tap of a double tap', () => {
       document.getElementById('step-pay')!.click();
       document.getElementById('send-selected')!.click();
     });
-    await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+    await until(async () => await title() === copy.paidTitle, 'the payment');
   });
 });
 
@@ -324,9 +375,7 @@ it('leads one person with two tabs from the registration to the comparison, and 
   const recipient = await browser.page('/recipient.html');
   await recipient.click({ text: words.createKey });
   await until(() => recipient.run(() => !!document.querySelector('.backup-card')), 'the backup card: the press on “Create my key” did nothing');
-  await until(() => recipient.run(() => (document.querySelector<HTMLImageElement>('.backup-card > img')?.naturalWidth ?? 0) > 0), 'the picture of the backup card, which is there as text');
-  await recipient.click({ selector: '.confirm-check' });
-  await recipient.click({ text: words.continue });
+  await saveCard(recipient);
   await recipient.click({ text: words.sendToPanel });
   await recipient.waitText('The organisation panel has your registration');
   await recipient.waitText(words.registerAnother);
@@ -339,14 +388,14 @@ it('leads one person with two tabs from the registration to the comparison, and 
 
   // The panel went on by itself, to the code that is on their phone.
   await panel.front();
-  expect(await title()).toBe(copy.approveTitle);
+  await until(async () => await title() === copy.approveTitle, 'the step after registering');
   expect(await panel.run(() => document.querySelector<HTMLElement>('.ask-code')!.innerText)).toBe(code.match(/\d{4}/)?.[0] ?? code);
   expect(await panel.run((id) => (document.getElementById(id) as HTMLInputElement).value, `ref-${address}`)).toBe('HH-0001');
   expect(await panel.run(drawnByMistake)).toEqual([]);
   await pressHere(1, 0, [copy.attest]);
   await panel.click({ text: copy.attest });
 
-  expect(await title()).toBe(copy.payTitle.one);
+  await until(async () => await title() === copy.payTitle.one, 'the step after approving');
   expect(await panel.run(() => document.activeElement!.id)).toBe('pay-title');
   await pressHere(1, 0, [fill(copy.paySelected, { total: '37.42' })]);
   await panel.click({ text: copy.compareLink });
@@ -415,8 +464,7 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   await pressHere(0, 1, []);
   await panel.click({ text: words.createKey, frame: PHONE });
   await phoneShows(words.backupTitle);
-  await panel.click({ selector: '.confirm-check', frame: PHONE });
-  await panel.click({ text: words.continue, frame: PHONE });
+  await saveCard(panel, PHONE);
   await panel.click({ text: words.sendToPanel, frame: PHONE });
 
   // Their code is on both screens. The signature waits for the contract; the page says how long.
@@ -426,16 +474,16 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   await pressHere(0, 0, []);
   expect(await panel.text()).toContain(copy.opensItself);
   closing = true;
-  await pressHere(1, 0, [copy.attest], 20_000);
+  await pressHere(1, 0, [copy.attest]);
   await panel.click({ text: copy.attest });
 
   const pay = fill(copy.paySelected, { total: '37.42' });
-  await pressHere(1, 0, [pay], 20_000);
+  await pressHere(1, 0, [pay]);
   await panel.click({ text: pay });
-  await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+  await until(async () => await title() === copy.paidTitle, 'the payment');
   expect(panel.clicks - before, 'presses from the first visit to the first payment').toBe(8);
   expect(await panel.run(() => document.querySelector<HTMLElement>('.paid-done')!.innerText)).toContain('37.42 USDC');
-  await phoneShows('37.42 USDC', 20_000);
+  await phoneShows('37.42 USDC');
   await panel.waitText(copy.nextPerson);
   await pressHere(1, 0, [copy.nextPerson]);
 
@@ -443,8 +491,8 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   const recipient = await panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).registrations[0]!.recipient, STORAGE_KEY);
   await panel.type(`#tranche-${recipient}`, '5');
   await panel.click({ selector: `#pay-${recipient}` });
-  await panel.waitText(fill(copy.trancheSent, { tranche: '2', amount: displayUsdc(50_000_000n) }), 20_000);
-  await phoneShows('42.42 USDC', 40_000);
+  await panel.waitText(fill(copy.trancheSent, { tranche: '2', amount: displayUsdc(50_000_000n) }));
+  await phoneShows('42.42 USDC');
 
   // Its screen goes on under the edge of the phone, and says so until the end is reached. The top strip stays free.
   const edge = () => panel.run((selector) => {
@@ -464,7 +512,7 @@ it('takes a first visitor from Start to a paid person in one tab, with the pract
   await pressHere(1, 0, [copy.scan]);
   expect(await panel.run(() => (window as unknown as { most: number }).most)).toBe(1);
   expect([...panel.errors, ...browser.refused]).toEqual([]);
-}, 120_000);
+});
 
 it('takes the pointer away while the menu is open over it', async () => {
   await openPanel(organisation());
@@ -473,7 +521,7 @@ it('takes the pointer away while the menu is open over it', async () => {
   await pressHere(0, 0, [copy.practiceOpen]);
   await panel.click({ selector: '#menu > summary' });
   await pressHere(1, 0, [copy.practiceOpen]);
-}, 60_000);
+});
 
 it('goes from the practice phone to a real one, and lets the backup card be read large in between', async () => {
   await openPanel(organisation());
@@ -515,12 +563,11 @@ it('goes from the practice phone to a real one, and lets the backup card be read
   await until(async () => !await large(), 'the card to close');
   await phoneShows(words.backupTitle);
 
-  await panel.click({ selector: '.confirm-check', frame: PHONE });
-  await panel.click({ text: words.continue, frame: PHONE });
+  await saveCard(panel, PHONE);
   await panel.click({ text: words.sendToPanel, frame: PHONE });
   await panel.click({ text: copy.attest });
   await panel.click({ text: fill(copy.paySelected, { total: '37.42' }) });
-  await until(async () => await title() === copy.paidTitle, 'the payment', 20_000);
+  await until(async () => await title() === copy.paidTitle, 'the payment');
   await panel.waitText(copy.appItself);
   await panel.click({ text: copy.realPhone });
   await until(async () => await title() === copy.registerTitle, 'the code for a real phone');
@@ -528,7 +575,7 @@ it('goes from the practice phone to a real one, and lets the backup card be read
   await until(() => panel.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code');
   await pressHere(1, 0, [copy.scan]);
   expect([...panel.errors, ...browser.refused]).toEqual([]);
-}, 90_000);
+});
 
 it.each(['no-preference', 'reduce'])('moves the practice phone from the middle to the side without starting its page over (motion: %s)', async (motion) => {
   await openPanel(organisation());
@@ -539,16 +586,20 @@ it.each(['no-preference', 'reduce'])('moves the practice phone from the middle t
     await phoneShows(words.createKey);
     await panel.click({ text: words.createKey, frame: PHONE });
     await phoneShows(words.backupTitle);
-    await panel.click({ selector: '.confirm-check', frame: PHONE });
-    await panel.click({ text: words.continue, frame: PHONE });
+    await saveCard(panel, PHONE);
     await phoneShows(words.sendToPanel);
     // Something only the page that is open now knows, and every place the phone is seen at.
     await panel.run((selector) => {
       const frame = document.querySelector<HTMLIFrameElement>(selector)!;
-      const watch = { frame, loads: 0, seen: [] as string[] };
+      const watch = { frame, loads: 0, seen: [] as string[], ways: [] as { ms: unknown; from: string; to: string }[] };
       Object.assign(window, { watch });
       Object.assign(frame.contentWindow!, { kept: 'in memory' });
       frame.addEventListener('load', () => { watch.loads++; });
+      frame.addEventListener('transitionrun', ({ propertyName }) => {
+        const way = frame.getAnimations().find((one) => propertyName === 'width' && (one as CSSTransition).transitionProperty === propertyName);
+        const [from, to] = way ? (way.effect as KeyframeEffect).getKeyframes() : [];
+        if (way) watch.ways.push({ ms: way.effect!.getTiming().duration, from: String(from!.width), to: String(to!.width) });
+      });
       const look = () => {
         const { left, width } = frame.getBoundingClientRect();
         const at = `${Math.round(left)} ${Math.round(width)}`;
@@ -558,10 +609,10 @@ it.each(['no-preference', 'reduce'])('moves the practice phone from the middle t
       look();
     }, PHONE);
     const now = () => panel.run((selector) => {
-      const { watch } = window as unknown as { watch: { frame: HTMLIFrameElement; loads: number; seen: string[] } };
+      const { watch } = window as unknown as { watch: { frame: HTMLIFrameElement; loads: number; seen: string[]; ways: { ms: unknown; from: string; to: string }[] } };
       return {
         same: document.querySelector(selector) === watch.frame, loads: watch.loads, kept: (watch.frame.contentWindow as unknown as { kept?: string }).kept,
-        places: watch.seen.length, width: watch.frame.offsetWidth, middle: watch.frame.getBoundingClientRect().left + watch.frame.offsetWidth / 2,
+        places: watch.seen.length, ways: watch.ways, width: watch.frame.offsetWidth, middle: watch.frame.getBoundingClientRect().left + watch.frame.offsetWidth / 2,
       };
     }, PHONE);
     const large = await now();
@@ -570,12 +621,15 @@ it.each(['no-preference', 'reduce'])('moves the practice phone from the middle t
 
     await panel.click({ text: words.sendToPanel, frame: PHONE });
     await until(async () => await title() === copy.approveTitle, 'the step after registering');
-    await until(async () => (await now()).width === 372, 'the phone in its column', 3_000);
+    await until(async () => (await now()).width === 372, 'the phone in its column');
     const small = await now();
     expect(small).toMatchObject({ same: true, loads: 0, kept: 'in memory' });
     expect(small.middle).toBeGreaterThan(1100);
-    if (motion === 'reduce') expect(small.places, 'one step').toBe(2);
-    else expect(small.places, 'a way between').toBeGreaterThan(4);
+    if (motion === 'reduce') expect([small.places, small.ways], 'one step').toEqual([2, []]);
+    else {
+      expect(small.ways, 'a way between').toEqual([{ ms: 500, from: expect.any(String), to: '372px' }]);
+      expect(Math.round(parseFloat(small.ways[0]!.from))).toBe(large.width);
+    }
     await phoneShows(await panel.run(() => document.querySelector<HTMLElement>('.ask-code')!.innerText));
     await pressHere(1, 0, [copy.attest]);
     expect([...panel.errors, ...browser.refused]).toEqual([]);
@@ -601,7 +655,7 @@ it('keeps a press that the page is redrawn under while the setup goes on', async
   const before = await line();
   await mouse('mousePressed');
   closing = true;
-  await until(() => panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).setup.done.length === 7, STORAGE_KEY), 'the end of the setup', 20_000);
+  await until(() => panel.run((key) => (JSON.parse(localStorage.getItem(key)!) as OrgState).setup.done.length === 7, STORAGE_KEY), 'the end of the setup');
   expect(await line()).toBe(before);
   await mouse('mouseReleased');
   await until(() => panel.run((phone) => !!document.querySelector(phone), PHONE), 'the practice phone');
@@ -630,7 +684,7 @@ it('keeps the first press on the phone’s page when the page becomes ready for 
   arrive();
   await until(() => panel.run(async () => !!(await navigator.serviceWorker.getRegistration())?.active), 'the page saved for offline use');
   // Time enough for the page to be drawn again.
-  await pause(1500);
+  await panel.wait(1500);
   expect(await panel.run(() => !!document.getElementById('the-first-one'))).toBe(true);
   await mouse('mouseReleased');
   await until(() => panel.run(() => !!document.querySelector('.backup-card')), 'the backup card after the press');
@@ -643,10 +697,10 @@ it('shows on the test ledger why a plain payment fails, and pays the same person
   await panel.click({ text: copy.attest });
   await panel.click({ text: copy.compareLink });
   await panel.click({ text: copy.todaySend });
-  await panel.waitText('op_no_destination', 20_000);
+  await panel.waitText('op_no_destination');
   await pressHere(1, 0, [fill(copy.farfieldSend, { amount: '37.42' })]);
   await panel.click({ selector: '#compare-farfield' });
-  await panel.waitText(copy.effectSummary, 20_000);
+  await panel.waitText(copy.effectSummary);
   expect(await panel.run(drawnByMistake)).toEqual([]);
   expect(opened.has(recipient)).toBe(true);
   expect([...panel.errors, ...browser.refused]).toEqual([]);
@@ -660,9 +714,9 @@ it('gives the organisation its payments as a file, a line for each, under the wa
   await panel.waitText(fill(copy.paySelected, { total: '37.42' }));
   expect(await panel.text()).not.toContain(copy.exportPayments);
   await panel.click({ selector: '#send-selected' });
-  await panel.waitText(copy.exportPayments, 20_000);
+  await panel.waitText(copy.exportPayments);
   await panel.click({ selector: `#pay-${recipient}` });
-  await panel.waitText(fill(copy.trancheSent, { tranche: 2, amount: '37.42' }), 20_000);
+  await panel.waitText(fill(copy.trancheSent, { tranche: 2, amount: '37.42' }));
   // The yellow button stays the one for the next person.
   expect((await panel.run(whereToPress, PHONE)).main).toEqual([copy.nextPerson]);
 
@@ -713,41 +767,40 @@ it('sets an organisation up and pays once although the first answer to every req
   };
   await openPanel(null);
   await panel.click({ selector: '#setup-start' });
-  await panel.waitText(copy.setupDone, 90_000);
+  await panel.waitText(copy.setupDone, 180_000);
   await panel.click({ selector: '#practice-open' });
   await phoneShows(words.createKey);
   await panel.click({ text: words.createKey, frame: PHONE });
   await phoneShows(words.backupTitle);
-  await panel.click({ selector: '.confirm-check', frame: PHONE });
-  await panel.click({ text: words.continue, frame: PHONE });
-  await phoneShows(words.sendToPanel, 30_000);
+  await saveCard(panel, PHONE);
+  await phoneShows(words.sendToPanel);
   await panel.click({ text: words.sendToPanel, frame: PHONE });
-  await panel.waitText(copy.approveTitle, 20_000);
-  await pause(800);
+  await panel.waitText(copy.approveTitle);
+  await settled();
   await panel.click({ text: copy.attest });
-  await until(() => panel.run(() => !!document.querySelector('#send-selected:not(:disabled)')), 'the payment button', 20_000);
-  await pause(800);
+  await until(() => panel.run(() => !!document.querySelector('#send-selected:not(:disabled)')), 'the payment button');
+  await settled();
   await panel.click({ selector: '#send-selected' });
-  await panel.waitText(copy.paidTitle, 90_000);
+  await panel.waitText(copy.paidTitle, 180_000);
   expect(taken, 'each of them once').toEqual(['pathPaymentStrictReceive', 'hostFunctionTypeUploadContractWasm', 'hostFunctionTypeCreateContractV2', 'transfer', 'transfer', 'set_officer', 'open_and_pay']);
   const { registrations } = await panel.run((key) => JSON.parse(localStorage.getItem(key)!) as OrgState, STORAGE_KEY);
   expect(registrations[0]!.payments).toHaveLength(1);
-}, 240_000);
+}, 600_000);
 
 it('leaves the keyboard at the title of the screen when the pressed button is gone', async () => {
   const { state, recipient } = await withRegistration(organisation());
   await openPanel(state);
   await panel.waitText(copy.approveTitle);
-  await pause(800);
+  await settled();
   await panel.click({ selector: `#attest-${recipient}` });
   await until(() => panel.run(() => !!document.querySelector('#send-selected:not(:disabled)')), 'the payment button');
-  await pause(800);
+  await settled();
   await panel.run(() => document.querySelector<HTMLElement>('#send-selected')!.focus());
   for (const type of ['keyDown', 'keyUp']) await panel.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
-  await panel.waitText(copy.paidTitle, 30_000);
-  await pause(1_500);
+  await panel.waitText(copy.paidTitle);
+  await panel.wait(1_500);
   expect(await panel.run(() => document.activeElement?.id)).toBe('pay-title');
-}, 60_000);
+});
 
 it('offers the recorded run when the live network stops a step, and says there that it is not live', async () => {
   const page = browser.pages[0]!;
@@ -761,8 +814,9 @@ it('offers the recorded run when the live network stops a step, and says there t
   expect(await offered()).toBeNull();
   // Friendbot has no canned answer, so the first setup step fails; the first person can scan before that.
   await page.click({ selector: '#setup-start' });
-  await until(() => page.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code', 2_000);
-  await page.waitText(copy.recordedRun, 40_000);
+  await until(() => page.run(() => document.querySelector<HTMLImageElement>('.phone-qr')?.naturalWidth), 'the QR code');
+  expect(await offered(), 'the code is there first').toBeNull();
+  await page.waitText(copy.recordedRun);
   // It opens beside the panel, which keeps its state.
   const target = (await offered())!;
   expect(target).toEqual({ href: `${origin}/recorded.html`, tab: '_blank' });
@@ -776,7 +830,12 @@ it('offers the recorded run when the live network stops a step, and says there t
   });
   const seen: string[] = [];
   for (let step = 1; step <= 8; step++) {
-    await until(async () => (await screen()).text.length > 100, `the recorded screen of step ${step}`);
+    // Its title stands there before its screen: the frame shows the last one, then nothing, until the next is loaded.
+    await page.run(async () => {
+      const inside = () => (document.getElementById('screen') as HTMLIFrameElement).contentDocument as (Document & { read?: true }) | null;
+      while (inside()?.readyState !== 'complete' || inside()!.read || !((inside()!.body?.innerText.length ?? 0) > 100)) await new Promise((resolve) => setTimeout(resolve, 20));
+      inside()!.read = true;
+    });
     const now = await screen();
     expect(now.labelInView).toBe(true);
     seen.push(now.title);
