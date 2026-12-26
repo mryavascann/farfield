@@ -1,0 +1,38 @@
+name: Repeat the tests
+
+# Only on its own branch: the same tests many times over, on idle and on busy machines, to find those that depend on speed.
+on:
+  push:
+    branches: [browser-test-runs]
+  workflow_dispatch:
+
+jobs:
+  measure:
+    name: ${{ matrix.machine }} ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [idle, busy]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Keep every core busy
+        if: matrix.machine == 'busy'
+        run: for i in $(seq "$(nproc)"); do nohup yes > /dev/null 2>&1 & done
+      - name: Unit tests, in another order each time
+        run: npx vitest run --sequence.shuffle --sequence.seed=${{ matrix.run }} 2>&1 | tee unit.txt | tail -60 || true
+      - name: Browser tests
+        run: npm run test:browser 2>&1 | tee browser.txt | tail -400 || true
+      - name: What failed
+        run: |
+          for log in unit.txt browser.txt; do
+            echo "== $log"
+            sed 's/\x1b\[[0-9;]*m//g' $log | grep -E '^ FAIL|^(Assertion)?Error:|^TypeError:|^ +(Tests|Duration) ' || true
+          done
