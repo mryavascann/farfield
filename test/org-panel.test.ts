@@ -263,6 +263,7 @@ describe('organisation state', () => {
   it.each([
     ['small letters', 'hh-0042'], ['wide letters', 'ＨＨ-００４２'], ['a long dash', 'HH–0042'], ['a minus sign', 'HH−0042'],
     ['a dash that does not break', 'HH\u20110042'], ['a space that does not show', 'HH-\u200b0042'], ['a mark that does not show', 'HH-\u00ad0042'],
+    ['a space', 'HH 0042'], ['a low line', 'HH_0042'], ['spaces around the dash', 'hh - 0042'],
   ])('takes a number written another way for the same number (%s)', async (_way, other) => {
     const [a, b] = await Promise.all([token(), token()]);
     let s = addRegistration(org(), a.text, 'paste', NOW, CHECK).state;
@@ -285,13 +286,22 @@ describe('organisation state', () => {
     s = addRegistration(s, b.text, 'paste', NOW, CHECK).state;
     s = attestRegistration(s, a.recipient, { ref: 'hh-0042', ...attestation });
     expect(s.registrations[0]!.ref).toBe('hh-0042');
-    for (const other of ['HH-0043', 'HH0042', 'HH 0042', 'HH-0042-B', 'ĞH-0042']) {
+    for (const other of ['HH-0043', 'HH0042', 'HH-00-42', 'HH-0042-B', 'ĞH-0042']) {
       expect(checkRef(s, other, b.recipient), other).toBeNull();
       expect(programmeRef(s, other), other).toBe(other);
     }
     // An example is not offered where somebody holds that number in small letters.
     s = attestRegistration({ ...s, registrations: [{ ...s.registrations[0]!, status: 'received' }, s.registrations[1]!] }, a.recipient, { ref: 'hh-0001', ...attestation });
     expect(programmeNumbers(s, {}, true)[b.recipient]).toBe('HH-0002');
+  });
+
+  it('keeps numbers apart that differ in where they are divided', async () => {
+    const [a, b] = await Promise.all([token(), token()]);
+    let s = addRegistration(org(), a.text, 'paste', NOW, CHECK).state;
+    s = addRegistration(s, b.text, 'paste', NOW, CHECK).state;
+    s = attestRegistration(s, a.recipient, { ref: '1-23', ...attestation });
+    for (const other of ['12-3', '12 3', '12_3', '123']) expect(checkRef(s, other, b.recipient), other).toBeNull();
+    for (const same of ['1 23', '1_23']) expect(checkRef(s, same, b.recipient), same).toBe('in-use');
   });
 
   it('leaves what is already saved as it is, both spellings of a number included', async () => {

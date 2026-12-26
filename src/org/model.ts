@@ -342,9 +342,12 @@ export function normalizeRef(ref: string): string {
   return ref.trim().replace(/\s+/g, ' ');
 }
 
-/** What makes two spellings one number: not the case, the width or the kind of dash, nor a mark that does not show. */
+/**
+ * What makes two spellings one number: not the case, the width, nor a mark that does not show. A space, a low
+ * line and any dash divide a number alike, but where it is divided counts: 1-23 is not 12-3.
+ */
 const sameNumber = (ref: string): string =>
-  normalizeRef(ref.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(/[\p{Pd}\u2212]/gu, '-')).toUpperCase();
+  ref.normalize('NFKC').replace(/\p{Cf}/gu, '').trim().replace(/[\s_\p{Pd}\u2212]+/gu, '-').toUpperCase();
 
 /**
  * The number to approve. The contract counts instalments under the hash of the exact spelling, so a number
