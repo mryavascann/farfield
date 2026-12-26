@@ -32,7 +32,7 @@ Today, signing up starts with a trip to a signal: these are the steps of the [St
 
 **Agencies already collect people's data offline,** with tools such as [KoboCollect][ifrc] and [SCOPE][scope], while the means to pay [can still come late][wfp]. Farfield brings back a signed permission too, and one transaction turns it into an open account with the first payment in it.
 
-**Today the account and the money come separately.** In [three mainnet distributions we measured](docs/measurements/mainnet-disbursements.md), all 245 accounts whose first payment we could see were opened in one transaction and paid in another. 30 of them waited more than a day, the longest 21 days; the ledger does not show why.
+**Today the account and the money come separately.** In [three mainnet distributions we measured](docs/measurements/mainnet-disbursements.md), all 245 accounts whose first payment we could see were opened in one transaction and paid in another. 30 of them waited more than a day, the longest 21 days.
 
 ## Today vs Farfield
 
@@ -73,7 +73,7 @@ The organisation that runs the programme pays. For each new person it spends two
 
 ## How it works
 
-1. **At the visit,** the recipient's phone needs no signal and no internet. The page is already saved on it, or comes from the officer's laptop over local Wi-Fi. The phone creates a Stellar key and a backup card, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four digits. The secret key stays with the recipient if the computer that serves the page is honest: [a changed page could copy it](docs/SECURITY-MODEL.md#field-server-and-recipient-checks).
+1. **At the visit,** the recipient's phone needs no signal and no internet. The page is already saved on it, or comes from the officer's laptop over local Wi-Fi. The phone creates a Stellar key and a backup card, signs one permission, “accept USDC”, with no amount in it, and shows a registration QR. The officer scans it and checks that both screens show the same four digits. The secret key stays with the recipient ([what keeps it safe](docs/SECURITY-MODEL.md#field-server-and-recipient-checks)).
 2. **Back online,** the organisation sets the amount and sends the transaction. `open_and_pay` funds the account, creates its trustline and makes the first payment. If any item fails, the whole transaction rolls back. The signed permission stays valid for about 90 days.
 3. **When the recipient is online,** they open the recipient page and see the balance; after a sign-up on the officer's Wi-Fi, they first restore the key from the backup card.
 4. **Later payments** need nothing from the recipient, who can stay offline. The manager pays one person, or several in one `pay_tranche` call.
@@ -161,7 +161,7 @@ An organisation that pays with the Stellar Disbursement Platform can add Farfiel
 
 The contract is in [contracts/disburser](contracts/disburser), signing and transactions in [src/core](src/core), the recipient page in [src/recipient](src/recipient) and the organisation's app in [src/org](src/org). On every push, GitHub Actions checks types, runs the TypeScript, Python and Rust tests, opens the built pages in a real browser and verifies the checksum of the bundled Wasm. [Directories, commands and the contract's build](docs/DEVELOPMENT.md)
 
-On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone, a Redmi Note 17 Pro with Chrome: it made the key and the backup card, the laptop's camera read its QR, and the page showed 45 USDC. On 25 December [the hosted page ran in Safari on Apple's iOS Simulator](https://github.com/mryavascann/ios-safari-check/actions/runs/51828218146), with the network cut: iPhone 17 (iOS 26.5) and iPhone 16e (iOS 26.2). Closed and reopened, the page made the key and the QR, and later showed the same code.
+On 18 December 2026 sign-up over local Wi-Fi worked on a real Android phone, a Redmi Note 17 Pro with Chrome: it made the key and the backup card, and the laptop's camera read its QR. On 25 December [the hosted page ran in Safari on Apple's iOS Simulator](https://github.com/mryavascann/ios-safari-check/actions/runs/51828218146), with the network cut: iPhone 17 (iOS 26.5) and iPhone 16e (iOS 26.2). Closed and reopened, the page made the key and the QR, and later showed the same code.
 
 ## Mocked
 
