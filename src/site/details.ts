@@ -191,7 +191,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
       <div class="opens">
         ${more('No phone? One computer', `<ol>
               <li>Open <a href="${APP_PAGE}">the app</a> and choose <b>Start</b>. It prepares its own test organisation while you go on.</li>
-              <li>Choose <b>Use a practice phone</b> The recipient page opens next to it. On it, ${KEY}, then <b>${phoneCopy.sendToPanel}</b>.</li>
+              <li>Choose <b>Use a practice phone</b>. The recipient page opens next to it. On it, ${KEY}, then <b>${phoneCopy.sendToPanel}</b>.</li>
               <li>The app goes on by itself. Match the four digits and choose <b>${APPROVE}</b>. An example programme number is filled in.</li>
               <li>Choose <b>${pay}</b>. The balance appears on the practice phone by itself. Before you pay, <b>See why a plain payment fails</b> shows why today’s path opens the account before it pays: a plain payment is refused on the ledger, then one transaction opens the same address and pays it.</li>
             </ol>`)}
@@ -232,7 +232,7 @@ export function siteDetailsHtml({ styles, script, repoUrl, story }: SiteInput): 
       <div class="opens">
         ${more('Mocked', '<p>The demo uses Circle TEST USDC and the SDF test anchor on Stellar testnet. The withdrawal form uses fictional data. There is no mainnet deployment, real money, bank transfer, cash delivery or MoneyGram connection. Programme numbers and the field scenario are fictional. No aid organisation operates the demo.</p>', 'mocked')}
         ${more('Why now', `<p>${ext(SOURCES.protocol, 'Protocol 26')} introduced ${ext(SOURCES.cap, 'CAP-73')}: a contract can fund a new account, request its trustline and pay it in the same transaction. If any part fails, all of it rolls back.</p>`)}
-        ${more('Fees observed on testnet', `<table class="fees">
+        ${more('Fees in the runs of 18 and 22 December 2026', `<table class="fees">
               <thead><tr><th scope="col">Action</th><th scope="col">Fee (stroops)</th></tr></thead>
               <tbody>
                 <tr><td>Single opening</td><td>${fee(tx.opening.feeStroops)}</td></tr>

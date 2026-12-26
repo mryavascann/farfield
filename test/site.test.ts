@@ -499,6 +499,16 @@ describe('the site', () => {
     }
   });
 
+  it('dates its table of fees by the runs they come from, and ends each step of the practice phone', () => {
+    const read = (path: string) => JSON.parse(readFileSync(resolve(root, path), 'utf8')) as { startedAt?: string };
+    const text = details();
+    const [run, batch] = [read('docs/evidence.json').startedAt!, readFileSync(resolve(root, 'docs/measurements/batch.md'), 'utf8').match(/on (\d{4}-\d\d-\d\d) with/)![1]!];
+    const day = (moment: string) => new Date(moment).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+    expect(day(batch).split(' ').slice(1)).toEqual(day(run).split(' ').slice(1));
+    expect(text).toContain(`<summary>Fees in the runs of ${day(batch).split(' ')[0]} and ${day(run)}</summary><div class="more"><table class="fees">`);
+    expect(text).toContain('<b>Use a practice phone</b>. The recipient page');
+  });
+
   it('says how the laptop’s camera got its picture in the phone’s recording', () => {
     const simulated = readFileSync(resolve(root, 'docs/EVIDENCE.md'), 'utf8').split('## What is simulated')[1]!;
     for (const told of ['phone-offline.mp4', 'camera is software', 'android/film.mjs', 'screenshot of the phone']) expect(simulated).toContain(told);
