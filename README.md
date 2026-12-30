@@ -95,7 +95,7 @@ The app has three steps: **Register**, **Approve** and **Pay**. A pointer shows 
 
 After `npm install`, in about four minutes it funds test accounts, buys test USDC, deploys the contract, runs nine flows and comparisons, and prints their transaction links. The failures in flow 6 are expected. When testnet is down or too expensive, the site shows [a recorded run](https://www.farfield.cash/recorded.html). [More about the command](docs/DEVELOPMENT.md#flows), and [more ways to try it](docs/TRYING.md)
 
-![Summary table printed at the end of npm run demo](docs/img/demo-terminal.png)
+![Summary table from npm run demo](docs/img/demo-terminal.png)
 
 ## Evidence
 
@@ -110,7 +110,11 @@ The contract allows one current address per programme number, checks the limits 
 
 On the online recipient page, **I already have a backup card** opens the account on any phone, from the card's image, its private QR or its 12 words. **Move** sends USDC to another Stellar account. **Cash out** withdraws through the SDF test anchor (SEP-10 and SEP-24). It is a standard Stellar account, so its secret key also works in other wallets. [The steps](docs/TRYING.md#after-the-first-payment)
 
-<img src="docs/img/recipient-account.png" alt="Online recipient page with a balance of 37.42 USDC, Move and Cash out, and the received payment" width="300">
+> "I can see value in enabling repeat payments without requiring people to register again."
+>
+> — Leeanne Marshall, who works on humanitarian cash in the Pacific
+
+<img src="docs/img/recipient-account.png" alt="Recipient page: 37.42 USDC, Move, Cash out, the received payment" width="300">
 
 The recipient page speaks 18 languages, among them Kreyòl ayisyen, العربية, Українська and Kiswahili.
 
